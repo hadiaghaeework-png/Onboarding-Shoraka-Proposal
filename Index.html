@@ -1,322 +1,317 @@
 <!DOCTYPE html>
-<html lang="fa" dir="rtl">
+<html lang="fa" dir="rtl" data-theme="light">
 <head>
   <base target="_top">
   <meta charset="utf-8">
-  <meta name="viewport" content="width=device-width, initial-scale=1">
-  <link rel="preconnect" href="https://fonts.googleapis.com">
-  <link href="https://fonts.googleapis.com/css2?family=Vazirmatn:wght@400;500;600;700;800&display=swap" rel="stylesheet">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="color-scheme" content="light dark">
+  <meta name="theme-color" content="#5b4bff">
   <title>آکادمی یادگیری | بیمه‌بازار</title>
-  <style>
-    :root{--bg:#f4f6fb;--panel:#fff;--panel2:#f8f9fd;--text:#182033;--muted:#6f7890;--line:#e8ebf3;--primary:#5146e5;--primary2:#786df5;--shadow:0 14px 40px rgba(31,42,80,.08);--danger:#c62828;--ok:#137a47;--warn-bg:#fff4d8;--warn-text:#77520a}
-    [data-theme="dark"]{--bg:#090e1c;--panel:#111a2d;--panel2:#172239;--text:#edf2ff;--muted:#98a5c1;--line:#25324d;--primary:#8175ff;--primary2:#9a90ff;--shadow:0 18px 44px rgba(0,0,0,.24);--danger:#ff8a80;--ok:#5fd39a;--warn-bg:#3a2f12;--warn-text:#f4d58a}
-    *{box-sizing:border-box}
-    [hidden]{display:none !important}
-    body{margin:0;background:var(--bg);color:var(--text);font-family:Vazirmatn,Tahoma,sans-serif;transition:background .25s,color .25s}
-    button,input,select,textarea{font:inherit;color:inherit}
-    a{color:var(--primary)}
-    .app{min-height:100vh;display:grid;grid-template-columns:260px 1fr}
-    aside{background:var(--panel);border-left:1px solid var(--line);padding:24px 16px;display:flex;flex-direction:column;gap:26px;position:sticky;top:0;height:100vh;overflow-y:auto}
-    .brand-row{display:flex;align-items:center;justify-content:space-between;gap:8px}
-    .brand{display:flex;align-items:center;gap:12px;padding:4px 6px}
-    .brand-mark{width:42px;height:42px;border-radius:14px;background:linear-gradient(135deg,#6d5dfc,#24b8e8);display:grid;place-items:center;color:#fff;font-size:22px;box-shadow:0 8px 22px #6258ed55;flex:none}
-    .brand strong{display:block;font-size:16px}.brand small{color:var(--muted)}
-    nav{display:grid;gap:6px}
-    nav button{border:0;background:transparent;color:var(--muted);padding:12px 14px;border-radius:13px;text-align:right;cursor:pointer;transition:background .2s,color .2s;display:flex;align-items:center;gap:8px}
-    nav button.active,nav button:hover{background:linear-gradient(100deg,var(--primary),var(--primary2));color:#fff;box-shadow:0 8px 20px #5c50e933}
-    .side-bottom{margin-top:auto;display:grid;gap:10px}
-    .user-chip{background:var(--panel2);border:1px solid var(--line);border-radius:13px;padding:10px 12px;font-size:11px;color:var(--muted);word-break:break-all}
-    .user-chip strong{display:block;color:var(--text);font-size:12px;margin-bottom:2px;word-break:normal}
-    .theme{width:100%;border:1px solid var(--line);background:var(--panel2);color:var(--text);padding:11px;border-radius:13px;cursor:pointer}
-    .icon-btn{border:1px solid var(--line);background:var(--panel2);color:var(--text);border-radius:10px;min-width:38px;min-height:38px;display:inline-flex;align-items:center;justify-content:center;cursor:pointer;font-size:16px;padding:4px 8px}
-    .only-mobile{display:none}
-    .scrim{display:none;position:fixed;inset:0;background:#050817aa;z-index:25;border:0}
-    main{padding:26px 32px;max-width:1600px;width:100%;margin:0 auto;min-width:0}
-    .topbar{display:flex;align-items:center;justify-content:space-between;gap:18px;margin-bottom:22px}
-    .topbar-start{display:flex;align-items:center;gap:12px;min-width:0}
-    .welcome small{color:var(--muted);display:block;word-break:break-all}
-    h1{font-size:24px;margin:0 0 4px;font-weight:800}
-    .search{width:min(420px,45vw);position:relative}
-    .search input{width:100%;border:1px solid var(--line);background:var(--panel);color:var(--text);padding:12px 16px;border-radius:13px;outline:none}
-    .search input:focus{border-color:var(--primary)}
-    .stats{display:grid;grid-template-columns:repeat(4,1fr);gap:14px;margin-bottom:22px}
-    .stat{background:var(--panel);border:1px solid var(--line);border-radius:17px;padding:16px 18px;box-shadow:var(--shadow)}
-    .stat span{color:var(--muted);font-size:12px}.stat strong{display:block;font-size:23px;margin-top:3px}
-    .hero{position:relative;overflow:hidden;border-radius:22px;padding:25px 28px;margin-bottom:26px;background:linear-gradient(110deg,#28216d,#293e9b 60%,#168fc1);color:#fff;min-height:135px;display:flex;align-items:center;justify-content:space-between;gap:16px}
-    .hero:after{content:'✦';position:absolute;font-size:190px;opacity:.08;left:8%;top:-55px;pointer-events:none}
-    .hero h2{font-size:22px;margin:0 0 6px}.hero p{margin:0;color:#d7dcff}
-    .hero-badge{border:1px solid #ffffff44;background:#ffffff18;border-radius:16px;padding:14px 18px;font-size:28px;flex:none}
-    .section-head{display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap;margin:22px 0 14px}
-    .section-head h3,.section-head h4{margin:0;font-size:17px}.section-head.small h4{font-size:14px}
-    .section-head small{color:var(--muted)}
-    .teams{display:grid;grid-template-columns:repeat(4,1fr);gap:14px}
-    .team{border:1px solid var(--line);background:var(--panel);border-radius:18px;padding:18px;cursor:pointer;text-align:right;color:var(--text);transition:transform .2s,box-shadow .2s,border-color .2s}
-    .team:hover,.team:focus-visible{transform:translateY(-5px);box-shadow:0 18px 36px rgba(70,75,160,.16);border-color:var(--primary);outline:none}
-    .team .symbol{width:43px;height:43px;border-radius:14px;display:grid;place-items:center;font-size:23px;margin-bottom:13px;background:var(--panel2);color:var(--primary)}
-    .team h4{margin:0 0 5px;font-size:16px}.team p{margin:0;color:var(--muted);font-size:12px}
-    .team .go{display:flex;justify-content:space-between;align-items:center;margin-top:16px;color:var(--primary);font-size:12px;font-weight:700}
-    .library-tools{display:flex;gap:10px;align-items:center}
-    .filter{border:1px solid var(--line);background:var(--panel);color:var(--text);border-radius:12px;padding:9px 12px}
-    .crumbs{display:flex;gap:6px;align-items:center;flex-wrap:wrap;color:var(--muted);font-size:12px;margin:8px 0 14px}
-    .crumbs button{border:0;background:none;color:var(--primary);cursor:pointer;padding:2px 4px}
-    .items{display:grid;grid-template-columns:repeat(4,1fr);gap:13px}
-    .item{background:var(--panel);border:1px solid var(--line);border-radius:16px;padding:15px;min-height:155px;display:flex;flex-direction:column;transition:transform .2s,box-shadow .2s,border-color .2s}
-    .item:hover{transform:translateY(-3px);box-shadow:var(--shadow);border-color:var(--primary)}
-    .item-top{display:flex;align-items:center;justify-content:space-between;gap:6px}
-    .file-icon{width:42px;height:42px;border-radius:13px;background:var(--panel2);display:grid;place-items:center;color:var(--primary);font-size:12px;font-weight:800;flex:none}
-    .tag{font-size:10px;padding:4px 8px;border-radius:20px;background:#e9e7ff;color:#5548dc;white-space:nowrap}
-    [data-theme="dark"] .tag{background:#2a2a5c;color:#c9c4ff}
-    .tag.ok{background:#dff5e8;color:var(--ok)}[data-theme="dark"] .tag.ok{background:#173a2a}
-    .tag.warn{background:var(--warn-bg);color:var(--warn-text)}
-    .tag.off{background:var(--panel2);color:var(--muted)}
-    .item h4{font-size:13px;margin:13px 0 4px;word-break:break-word;line-height:1.6}
-    .item small{color:var(--muted);font-size:11px}
-    .item-actions{display:flex;gap:7px;flex-wrap:wrap;margin-top:auto;padding-top:13px}
-    .btn{border:0;border-radius:10px;padding:8px 11px;cursor:pointer;font-size:11px;font-weight:700;text-decoration:none;display:inline-flex;align-items:center;justify-content:center;gap:4px}
-    .btn:disabled{opacity:.5;cursor:not-allowed}
-    .btn-primary{background:var(--primary);color:#fff}
-    .btn-soft{background:var(--panel2);color:var(--text);border:1px solid var(--line)}
-    .btn-danger{background:transparent;color:var(--danger);border:1px solid var(--danger)}
-    .pagination{display:flex;align-items:center;justify-content:space-between;gap:10px;margin:20px 0;color:var(--muted);font-size:12px}
-    .pages{display:flex;gap:6px;align-items:center}
-    .pages button{border:1px solid var(--line);background:var(--panel);color:var(--text);border-radius:9px;min-width:34px;padding:8px 12px;cursor:pointer}
-    .pages button:disabled{opacity:.35;cursor:not-allowed}
-    .empty,.loading{padding:34px;text-align:center;color:var(--muted);background:var(--panel);border:1px dashed var(--line);border-radius:16px;grid-column:1/-1;font-size:13px}
-    .overlay{position:fixed;inset:0;background:#050817aa;display:none;align-items:center;justify-content:center;padding:18px;z-index:40}
-    .overlay.open{display:flex}
-    .modal{background:var(--panel);color:var(--text);width:min(600px,100%);border-radius:20px;padding:24px;box-shadow:0 25px 70px #0005;max-height:90vh;overflow:auto}
-    .modal-head{display:flex;justify-content:space-between;align-items:center;gap:10px}
-    .modal-head h3{margin:0;font-size:17px}
-    .close{border:0;background:var(--panel2);color:var(--text);border-radius:9px;padding:7px 11px;cursor:pointer}
-    .question{padding:13px 0;border-bottom:1px solid var(--line)}
-    .option{display:block;margin:8px 0;padding:10px;border:1px solid var(--line);border-radius:10px;cursor:pointer}
-    .option input{margin-left:8px}
-    .result{text-align:center;padding:20px}
-    .result strong{font-size:38px;display:block;color:var(--primary)}
-    .notice{background:var(--warn-bg);color:var(--warn-text);border-radius:12px;padding:10px 13px;font-size:12px;margin:0 0 15px;line-height:1.9}
-    .notice.error{background:#fdecec;color:var(--danger)}
-    [data-theme="dark"] .notice.error{background:#3a1a1a}
-    .panel{background:var(--panel);border:1px solid var(--line);border-radius:17px;padding:16px;box-shadow:var(--shadow);min-width:0}
-    .panel-head{display:flex;align-items:center;justify-content:space-between;gap:10px;margin-bottom:12px;flex-wrap:wrap}
-    .panel-head h3{margin:0;font-size:16px}
-    .admin-tabs{display:flex;gap:8px;margin-bottom:16px}
-    .admin-tabs button{border:1px solid var(--line);background:var(--panel);color:var(--muted);border-radius:11px;padding:9px 14px;cursor:pointer;font-size:13px}
-    .admin-tabs button.active{background:var(--primary);color:#fff;border-color:var(--primary)}
-    .admin-grid{display:grid;grid-template-columns:1fr 1fr;gap:16px;align-items:start}
-    .field{display:grid;gap:5px;margin-bottom:11px;font-size:12px;color:var(--muted)}
-    .field input,.field select,.field textarea{width:100%;border:1px solid var(--line);background:var(--panel2);color:var(--text);border-radius:10px;padding:9px 11px;outline:none;font-size:13px}
-    .field input:focus,.field select:focus,.field textarea:focus{border-color:var(--primary)}
-    .field input[readonly]{opacity:.7}
-    .check{display:flex;align-items:center;gap:7px;font-size:12px;cursor:pointer;padding:6px 0}
-    .checks{display:flex;flex-wrap:wrap;gap:4px 14px}
-    .row2{display:grid;grid-template-columns:1fr auto;gap:12px;align-items:center}
-    .readonly{background:var(--panel2);border:1px solid var(--line);border-radius:10px;padding:9px 11px;font-size:12px;word-break:break-all}
-    .form-actions{display:flex;gap:8px;margin-top:14px}
-    .q-block{border:1px solid var(--line);border-radius:13px;padding:12px;margin-bottom:10px;background:var(--panel2)}
-    .q-head{display:flex;align-items:center;justify-content:space-between;margin-bottom:8px;font-size:13px}
-    .q-block textarea{width:100%;border:1px solid var(--line);background:var(--panel);color:var(--text);border-radius:10px;padding:8px 10px;font-size:13px;resize:vertical}
-    .opts{display:grid;gap:6px;margin:10px 0}
-    .opt-row{display:flex;align-items:center;gap:6px}
-    .opt-row input[type=text]{flex:1;min-width:0;border:1px solid var(--line);background:var(--panel);color:var(--text);border-radius:9px;padding:7px 9px;font-size:12px}
-    .table-wrap{overflow-x:auto}
-    .data-table{width:100%;border-collapse:collapse;font-size:12px;min-width:520px}
-    .data-table th,.data-table td{border-bottom:1px solid var(--line);padding:9px 8px;text-align:right;vertical-align:middle}
-    .data-table th{color:var(--muted);font-weight:600;white-space:nowrap}
-    .data-table td.actions{white-space:nowrap}
-    .data-table td.actions .btn{margin-left:4px}
-    .list-row{display:flex;align-items:center;justify-content:space-between;gap:8px;border:1px solid var(--line);border-radius:12px;padding:10px 12px;margin-bottom:8px;flex-wrap:wrap}
-    .list-row .meta{font-size:11px;color:var(--muted);word-break:break-all}
-    .list-row strong{font-size:13px}
-    .stat-cards{display:grid;grid-template-columns:repeat(3,1fr);gap:12px;margin-bottom:16px}
-    .toast{position:fixed;bottom:18px;left:18px;z-index:60;background:#182033;color:#fff;padding:11px 16px;border-radius:12px;font-size:12px;box-shadow:0 12px 30px #0005;opacity:0;transform:translateY(10px);transition:opacity .2s,transform .2s;max-width:min(420px,90vw);pointer-events:none}
-    .toast.show{opacity:1;transform:translateY(0)}
-    .toast.error{background:#b3261e}
-    .muted{color:var(--muted);font-size:12px}
-    @media(max-width:1100px){.teams,.items{grid-template-columns:repeat(2,1fr)}.stats{grid-template-columns:repeat(2,1fr)}.admin-grid{grid-template-columns:1fr}}
-    @media(max-width:800px){
-      .app{grid-template-columns:1fr}
-      aside{position:fixed;top:0;right:0;bottom:0;width:min(280px,85vw);height:auto;z-index:30;transform:translateX(105%);transition:transform .25s ease;box-shadow:-12px 0 40px #0004}
-      body.menu-open aside{transform:translateX(0)}
-      body.menu-open .scrim{display:block}
-      .only-mobile{display:inline-flex}
-      main{padding:18px 14px}
-      .topbar{align-items:flex-start;flex-direction:column}
-      .search{width:100%}
-      .teams,.items{grid-template-columns:1fr 1fr}
-      .hero{padding:18px}
-      .hero-badge{display:none}
-      .stat-cards{grid-template-columns:1fr}
-    }
-    @media(max-width:460px){.teams,.items{grid-template-columns:1fr}.stats{gap:8px}.stat{padding:12px}}
-  </style>
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Vazirmatn:wght@400;500;600;700;800&display=swap" rel="stylesheet">
+  <script>
+    (function () {
+      try {
+        var s = localStorage.getItem('academy-theme');
+        if (s !== 'light' && s !== 'dark') {
+          s = (window.matchMedia && window.matchMedia('(prefers-color-scheme: dark)').matches) ? 'dark' : 'light';
+        }
+        document.documentElement.setAttribute('data-theme', s);
+      } catch (e) { document.documentElement.setAttribute('data-theme', 'light'); }
+    })();
+  </script>
+  <?!= include('Styles'); ?>
 </head>
-<body data-theme="light">
-<button class="scrim" id="scrim" type="button" aria-label="بستن منو" tabindex="-1"></button>
-<div class="app">
-  <aside id="sidebar" aria-label="منوی اصلی">
-    <div class="brand-row">
-      <div class="brand"><div class="brand-mark" aria-hidden="true">✦</div><div><strong>آکادمی یادگیری</strong><small>Learning Hub</small></div></div>
-      <button class="icon-btn only-mobile" id="closeMenuBtn" type="button" aria-label="بستن منو">✕</button>
-    </div>
-    <nav id="mainNav">
-      <button type="button" data-view="dashboard" class="active">⌂ داشبورد</button>
-      <button type="button" data-view="library">▤ کتابخانه محتوا</button>
-      <button type="button" data-view="progress">◔ پیشرفت من</button>
-      <button type="button" data-view="reports" data-roles="admin,team_manager" hidden>▥ گزارش‌ها</button>
-      <button type="button" data-view="admin" data-roles="admin" hidden>⚙ پنل مدیریت</button>
+<body>
+<svg xmlns="http://www.w3.org/2000/svg" style="display:none" aria-hidden="true">
+  <symbol id="i-home" viewBox="0 0 24 24"><path d="M3 10.5 12 3l9 7.5"/><path d="M5 9.5V21h14V9.5"/><path d="M9.5 21v-6h5v6"/></symbol>
+  <symbol id="i-library" viewBox="0 0 24 24"><path d="M4 5.5A2.5 2.5 0 0 1 6.5 3H20v15.5H6.5A2.5 2.5 0 0 0 4 21z"/><path d="M4 18.5A2.5 2.5 0 0 1 6.5 16H20"/><path d="M8 7.5h8"/><path d="M8 11h5"/></symbol>
+  <symbol id="i-chart" viewBox="0 0 24 24"><path d="M4 20h16"/><path d="M7 20v-7"/><path d="M12 20V6"/><path d="M17 20v-10"/></symbol>
+  <symbol id="i-report" viewBox="0 0 24 24"><path d="M6 3h9l4 4v14H6z"/><path d="M15 3v4h4"/><path d="M9 13h6"/><path d="M9 17h6"/><path d="M9 9h2"/></symbol>
+  <symbol id="i-settings" viewBox="0 0 24 24"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.6 1.6 0 0 0 .3 1.8l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.6 1.6 0 0 0-1.8-.3 1.6 1.6 0 0 0-1 1.5V21a2 2 0 1 1-4 0v-.1a1.6 1.6 0 0 0-1-1.5 1.6 1.6 0 0 0-1.8.3l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1a1.6 1.6 0 0 0 .3-1.8 1.6 1.6 0 0 0-1.5-1H3a2 2 0 1 1 0-4h.1a1.6 1.6 0 0 0 1.5-1 1.6 1.6 0 0 0-.3-1.8l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1a1.6 1.6 0 0 0 1.8.3h.1a1.6 1.6 0 0 0 1-1.5V3a2 2 0 1 1 4 0v.1a1.6 1.6 0 0 0 1 1.5 1.6 1.6 0 0 0 1.8-.3l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1a1.6 1.6 0 0 0-.3 1.8v.1a1.6 1.6 0 0 0 1.5 1H21a2 2 0 1 1 0 4h-.1a1.6 1.6 0 0 0-1.5 1z"/></symbol>
+  <symbol id="i-sun" viewBox="0 0 24 24"><circle cx="12" cy="12" r="4"/><path d="M12 2v2"/><path d="M12 20v2"/><path d="m4.9 4.9 1.4 1.4"/><path d="m17.7 17.7 1.4 1.4"/><path d="M2 12h2"/><path d="M20 12h2"/><path d="m4.9 19.1 1.4-1.4"/><path d="m17.7 6.3 1.4-1.4"/></symbol>
+  <symbol id="i-moon" viewBox="0 0 24 24"><path d="M21 12.8A9 9 0 1 1 11.2 3a7 7 0 0 0 9.8 9.8z"/></symbol>
+  <symbol id="i-search" viewBox="0 0 24 24"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/></symbol>
+  <symbol id="i-folder" viewBox="0 0 24 24"><path d="M3 6.5A1.5 1.5 0 0 1 4.5 5H9l2 2h8.5A1.5 1.5 0 0 1 21 8.5v9A1.5 1.5 0 0 1 19.5 19h-15A1.5 1.5 0 0 1 3 17.5z"/></symbol>
+  <symbol id="i-file" viewBox="0 0 24 24"><path d="M6 3h8l4 4v14H6z"/><path d="M14 3v4h4"/><path d="M9 12h6"/><path d="M9 16h4"/></symbol>
+  <symbol id="i-play" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="m10 8.5 5 3.5-5 3.5z"/></symbol>
+  <symbol id="i-check" viewBox="0 0 24 24"><path d="m4.5 12.5 5 5 10-11"/></symbol>
+  <symbol id="i-close" viewBox="0 0 24 24"><path d="M6 6l12 12"/><path d="M18 6 6 18"/></symbol>
+  <symbol id="i-clock" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/></symbol>
+  <symbol id="i-upload" viewBox="0 0 24 24"><path d="M12 16V4"/><path d="m7 9 5-5 5 5"/><path d="M4 16v3a1 1 0 0 0 1 1h14a1 1 0 0 0 1-1v-3"/></symbol>
+  <symbol id="i-users" viewBox="0 0 24 24"><circle cx="9" cy="8" r="3.5"/><path d="M2.5 20a6.5 6.5 0 0 1 13 0"/><path d="M16 4.8a3.5 3.5 0 0 1 0 6.4"/><path d="M18 14.5a6 6 0 0 1 3.5 5.5"/></symbol>
+  <symbol id="i-quiz" viewBox="0 0 24 24"><path d="M7 3h10a1 1 0 0 1 1 1v17l-6-3-6 3V4a1 1 0 0 1 1-1z"/><path d="m9 10 2 2 4-4"/></symbol>
+  <symbol id="i-refresh" viewBox="0 0 24 24"><path d="M20 11a8 8 0 0 0-14.7-3.5L4 9"/><path d="M4 4v5h5"/><path d="M4 13a8 8 0 0 0 14.7 3.5L20 15"/><path d="M20 20v-5h-5"/></symbol>
+  <symbol id="i-left" viewBox="0 0 24 24"><path d="m14.5 5-7 7 7 7"/></symbol>
+  <symbol id="i-right" viewBox="0 0 24 24"><path d="m9.5 5 7 7-7 7"/></symbol>
+  <symbol id="i-up" viewBox="0 0 24 24"><path d="m5 15 7-7 7 7"/></symbol>
+  <symbol id="i-down" viewBox="0 0 24 24"><path d="m5 9 7 7 7-7"/></symbol>
+  <symbol id="i-alert" viewBox="0 0 24 24"><path d="M12 3 2.5 20h19z"/><path d="M12 10v4"/><path d="M12 17h.01"/></symbol>
+  <symbol id="i-download" viewBox="0 0 24 24"><path d="M12 4v12"/><path d="m7 11 5 5 5-5"/><path d="M4 20h16"/></symbol>
+  <symbol id="i-bell" viewBox="0 0 24 24"><path d="M6 9a6 6 0 1 1 12 0c0 5 2 6 2 6H4s2-1 2-6z"/><path d="M10 19a2 2 0 0 0 4 0"/></symbol>
+  <symbol id="i-archive" viewBox="0 0 24 24"><path d="M3 4h18v4H3z"/><path d="M5 8v12h14V8"/><path d="M9.5 12h5"/></symbol>
+  <symbol id="i-trash" viewBox="0 0 24 24"><path d="M4 7h16"/><path d="M9 7V4h6v3"/><path d="M6.5 7 7.5 21h9L17.5 7"/><path d="M10 11v6"/><path d="M14 11v6"/></symbol>
+  <symbol id="i-edit" viewBox="0 0 24 24"><path d="M4 20h4L20 8l-4-4L4 16z"/><path d="m13.5 6.5 4 4"/></symbol>
+  <symbol id="i-plus" viewBox="0 0 24 24"><path d="M12 5v14"/><path d="M5 12h14"/></symbol>
+  <symbol id="i-spark" viewBox="0 0 24 24"><path d="M12 3l2 6 6 2-6 2-2 6-2-6-6-2 6-2z"/></symbol>
+</svg>
+
+<a class="skip" href="#main">رفتن به محتوای اصلی</a>
+
+<div class="shell">
+  <aside class="sidebar" aria-label="منوی اصلی">
+    <button class="brand" type="button" data-view="home" aria-label="رفتن به خانه">
+      <span class="brand-mark" aria-hidden="true">✦</span>
+      <span><strong>آکادمی یادگیری</strong><small>بیمه‌بازار</small></span>
+    </button>
+    <nav class="side-nav" aria-label="بخش‌ها">
+      <button type="button" data-view="home" class="active"><svg class="ico"><use href="#i-home"/></svg>خانه</button>
+      <button type="button" data-view="library"><svg class="ico"><use href="#i-library"/></svg>کتابخانه</button>
+      <button type="button" data-view="progress"><svg class="ico"><use href="#i-chart"/></svg>پیشرفت من</button>
+      <button type="button" data-view="reports" data-roles="admin,team_manager" hidden><svg class="ico"><use href="#i-report"/></svg>گزارش‌ها</button>
+      <button type="button" data-view="admin" data-roles="admin" hidden><svg class="ico"><use href="#i-settings"/></svg>مدیریت</button>
     </nav>
-    <div class="side-bottom">
-      <div class="user-chip" id="userChip">—</div>
-      <button type="button" class="theme" id="themeBtn">☼ تغییر حالت روشن / تاریک</button>
+    <div class="side-foot">
+      <button type="button" class="btn btn-ghost" id="themeBtnSide"><svg class="ico ico-sm"><use href="#i-moon"/></svg><span id="themeLabelSide">حالت تاریک</span></button>
+      <div class="me-card" id="meCard">
+        <span class="avatar" id="meAvatar" aria-hidden="true">؟</span>
+        <span class="me-text"><strong id="meName">—</strong><span id="meRole">—</span></span>
+      </div>
     </div>
   </aside>
 
-  <main>
-    <header class="topbar">
-      <div class="topbar-start">
-        <button class="icon-btn only-mobile" id="menuBtn" type="button" aria-label="باز کردن منو" aria-controls="sidebar" aria-expanded="false">☰</button>
-        <div class="welcome"><h1 id="pageHeading">داشبورد</h1><small id="subWelcome">به فضای یادگیری سازمانی بیمه‌بازار خوش آمدید</small></div>
+  <div class="main-col">
+    <header class="topbar" id="topbar">
+      <div class="topbar-title">
+        <h1 id="pageTitle">خانه</h1>
+        <p id="pageSub">به آکادمی یادگیری بیمه‌بازار خوش آمدید</p>
       </div>
-      <div class="search" id="searchWrap" hidden>
-        <input id="search" type="search" placeholder="جست‌وجو در نام محتوای آموزشی..." aria-label="جست‌وجو در محتوا">
+      <div class="topbar-actions">
+        <div class="search-box" id="searchWrap" hidden>
+          <svg class="ico"><use href="#i-search"/></svg>
+          <input id="search" type="search" placeholder="جست‌وجوی محتوا..." aria-label="جست‌وجو در محتوا" autocomplete="off">
+        </div>
+        <button type="button" class="icon-btn top-only" id="themeBtnTop" aria-label="تغییر حالت روشن و تاریک"><svg class="ico"><use href="#i-moon"/></svg></button>
       </div>
     </header>
 
-    <div class="notice" id="demoNotice" hidden>حالت نمایشی فعال است. شما به‌عنوان مهمان فقط می‌توانید محتوای تیم‌ها را ببینید. برای استفاده واقعی، DEMO_MODE را خاموش کنید و کاربران را در شیت Users تعریف کنید.</div>
-    <div class="notice error" id="loadError" hidden></div>
+    <main id="main" tabindex="-1">
+      <div class="banner" id="banner" hidden></div>
 
-    <section id="view-dashboard" class="view">
-      <div class="stats">
-        <div class="stat"><span>تیم‌های در دسترس</span><strong id="teamCount">—</strong></div>
-        <div class="stat"><span>آزمون‌های قبول‌شده من</span><strong id="passedCount">—</strong></div>
-        <div class="stat"><span>آزمون‌های تلاش‌شده من</span><strong id="attemptedCount">—</strong></div>
-        <div class="stat"><span>نوع دسترسی</span><strong id="roleLabel" style="font-size:17px">—</strong></div>
-      </div>
-      <section class="hero">
-        <div><h2>کتابخانه یادگیری تیم‌های بیمه‌بازار</h2><p>محتوای آموزشی، آزمون و پیشرفت یادگیری در یک فضای یکپارچه</p></div>
-        <div class="hero-badge" aria-hidden="true">✧</div>
+      <!-- خانه -->
+      <section id="view-home" class="view">
+        <div class="hero-card" id="homeHero">
+          <div class="hero-main">
+            <p class="eyebrow" id="homeGreet">سلام</p>
+            <h2>مسیر یادگیری شما</h2>
+            <p id="homeHeroText">در حال آماده‌سازی...</p>
+            <button type="button" class="btn btn-light" id="continueBtn">شروع یادگیری</button>
+          </div>
+          <div class="ring" id="homeRing">
+            <svg viewBox="0 0 100 100" aria-hidden="true"><circle class="track" cx="50" cy="50" r="42"/><circle class="bar" id="homeRingBar" cx="50" cy="50" r="42" stroke-dasharray="263.9" stroke-dashoffset="263.9"/></svg>
+            <div class="ring-text"><span id="homeRingText">۰٪</span><small>تکمیل مسیر</small></div>
+          </div>
+        </div>
+        <div class="stat-grid" id="homeStats"></div>
+        <div class="two-col">
+          <section class="card">
+            <div class="card-head"><h3>کارهای بعدی</h3><span class="pill brand" id="nextCount">—</span></div>
+            <div id="nextTasks" class="row-list"></div>
+          </section>
+          <section class="card">
+            <div class="card-head"><h3>تیم‌های من</h3><button type="button" class="link" data-view="library">همه تیم‌ها<svg class="ico ico-sm"><use href="#i-left"/></svg></button></div>
+            <div id="homeTeams" class="team-grid"></div>
+          </section>
+        </div>
+        <section class="card">
+          <div class="card-head"><h3>فعالیت اخیر</h3></div>
+          <div id="homeRecent"></div>
+        </section>
       </section>
-      <section>
-        <div class="section-head"><h3>دسترسی به تیم‌ها</h3><small>نمایش بر اساس سطح دسترسی شما</small></div>
-        <div class="teams" id="teams"><div class="loading">در حال دریافت تیم‌ها...</div></div>
+
+      <!-- کتابخانه -->
+      <section id="view-library" class="view" hidden>
+        <div id="teamPicker">
+          <div class="section-title">یک تیم انتخاب کنید</div>
+          <p class="muted" style="margin-bottom:12px">محتوای آموزشی هر تیم را ببینید و آزمون بدهید.</p>
+          <div id="libraryTeams" class="team-grid"></div>
+        </div>
+        <div id="libraryBrowser" hidden>
+          <div class="toolbar" style="margin-bottom:12px">
+            <button type="button" class="icon-btn" id="backToTeams" aria-label="بازگشت به فهرست تیم‌ها"><svg class="ico"><use href="#i-right"/></svg></button>
+            <div class="toolbar-title"><h2 id="libraryTitle">کتابخانه</h2><div class="crumbs" id="crumbs"></div></div>
+          </div>
+          <div class="filters" style="margin-bottom:12px">
+            <div class="segmented" id="typeFilter" role="group" aria-label="فیلتر نوع محتوا">
+              <button type="button" data-type="all" class="active">همه</button>
+              <button type="button" data-type="folder">پوشه‌ها</button>
+              <button type="button" data-type="file">فایل‌ها</button>
+            </div>
+          </div>
+          <div id="items" class="item-grid"></div>
+          <div class="pager" id="pager">
+            <button type="button" class="btn btn-soft btn-sm" id="prevBtn">قبلی</button>
+            <span class="muted" id="pageInfo"></span>
+            <button type="button" class="btn btn-soft btn-sm" id="nextBtn">بعدی</button>
+          </div>
+        </div>
       </section>
-    </section>
 
-    <section id="view-library" class="view" hidden>
-      <div class="section-head">
-        <h3 id="libraryTitle">کتابخانه محتوای آموزشی</h3>
-        <div class="library-tools">
-          <select class="filter" id="typeFilter" aria-label="فیلتر نوع محتوا">
-            <option value="all">همه موارد</option>
-            <option value="folder">پوشه‌ها</option>
-            <option value="file">فایل‌ها</option>
-          </select>
+      <!-- پیشرفت من -->
+      <section id="view-progress" class="view" hidden>
+        <div id="progressSummary" class="stat-grid"></div>
+        <div class="two-col">
+          <section class="card">
+            <div class="card-head"><h3>مسیر یادگیری</h3><span class="muted" id="pathHint"></span></div>
+            <div id="pathList" class="row-list"></div>
+          </section>
+          <section class="card">
+            <div class="card-head"><h3>آزمون‌های من</h3></div>
+            <div id="quizList" class="row-list"></div>
+          </section>
         </div>
-      </div>
-      <div class="crumbs" id="crumbs"></div>
-      <div class="items" id="items"><div class="empty">برای مشاهده محتوا، یک تیم را انتخاب کنید.</div></div>
-      <div class="pagination">
-        <span id="pageInfo">—</span>
-        <div class="pages">
-          <button type="button" id="prev" disabled>قبلی</button>
-          <span id="pageNumber"></span>
-          <button type="button" id="next" disabled>بعدی</button>
-        </div>
-      </div>
-    </section>
+      </section>
 
-    <section id="view-progress" class="view" hidden>
-      <div class="section-head"><h3>پیشرفت یادگیری من</h3><small>بر اساس تلاش‌های ثبت‌شده آزمون</small></div>
-      <div id="progressBody"><div class="loading">در حال دریافت پیشرفت...</div></div>
-    </section>
-
-    <section id="view-reports" class="view" hidden>
-      <div class="section-head">
-        <h3>گزارش‌های یادگیری</h3>
-        <div class="library-tools">
-          <select class="filter" id="reportTeam" aria-label="فیلتر تیم"></select>
-          <button type="button" class="btn btn-soft" id="refreshReports">به‌روزرسانی</button>
-        </div>
-      </div>
-      <div id="reportsBody"><div class="loading">در حال دریافت گزارش‌ها...</div></div>
-    </section>
-
-    <section id="view-admin" class="view" hidden>
-      <div class="section-head"><h3>پنل مدیریت</h3><small>آزمون‌ها و کاربران</small></div>
-      <div class="admin-tabs" role="tablist">
-        <button type="button" id="tabQuizzes" class="active" data-admin-tab="quizzes" role="tab">آزمون‌ها</button>
-        <button type="button" id="tabUsers" data-admin-tab="users" role="tab">کاربران</button>
-      </div>
-
-      <div id="adminQuizzes">
-        <div class="admin-grid">
-          <div class="panel">
-            <div class="panel-head"><h3>آزمون‌های تعریف‌شده</h3><button type="button" class="btn btn-primary" id="newQuizBtn">+ آزمون جدید</button></div>
-            <div id="quizList"><div class="loading">در حال دریافت...</div></div>
+      <!-- گزارش‌ها -->
+      <section id="view-reports" class="view" hidden>
+        <div class="toolbar">
+          <div class="chips" id="reportTeams" role="group" aria-label="فیلتر تیم"></div>
+          <div class="toolbar-actions" style="display:flex;gap:8px;flex-wrap:wrap">
+            <button type="button" class="btn btn-soft btn-sm" id="exportBtn"><svg class="ico ico-sm"><use href="#i-download"/></svg>دریافت فایل اکسل</button>
+            <button type="button" class="btn btn-soft btn-sm" id="remindBtn" hidden><svg class="ico ico-sm"><use href="#i-bell"/></svg>ارسال یادآور</button>
+            <button type="button" class="btn btn-soft btn-sm" id="archiveBtn" hidden><svg class="ico ico-sm"><use href="#i-archive"/></svg>بایگانی قدیمی‌ها</button>
           </div>
-          <div class="panel">
-            <div class="panel-head"><h3 id="quizFormTitle">ساخت آزمون جدید</h3></div>
-            <form id="quizForm" novalidate>
-              <label class="field"><span>تیم</span><select id="quizTeamSelect"></select></label>
-              <label class="field" id="quizItemSelectWrap"><span>محتوای متصل به آزمون</span><select id="quizItemSelect"></select></label>
-              <div class="field" id="quizItemFixed" hidden><span>محتوای متصل</span><div class="readonly" id="quizItemFixedText"></div></div>
-              <label class="field"><span>نام آزمون</span><input id="quizName" maxlength="200" autocomplete="off"></label>
-              <div class="row2">
-                <label class="field"><span>حدنصاب قبولی (٪)</span><input id="quizPass" type="number" min="1" max="100" value="70" inputmode="numeric"></label>
-                <label class="check"><input type="checkbox" id="quizActive" checked> فعال</label>
+        </div>
+        <div id="reportsBody"></div>
+      </section>
+
+      <!-- مدیریت -->
+      <section id="view-admin" class="view" hidden>
+        <div class="segmented tabs" id="adminTabs" role="tablist" aria-label="بخش‌های مدیریت">
+          <button type="button" data-tab="quizzes" class="active" role="tab">آزمون‌ها</button>
+          <button type="button" data-tab="users" role="tab">کاربرها</button>
+          <button type="button" data-tab="paths" role="tab">مسیر یادگیری</button>
+          <button type="button" data-tab="content" role="tab">افزودن محتوا</button>
+        </div>
+
+        <div id="admin-quizzes" class="admin-pane">
+          <div class="admin-layout">
+            <section class="card">
+              <div class="card-head"><h3>آزمون‌های تعریف‌شده</h3><button type="button" class="btn btn-primary btn-sm" id="newQuizBtn"><svg class="ico ico-sm"><use href="#i-plus"/></svg>آزمون جدید</button></div>
+              <div id="adminQuizList"></div>
+            </section>
+            <section class="card">
+              <div class="card-head"><h3 id="quizFormTitle">ساخت آزمون جدید</h3></div>
+              <form id="quizForm" novalidate>
+                <label class="field"><span>تیم</span><select id="quizTeamSelect"></select></label>
+                <label class="field" id="quizItemWrap"><span>محتوای آزمون</span><select id="quizItemSelect"></select></label>
+                <div class="field" id="quizItemFixed" hidden><span>محتوای آزمون</span><div class="readonly" id="quizItemFixedText"></div></div>
+                <label class="field"><span>نام آزمون</span><input id="quizName" maxlength="200" autocomplete="off"></label>
+                <div class="field-row">
+                  <label class="field"><span>حدنصاب قبولی (٪)</span><input id="quizPass" type="number" inputmode="numeric" min="1" max="100" value="70"></label>
+                  <label class="switch"><input type="checkbox" id="quizActive" checked><span>فعال باشد</span></label>
+                </div>
+                <div class="card-head sub"><h4>سوال‌ها</h4><button type="button" class="btn btn-soft btn-sm" id="addQuestionBtn"><svg class="ico ico-sm"><use href="#i-plus"/></svg>افزودن سوال</button></div>
+                <div id="questions"></div>
+                <div class="form-actions">
+                  <button type="submit" class="btn btn-primary">ذخیره آزمون</button>
+                  <button type="button" class="btn btn-soft" id="cancelQuizEditBtn">انصراف</button>
+                </div>
+              </form>
+            </section>
+          </div>
+        </div>
+
+        <div id="admin-users" class="admin-pane" hidden>
+          <div class="admin-layout">
+            <section class="card">
+              <div class="card-head"><h3>کاربرها</h3><button type="button" class="btn btn-primary btn-sm" id="newUserBtn"><svg class="ico ico-sm"><use href="#i-plus"/></svg>کاربر جدید</button></div>
+              <div id="adminUserList"></div>
+            </section>
+            <section class="card">
+              <div class="card-head"><h3 id="userFormTitle">افزودن کاربر</h3></div>
+              <form id="userForm" novalidate>
+                <label class="field"><span>ایمیل گوگل</span><input id="userEmail" type="email" dir="ltr" placeholder="name@bimebazar.com" autocomplete="off"></label>
+                <label class="field"><span>نام</span><input id="userName" maxlength="100" autocomplete="off"></label>
+                <label class="field"><span>نقش</span>
+                  <select id="userRole">
+                    <option value="learner">کارشناس</option>
+                    <option value="team_manager">مدیر تیم</option>
+                    <option value="admin">مدیر سامانه</option>
+                  </select>
+                </label>
+                <div class="field"><span>تیم‌های مجاز</span><div id="userTeams" class="check-grid"></div></div>
+                <label class="switch"><input type="checkbox" id="userActive" checked><span>حساب فعال باشد</span></label>
+                <div class="form-actions">
+                  <button type="submit" class="btn btn-primary">ذخیره کاربر</button>
+                  <button type="button" class="btn btn-soft" id="cancelUserEditBtn">انصراف</button>
+                </div>
+              </form>
+            </section>
+          </div>
+        </div>
+
+        <div id="admin-paths" class="admin-pane" hidden>
+          <section class="card">
+            <div class="card-head">
+              <h3>مسیر یادگیری تیم</h3>
+              <select id="pathTeamSelect" class="add-row" style="margin:0;min-width:150px" aria-label="انتخاب تیم برای مسیر"></select>
+            </div>
+            <p class="muted" style="margin-bottom:10px">ترتیب مراحل را با دکمه‌های بالا و پایین تغییر دهید. مرحله اجباری ناتمام در «کارهای بعدی» کاربر نمایش داده می‌شود. اگر مسیری تعریف نشود، آزمون‌های تیم به‌عنوان مسیر پیش‌فرض نشان داده می‌شوند.</p>
+            <div id="pathSteps"></div>
+            <div class="add-row">
+              <select id="pathAddSelect" aria-label="انتخاب محتوا برای افزودن به مسیر"></select>
+              <button type="button" class="btn btn-soft" id="pathAddBtn"><svg class="ico ico-sm"><use href="#i-plus"/></svg>افزودن به مسیر</button>
+            </div>
+            <div class="form-actions"><button type="button" class="btn btn-primary" id="savePathBtn">ذخیره مسیر</button></div>
+          </section>
+        </div>
+
+        <div id="admin-content" class="admin-pane" hidden>
+          <section class="card">
+            <div class="card-head"><h3>افزودن فایل آموزشی</h3></div>
+            <p class="muted" style="margin-bottom:12px">فایل در ریشه پوشه تیم انتخاب‌شده قرار می‌گیرد. حداکثر حجم ۵ مگابایت است. برای فایل‌های بزرگ‌تر، فایل را مستقیم در درایو قرار دهید.</p>
+            <form id="uploadForm" novalidate>
+              <label class="field"><span>تیم</span><select id="uploadTeam"></select></label>
+              <div class="field"><span>فایل</span>
+                <label class="file-pick" for="uploadFile"><svg class="ico"><use href="#i-upload"/></svg><span id="uploadPickText">برای انتخاب فایل بزنید</span><input id="uploadFile" type="file" accept=".pdf,.ppt,.pptx,.doc,.docx,.xls,.xlsx,.mp4,.webm,.mp3,.wav,.png,.jpg,.jpeg,.gif,.webp,.zip"></label>
               </div>
-              <div class="panel-head small"><h4>سوال‌ها</h4><button type="button" class="btn btn-soft" id="addQuestionBtn">+ سوال</button></div>
-              <div id="questions"></div>
-              <div class="form-actions">
-                <button type="submit" class="btn btn-primary">ذخیره آزمون</button>
-                <button type="button" class="btn btn-soft" id="cancelQuizEditBtn">انصراف</button>
-              </div>
+              <p class="muted" id="uploadInfo"></p>
+              <div class="form-actions"><button type="submit" class="btn btn-primary" id="uploadBtn">بارگذاری فایل</button></div>
             </form>
-          </div>
+          </section>
         </div>
-      </div>
+      </section>
+    </main>
+  </div>
 
-      <div id="adminUsers" hidden>
-        <div class="admin-grid">
-          <div class="panel">
-            <div class="panel-head"><h3>کاربران</h3><button type="button" class="btn btn-primary" id="newUserBtn">+ کاربر جدید</button></div>
-            <div id="userList"><div class="loading">در حال دریافت...</div></div>
-          </div>
-          <div class="panel">
-            <div class="panel-head"><h3 id="userFormTitle">افزودن کاربر</h3></div>
-            <form id="userForm" novalidate>
-              <label class="field"><span>ایمیل Google</span><input id="userEmail" type="email" autocomplete="off" placeholder="name@bimebazar.com"></label>
-              <label class="field"><span>نام</span><input id="userName" maxlength="100" autocomplete="off"></label>
-              <label class="field"><span>نقش</span>
-                <select id="userRole">
-                  <option value="learner">کارشناس</option>
-                  <option value="team_manager">مدیر تیم</option>
-                  <option value="admin">مدیر سامانه</option>
-                </select>
-              </label>
-              <div class="field"><span>تیم‌های مجاز</span><div id="userTeams" class="checks"></div></div>
-              <label class="check"><input type="checkbox" id="userActive" checked> فعال</label>
-              <div class="form-actions">
-                <button type="submit" class="btn btn-primary">ذخیره کاربر</button>
-                <button type="button" class="btn btn-soft" id="cancelUserEditBtn">انصراف</button>
-              </div>
-            </form>
-          </div>
-        </div>
-      </div>
-    </section>
-  </main>
+  <nav class="bottom-nav" id="bottomNav" aria-label="ناوبری اصلی">
+    <button type="button" data-view="home" class="active"><svg class="ico"><use href="#i-home"/></svg><span>خانه</span></button>
+    <button type="button" data-view="library"><svg class="ico"><use href="#i-library"/></svg><span>کتابخانه</span></button>
+    <button type="button" data-view="progress"><svg class="ico"><use href="#i-chart"/></svg><span>پیشرفت</span></button>
+    <button type="button" data-view="reports" data-roles="admin,team_manager" hidden><svg class="ico"><use href="#i-report"/></svg><span>گزارش‌ها</span></button>
+    <button type="button" data-view="admin" data-roles="admin" hidden><svg class="ico"><use href="#i-settings"/></svg><span>مدیریت</span></button>
+  </nav>
 </div>
 
 <div class="overlay" id="quizOverlay" role="dialog" aria-modal="true" aria-labelledby="quizTitle">
-  <div class="modal">
-    <div class="modal-head"><h3 id="quizTitle">آزمون</h3><button type="button" class="close" id="closeQuizBtn">بستن</button></div>
-    <div id="quizBody"></div>
+  <div class="sheet" id="quizSheet">
+    <div class="sheet-head">
+      <button type="button" class="icon-btn sm" id="quizCloseBtn" aria-label="بستن آزمون"><svg class="ico"><use href="#i-close"/></svg></button>
+      <div class="sheet-title">
+        <h3 id="quizTitle">آزمون</h3>
+        <span class="timer" id="quizTimer" aria-label="زمان سپری‌شده"><svg class="ico"><use href="#i-clock"/></svg><span id="quizTimerText">۰۰:۰۰</span></span>
+      </div>
+    </div>
+    <div class="quiz-body" id="quizBody"></div>
+    <div class="quiz-foot" id="quizFoot" hidden></div>
   </div>
 </div>
 
 <div class="toast" id="toast" role="status" aria-live="polite"></div>
 
 <script><?!= include('App'); ?></script>
+<script><?!= include('Admin'); ?></script>
 </body>
 </html>
