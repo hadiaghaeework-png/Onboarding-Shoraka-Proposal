@@ -1,0 +1,673 @@
+/**
+ * تست واحد توابع سرور (Code.gs، Learning.gs، Admin.gs) با Node.
+ * اجرا: node --test tests/
+ */
+'use strict';
+const test = require('node:test');
+const assert = require('node:assert/strict');
+const { createEnv } = require('./apps-script-mock');
+
+const ADMIN = 'hadi@bimebazar.com';
+const SARA = 'sara@bimebazar.com';       // learner: account, mlm
+const REZA = 'reza@bimebazar.com';       // learner: mlm
+const MANAGER = 'manager@bimebazar.com'; // team_manager: account
+const INACTIVE = 'inactive@bimebazar.com';
+
+const QUESTIONS = [
+  { q: 'سوال ۱', options: ['الف', 'ب', 'ج'], answer: 0 },
+  { q: 'سوال ۲', options: ['الف', 'ب'], answer: 1 },
+  { q: 'سوال ۳', options: ['الف', 'ب'], answer: 0 },
+  { q: 'سوال ۴', options: ['الف', 'ب'], answer: 1 }
+];
+
+function world() {
+  const env = createEnv();
+  env.setup();
+  env.addUser(SARA, 'سارا', 'learner', ['account', 'mlm']);
+  env.addUser(REZA, 'رضا', 'learner', ['mlm']);
+  env.addUser(MANAGER, 'مدیر تیم', 'team_manager', ['account']);
+  env.addUser(INACTIVE, 'غیرفعال', 'learner', ['account'], false);
+  env.addQuiz('acctFile0001', 'آزمون راهنمای شروع', QUESTIONS, 70, true);
+  env.addQuiz('mlmFile00001', 'آزمون معرفی محصول', QUESTIONS, 50, true);
+  env.addQuiz('bnplFile00001', 'آزمون فروش', QUESTIONS, 70, true);
+  return env;
+}
+
+function codeOf(fn) {
+  try { fn(); return null; } catch (e) { return e.message; }
+}
+
+/* ---------------- ابزارها ---------------- */
+
+test('ابزارهای پایه: تیم‌ها، حدنصاب، بولین سلول، شناسه و ایمیل', function () {
+  const env = createEnv();
+  const c = env.ctx;
+  assert.deepEqual(Array.from(c.parseTeams_('Account, mlm, telesales, bad')), ['account', 'mlm', 'telesales']);
+  assert.deepEqual(Array.from(c.parseTeams_('')), []);
+  assert.equal(c.clampPass_(0), 1);
+  assert.equal(c.clampPass_(150), 100);
+  assert.equal(c.clampPass_('x'), 70);
+  assert.equal(c.clampPass_(72.6), 73);
+  assert.equal(c.toBoolCell_('FALSE', true), false);
+  assert.equal(c.toBoolCell_('خیر', true), false);
+  assert.equal(c.toBoolCell_('', true), true);
+  assert.equal(c.toBoolCell_(false, true), false);
+  assert.equal(c.isDriveId_('14or5GdiS6QoRbq3fIQWW-Yf0y8s2bUJ8'), true);
+  assert.equal(c.isDriveId_("x' or '1'='1"), false);
+  assert.equal(c.isDriveId_('abc'), false);
+  assert.equal(c.isValidEmail_('a@b.co'), true);
+  assert.equal(c.isValidEmail_('a@b'), false);
+  assert.equal(c.escapeQuery_("a'b\\c"), "a\\'b\\\\c");
+  assert.equal(c.cleanText_('  سلام\n دنیا  ', 100), 'سلام دنیا');
+  assert.equal(c.cleanText_('abcdef', 3), 'abc');
+  assert.equal(codeOf(function () { c.requireId_("bad'id", 'شناسه'); }).includes('معتبر نیست'), true);
+});
+
+test('اعتبارسنجی سوال‌های آزمون', function () {
+  const env = createEnv();
+  const c = env.ctx;
+  const ok = c.normalizeQuestions_(QUESTIONS);
+  assert.equal(ok.length, 4);
+  assert.equal(ok[0].answer, 0);
+  assert.match(codeOf(function () { c.normalizeQuestions_([]); }), /حداقل یک سوال/);
+  assert.match(codeOf(function () { c.normalizeQuestions_([{ q: 'a', options: ['x'], answer: 0 }]); }), /۲ تا ۸ گزینه/);
+  assert.match(codeOf(function () { c.normalizeQuestions_([{ q: 'a', options: ['x', 'y'], answer: 2 }]); }), /پاسخ درست/);
+  assert.match(codeOf(function () { c.normalizeQuestions_([{ q: ' ', options: ['x', 'y'], answer: 0 }]); }), /متن سوال/);
+  assert.match(codeOf(function () { c.normalizeQuestions_([{ q: 'a', options: ['x', ' '], answer: 0 }]); }), /گزینه خالی/);
+  assert.match(codeOf(function () { c.parseQuestions_('not json'); }), /ساختار سوالات آزمون/);
+  assert.equal(c.normalizeQuestions_([{ q: '  س ', options: [' الف ', 'ب'], answer: 1 }])[0].q, 'س');
+  const big = [];
+  for (let i = 0; i < 101; i++) big.push({ q: 'q' + i, options: ['a', 'b'], answer: 0 });
+  assert.match(codeOf(function () { c.normalizeQuestions_(big); }), /حداکثر ۱۰۰/);
+});
+
+/* ---------------- هویت و دسترسی ---------------- */
+
+test('setupAcademy شش شیت و یک مدیر می‌سازد و دوباره مدیر تکراری نمی‌گذارد', function () {
+  const env = createEnv();
+  env.setup();
+  const ss = env.state.lastSpreadsheet;
+  ['Users', 'Quizzes', 'Attempts', 'Paths', 'Views', 'AttemptsArchive'].forEach(function (name) {
+    assert.ok(ss.getSheetByName(name), 'شیت ' + name);
+  });
+  assert.equal(env.sheet('Users').getLastRow(), 2); // سرستون + مدیر
+  env.ctx.setupAcademy();
+  assert.equal(env.sheet('Users').getLastRow(), 2);
+});
+
+test('شناسایی کاربر از شیت Users و رد کاربر ناشناس و غیرفعال', function () {
+  const env = world();
+  env.setEmail(ADMIN);
+  assert.equal(env.ctx.getUserContext_().role, 'admin');
+  assert.deepEqual(Array.from(env.ctx.getUserContext_().teams), ['account', 'mlm', 'bnpl', 'telesales']);
+
+  env.setEmail(SARA);
+  const sara = env.ctx.getUserContext_();
+  assert.equal(sara.role, 'learner');
+  assert.deepEqual(Array.from(sara.teams), ['account', 'mlm']);
+
+  env.setEmail(INACTIVE);
+  assert.match(codeOf(function () { env.ctx.getUserContext_(); }), /دسترسی تعریف نشده/);
+
+  env.setEmail('ghost@bimebazar.com');
+  assert.match(codeOf(function () { env.ctx.getUserContext_(); }), /دسترسی تعریف نشده/);
+
+  env.setEmail('');
+  assert.match(codeOf(function () { env.ctx.getUserContext_(); }), /قابل شناسایی نیست/);
+});
+
+test('حالت نمایشی: مهمان فقط learner است و به پنل مدیریت و گزارش راه ندارد', function () {
+  const env = world();
+  env.setProp('DEMO_MODE', 'true');
+  env.clearCache();
+  env.setEmail('ghost@bimebazar.com');
+  const boot = env.ctx.getBootstrap();
+  assert.equal(boot.user.role, 'learner');
+  assert.equal(boot.demo, true);
+  assert.equal(boot.isAdmin, false);
+  assert.equal(boot.canReport, false);
+  assert.equal(boot.teams.length, 4);
+  assert.match(codeOf(function () { env.ctx.getAdminData(); }), /دسترسی لازم/);
+  assert.match(codeOf(function () { env.ctx.getReports('all'); }), /دسترسی لازم/);
+  assert.match(codeOf(function () { env.ctx.saveQuiz({}); }), /دسترسی لازم/);
+
+  // کاربری که در شیت Users است در حالت دمو نقش واقعی خودش را دارد.
+  env.setEmail(ADMIN);
+  assert.equal(env.ctx.getBootstrap().user.role, 'admin');
+  env.setEmail(SARA);
+  assert.equal(env.ctx.getBootstrap().user.role, 'learner');
+  assert.equal(env.ctx.getBootstrap().demo, false);
+});
+
+test('پیش‌فرض DEMO_MODE خاموش است', function () {
+  assert.equal(/DEMO_MODE:\s*false/.test(require('fs').readFileSync(require('path').join(__dirname, '..', 'Code.gs'), 'utf8')), true);
+});
+
+test('getBootstrap تیم‌های مجاز و پرچم گزارش را برمی‌گرداند', function () {
+  const env = world();
+  env.setEmail(MANAGER);
+  const boot = env.ctx.getBootstrap();
+  assert.deepEqual(Array.from(boot.teams, function (t) { return t.key; }), ['account']);
+  assert.equal(boot.canReport, true);
+  assert.equal(boot.isAdmin, false);
+  assert.equal(boot.demo, false);
+  assert.equal(boot.pageSize, 12);
+});
+
+/* ---------------- کتابخانه و صفحه‌بندی ---------------- */
+
+test('getLibraryPage: دسترسی تیم، پوشه بیرون تیم و ورودی نامعتبر را رد می‌کند', function () {
+  const env = world();
+  env.setEmail(SARA);
+  assert.equal(codeOf(function () { env.ctx.getLibraryPage('', '', '', 'all', 'telesales'); }), 'به این تیم دسترسی ندارید.');
+  assert.equal(codeOf(function () { env.ctx.getLibraryPage('mlmFile00001', '', '', 'all', 'account'); }), 'دسترسی به این پوشه مجاز نیست.');
+  assert.equal(codeOf(function () { env.ctx.getLibraryPage('', '', '', 'all', 'bad'); }), 'تیم معتبر نیست.');
+  assert.equal(codeOf(function () { env.ctx.getLibraryPage("x' or '1'='1", '', '', 'all', 'account'); }), 'شناسه پوشه معتبر نیست.');
+
+  const root = env.ctx.getLibraryPage('', '', '', 'all', 'account');
+  assert.equal(root.folderId, 'acctFolder01');
+  assert.equal(root.folderName, 'اکانت');
+  assert.equal(root.hasMore, false);
+
+  const sub = env.ctx.getLibraryPage('acctSub00001', '', '', 'all', 'account');
+  assert.equal(sub.items.length, 1);
+  assert.equal(sub.items[0].name, 'ویدیو معرفی');
+  assert.equal(sub.items[0].icon, 'VIDEO');
+
+  // فیلتر و جست‌وجو
+  const onlyFiles = env.ctx.getLibraryPage('', '', '', 'file', 'account');
+  assert.equal(onlyFiles.items.every(function (i) { return i.kind === 'file'; }), true);
+  const search = env.ctx.getLibraryPage('', '', 'راهنما', 'all', 'account');
+  assert.equal(search.items.length, 1);
+  assert.equal(search.items[0].name, 'راهنمای شروع.pdf');
+});
+
+test('صفحه‌بندی: ۲۷ آیتم با اندازه صفحه ۱۰ در سه صفحه بدون تکرار و بدون جاافتادگی', function () {
+  const env = world();
+  for (let i = 1; i <= 25; i++) env.drive.addFile('فایل ' + String(i).padStart(2, '0') + '.pdf', 'application/pdf', 'acctFolder01');
+  env.setProp('PAGE_SIZE', '10');
+  env.clearCache();
+  env.setEmail(SARA);
+
+  const seen = [];
+  let token = '';
+  let pages = 0;
+  let guard = 0;
+  do {
+    const res = env.ctx.getLibraryPage('', token, '', 'all', 'account');
+    assert.equal(res.items.length <= 10, true);
+    res.items.forEach(function (it) { seen.push(it.id); });
+    token = res.nextPageToken;
+    assert.equal(res.hasMore, !!res.nextPageToken);
+    pages++;
+    guard++;
+  } while (token && guard < 10);
+
+  assert.equal(pages, 3);
+  assert.equal(seen.length, 27);
+  assert.equal(new Set(seen).size, 27);
+  // پوشه‌ها قبل از فایل‌ها می‌آیند
+  const firstPage = env.ctx.getLibraryPage('', '', '', 'all', 'account');
+  assert.equal(firstPage.items[0].kind, 'folder');
+  // توکن دست‌کاری‌شده نادیده گرفته می‌شود
+  const badToken = env.ctx.getLibraryPage('', "o:10'", '', 'all', 'account');
+  assert.equal(badToken.items.length, 10);
+  // فیلتر «فایل» هم صفحه‌بندی درست دارد: ۲۶ فایل در سه صفحه ۱۰، ۱۰ و ۶
+  const filesMid = env.ctx.getLibraryPage('', 'o:10', '', 'file', 'account');
+  assert.equal(filesMid.items.length, 10);
+  assert.equal(filesMid.hasMore, true);
+  const filesPage = env.ctx.getLibraryPage('', 'o:20', '', 'file', 'account');
+  assert.equal(filesPage.items.length, 6);
+  assert.equal(filesPage.hasMore, false);
+});
+
+test('نقشه آزمون‌ها یک بار خوانده و به آیتم‌ها متصل می‌شود', function () {
+  const env = world();
+  env.setEmail(SARA);
+  const quizSheet = env.sheet('Quizzes');
+  const original = quizSheet.getDataRange.bind(quizSheet);
+  let reads = 0;
+  quizSheet.getDataRange = function () { reads++; return original(); };
+  const page = env.ctx.getLibraryPage('', '', '', 'all', 'account');
+  env.ctx.getLibraryPage('', '', '', 'all', 'account');
+  const guide = page.items.find(function (i) { return i.id === 'acctFile0001'; });
+  assert.equal(guide.quiz.available, true);
+  assert.equal(guide.quiz.passScore, 70);
+  const sub = page.items.find(function (i) { return i.kind === 'folder'; });
+  assert.equal(sub.quiz.available, false);
+  assert.equal(reads, 1);
+});
+
+/* ---------------- آزمون ---------------- */
+
+test('getQuiz: کنترل تیم، نبود آزمون و پنهان ماندن پاسخ درست', function () {
+  const env = world();
+  env.setEmail(SARA);
+  const q = env.ctx.getQuiz('acctFile0001');
+  assert.equal(q.itemName, 'آزمون راهنمای شروع');
+  assert.equal(q.questions.length, 4);
+  assert.equal('answer' in q.questions[0], false);
+
+  assert.match(codeOf(function () { env.ctx.getQuiz('bnplFile00001'); }), /دسترسی ندارید/);
+  assert.match(codeOf(function () { env.ctx.getQuiz('acctFile0002'); }), /آزمونی تعریف نشده/);
+  assert.match(codeOf(function () { env.ctx.getQuiz("bad'id"); }), /معتبر نیست/);
+
+  env.setEmail(REZA);
+  assert.match(codeOf(function () { env.ctx.getQuiz('acctFile0001'); }), /دسترسی ندارید/);
+});
+
+test('submitQuiz: نمره‌دهی سمت سرور، قبولی، مرور پاسخ‌ها و ثبت تلاش', function () {
+  const env = world();
+  env.setEmail(SARA);
+  const res = env.ctx.submitQuiz('acctFile0001', [0, 1, 0, 0]);
+  assert.equal(res.correct, 3);
+  assert.equal(res.total, 4);
+  assert.equal(res.score, 75);
+  assert.equal(res.passed, true);
+  assert.equal(res.passScore, 70);
+  assert.equal(res.review.length, 4);
+  assert.equal(res.review[0].correct, 0);
+  assert.equal(res.review[3].chosen, 0);
+  assert.equal(res.review[3].correct, 1);
+
+  const rows = env.sheet('Attempts').getDataRange().getValues();
+  assert.equal(rows.length, 2);
+  assert.equal(rows[1][1], SARA);
+  assert.equal(rows[1][2], 'acctFile0001');
+  assert.equal(rows[1][4], 75);
+  assert.equal(rows[1][5], true);
+  assert.deepEqual(JSON.parse(rows[1][6]), [0, 1, 0, 0]);
+
+  // پاسخ خارج از بازه و منفی، غلط حساب می‌شود
+  const failed = env.ctx.submitQuiz('acctFile0001', [5, -1, 9, 3]);
+  assert.equal(failed.correct, 0);
+  assert.equal(failed.score, 0);
+  assert.equal(failed.passed, false);
+  assert.deepEqual(JSON.parse(env.sheet('Attempts').getDataRange().getValues()[2][6]), [-1, -1, -1, -1]);
+
+  // حدنصاب دقیق: ۵۰ برای آزمون MLM با ۲ پاسخ درست
+  env.setEmail(REZA);
+  const half = env.ctx.submitQuiz('mlmFile00001', [0, 1, 5, 5]);
+  assert.equal(half.score, 50);
+  assert.equal(half.passed, true);
+});
+
+test('submitQuiz: ورودی نامعتبر و تیم غیرمجاز رد می‌شود', function () {
+  const env = world();
+  env.setEmail(SARA);
+  assert.match(codeOf(function () { env.ctx.submitQuiz('acctFile0001', 'bad'); }), /پاسخ‌ها معتبر نیستند/);
+  assert.match(codeOf(function () { env.ctx.submitQuiz('acctFile0001', [0, 1]); }), /تعداد پاسخ‌ها/);
+  assert.match(codeOf(function () { env.ctx.submitQuiz('bnplFile00001', [0, 1, 0, 1]); }), /دسترسی ندارید/);
+  assert.match(codeOf(function () { env.ctx.submitQuiz("x' or '1'='1", [0]); }), /معتبر نیست/);
+  assert.match(codeOf(function () { env.ctx.submitQuiz('acctFile0002', [0]); }), /آزمونی تعریف نشده|آزمون پیدا نشد/);
+  assert.equal(env.sheet('Attempts').getLastRow(), 1); // فقط سرستون
+});
+
+test('آزمون غیرفعال نمایش داده نمی‌شود', function () {
+  const env = world();
+  env.addQuiz('teleFile00001', 'آزمون غیرفعال', QUESTIONS, 60, 'FALSE');
+  env.setEmail(ADMIN);
+  assert.match(codeOf(function () { env.ctx.getQuiz('teleFile00001'); }), /آزمونی تعریف نشده/);
+  const listing = env.ctx.getAdminData().quizzes.find(function (q) { return q.itemId === 'teleFile00001'; });
+  assert.equal(listing.active, false);
+});
+
+/* ---------------- مدیریت آزمون و کاربر ---------------- */
+
+test('saveQuiz و deleteQuiz: فقط مدیر، اعتبارسنجی محتوا و باطل شدن کش', function () {
+  const env = world();
+  env.setEmail(SARA);
+  assert.match(codeOf(function () { env.ctx.saveQuiz({ itemId: 'acctFile0002', itemName: 'x', questions: QUESTIONS }); }), /دسترسی لازم/);
+
+  env.setEmail(ADMIN);
+  assert.match(codeOf(function () { env.ctx.saveQuiz({ itemId: 'bnplFile00001', itemName: ' ', questions: QUESTIONS }); }), /نام آزمون/);
+  assert.match(codeOf(function () { env.ctx.saveQuiz({ itemId: 'acctFile0002', itemName: 'x', questions: [] }); }), /حداقل یک سوال/);
+  assert.match(codeOf(function () { env.ctx.saveQuiz({ itemId: 'notInAnyTeam01', itemName: 'x', questions: QUESTIONS }); }), /پیدا نشد/);
+
+  // ساخت آزمون جدید برای فایل داخل تیم
+  const saved = env.ctx.saveQuiz({ itemId: 'acctFile0002', itemName: ' آزمون ویدیو ', questions: [{ q: 'س', options: ['a', 'b'], answer: 0 }], passScore: 0, active: true });
+  assert.equal(saved.ok, true);
+  assert.equal(env.ctx.getQuiz('acctFile0002').itemName, 'آزمون ویدیو');
+  assert.equal(env.ctx.getQuiz('acctFile0002').passScore, 1); // حدنصاب به بازه ۱ تا ۱۰۰ محدود شد
+
+  // ذخیره دوباره همان محتوا ردیف تکراری نمی‌سازد
+  const before = env.sheet('Quizzes').getLastRow();
+  env.ctx.saveQuiz({ itemId: 'acctFile0002', itemName: 'آزمون ویرایش‌شده', questions: QUESTIONS, passScore: 80, active: true });
+  assert.equal(env.sheet('Quizzes').getLastRow(), before);
+  assert.equal(env.ctx.getQuiz('acctFile0002').itemName, 'آزمون ویرایش‌شده');
+
+  // حذف
+  env.ctx.deleteQuiz('acctFile0002');
+  assert.equal(env.sheet('Quizzes').getLastRow(), before - 1);
+  assert.match(codeOf(function () { env.ctx.deleteQuiz('acctFile0002'); }), /پیدا نشد/);
+});
+
+test('saveUser و deleteUser: اعتبارسنجی، محافظت از آخرین مدیر و حذف', function () {
+  const env = world();
+  env.setEmail(SARA);
+  assert.match(codeOf(function () { env.ctx.saveUser({ email: 'x@y.com', role: 'learner', teams: ['account'] }); }), /دسترسی لازم/);
+
+  env.setEmail(ADMIN);
+  assert.match(codeOf(function () { env.ctx.saveUser({ email: 'bad', role: 'learner', teams: ['account'] }); }), /ایمیل معتبر/);
+  assert.match(codeOf(function () { env.ctx.saveUser({ email: 'x@y.com', role: 'root', teams: ['account'] }); }), /نقش معتبر/);
+  assert.match(codeOf(function () { env.ctx.saveUser({ email: 'x@y.com', role: 'learner', teams: [] }); }), /حداقل یک تیم/);
+  assert.match(codeOf(function () { env.ctx.saveUser({ email: ADMIN, role: 'learner', teams: ['account'] }); }), /حداقل یک مدیر فعال/);
+  assert.match(codeOf(function () { env.ctx.saveUser({ email: ADMIN, role: 'admin', active: false }); }), /حداقل یک مدیر فعال/);
+
+  const created = env.ctx.saveUser({ email: 'New@BimeBazar.com', name: 'کاربر جدید', role: 'learner', teams: ['account', 'bad'] });
+  assert.equal(created.email, 'new@bimebazar.com');
+  env.setEmail('new@bimebazar.com');
+  assert.deepEqual(Array.from(env.ctx.getUserContext_().teams), ['account']);
+
+  // مدیر دوم اضافه می‌شود و می‌تواند مدیر اول را حذف کند
+  env.setEmail(ADMIN);
+  env.ctx.saveUser({ email: 'admin2@bimebazar.com', name: 'مدیر دوم', role: 'admin', teams: [] });
+  env.setEmail('admin2@bimebazar.com');
+  assert.match(codeOf(function () { env.ctx.deleteUser('admin2@bimebazar.com'); }), /حساب خودتان/);
+  env.ctx.deleteUser(ADMIN);
+  assert.equal(codeOf(function () { env.ctx.deleteUser('new@bimebazar.com'); }), null);
+  assert.match(codeOf(function () { env.ctx.deleteUser('nobody@bimebazar.com'); }), /پیدا نشد/);
+  // مدیر دوم دیگر تنها مدیر است و نمی‌تواند غیرفعال شود
+  assert.match(codeOf(function () { env.ctx.saveUser({ email: 'admin2@bimebazar.com', role: 'learner', teams: ['account'] }); }), /حداقل یک مدیر فعال/);
+});
+
+/* ---------------- مسیر یادگیری و پیشرفت ---------------- */
+
+test('markViewed: کنترل تیم و جلوگیری از ردیف تکراری', function () {
+  const env = world();
+  env.setEmail(SARA);
+  assert.equal(env.ctx.markViewed('acctFile0001').ok, true);
+  env.ctx.markViewed('acctFile0001');
+  assert.equal(env.sheet('Views').getLastRow(), 2);
+  assert.match(codeOf(function () { env.ctx.markViewed('bnplFile00001'); }), /دسترسی ندارید/);
+  assert.match(codeOf(function () { env.ctx.markViewed("bad'id"); }), /معتبر نیست/);
+});
+
+test('savePath: فقط مدیر، فقط محتوای همان تیم و بدون تکرار', function () {
+  const env = world();
+  env.setEmail(SARA);
+  assert.match(codeOf(function () { env.ctx.savePath({ teamKey: 'account', items: [] }); }), /دسترسی لازم/);
+
+  env.setEmail(ADMIN);
+  assert.match(codeOf(function () { env.ctx.savePath({ teamKey: 'bad', items: [] }); }), /تیم معتبر/);
+  assert.match(codeOf(function () { env.ctx.savePath({ teamKey: 'account', items: [{ itemId: 'mlmFile00001' }] }); }), /خارج از پوشه این تیم/);
+  assert.match(codeOf(function () { env.ctx.savePath({ teamKey: 'account', items: [{ itemId: 'acctFile0001' }, { itemId: 'acctFile0001' }] }); }), /دوبار/);
+
+  const res = env.ctx.savePath({
+    teamKey: 'account',
+    items: [
+      { itemId: 'acctFile0001', title: '', required: true },
+      { itemId: 'acctFile0002', title: 'ویدیو معرفی', required: false }
+    ]
+  });
+  assert.equal(res.count, 2);
+  const path = env.ctx.getTeamPath('account');
+  assert.equal(path.items.length, 2);
+  assert.equal(path.items[0].title, '');
+  assert.equal(path.items[0].hasQuiz, true);
+  assert.equal(path.items[1].title, 'ویدیو معرفی');
+
+  // تیم دیگر دست‌نخورده می‌ماند
+  env.ctx.savePath({ teamKey: 'mlm', items: [{ itemId: 'mlmFile00001', title: 'شروع', required: true }] });
+  assert.equal(env.ctx.getTeamPath('account').items.length, 2);
+  assert.equal(env.ctx.getTeamPath('mlm').items.length, 1);
+
+  // حذف مسیر تیم با فهرست خالی
+  env.ctx.savePath({ teamKey: 'mlm', items: [] });
+  assert.equal(env.ctx.getTeamPath('mlm').items.length, 0);
+});
+
+test('مسیر یادگیری: وضعیت مراحل، درصد پیشرفت و کارهای بعدی', function () {
+  const env = world();
+  env.setEmail(ADMIN);
+  env.ctx.savePath({
+    teamKey: 'account',
+    items: [
+      { itemId: 'acctFile0001', title: '', required: true },   // آزمون دارد
+      { itemId: 'acctFile0002', title: 'ویدیو', required: false } // آزمون ندارد
+    ]
+  });
+
+  env.setEmail(SARA);
+  let home = env.ctx.getHome();
+  assert.equal(home.stats.pathTotal, 2);
+  assert.equal(home.stats.pathDone, 0);
+  assert.equal(home.stats.pathPercent, 0);
+  assert.equal(home.nextTasks.length, 2);
+  assert.equal(home.nextTasks[0].itemId, 'acctFile0001'); // اجباری اول
+  assert.equal(home.nextTasks[0].status, 'todo');
+
+  // بازدید ویدیو → انجام‌شده
+  env.ctx.markViewed('acctFile0002');
+  home = env.ctx.getHome();
+  assert.equal(home.stats.pathDone, 1);
+  assert.equal(home.stats.pathPercent, 50);
+  assert.equal(home.nextTasks.length, 1);
+  assert.equal(home.nextTasks[0].itemId, 'acctFile0001');
+
+  // مشاهده ویدیو + قبولی آزمون → ۱۰۰٪
+  env.ctx.markViewed('acctFile0001');
+  home = env.ctx.getHome();
+  assert.equal(home.path[0].status, 'progress'); // آزمون دیده شده ولی هنوز قبول نشده
+  env.ctx.submitQuiz('acctFile0001', [0, 1, 0, 1]);
+  home = env.ctx.getHome();
+  assert.equal(home.stats.pathDone, 2);
+  assert.equal(home.stats.pathPercent, 100);
+  assert.equal(home.nextTasks.length, 0);
+  assert.equal(home.stats.passed, 1);
+  assert.equal(home.recent.length, 1);
+  assert.equal(home.recent[0].itemId, 'acctFile0001');
+});
+
+test('بدون مسیر تعریف‌شده، آزمون‌های در دسترس به‌عنوان مسیر پیش‌فرض نمایش داده می‌شوند', function () {
+  const env = world();
+  env.setEmail(SARA);
+  const home = env.ctx.getHome();
+  assert.equal(home.stats.pathTotal, 2); // acctFile0001 و mlmFile00001
+  assert.equal(home.quizzes.length, 2);
+  assert.equal(home.nextTasks.length, 2);
+  env.ctx.submitQuiz('acctFile0001', [0, 1, 0, 1]);
+  const after = env.ctx.getHome();
+  assert.equal(after.stats.pathDone, 1);
+  assert.equal(after.stats.pathPercent, 50);
+});
+
+test('getMyProgress: جمع‌بندی چند تلاش و بهترین نمره', function () {
+  const env = world();
+  env.setEmail(SARA);
+  env.ctx.submitQuiz('acctFile0001', [5, 5, 5, 5]); // ۰
+  env.ctx.submitQuiz('acctFile0001', [0, 1, 0, 1]); // ۱۰۰
+  env.ctx.submitQuiz('acctFile0001', [0, 1, 0, 0]); // ۷۵
+  const p = env.ctx.getMyProgress();
+  assert.equal(p.attempted, 1);
+  assert.equal(p.passed, 1);
+  assert.equal(p.attempts, 3);
+  assert.equal(p.items.length, 1);
+  assert.equal(p.items[0].attempts, 3);
+  assert.equal(p.items[0].bestScore, 100);
+  assert.equal(p.items[0].lastScore, 75);
+  assert.equal(p.items[0].passed, true);
+  assert.equal(p.pathTotal >= 1, true);
+});
+
+/* ---------------- گزارش‌ها و مدیریت ---------------- */
+
+test('گزارش‌ها: جمع‌بندی، فیلتر تیم و محدودیت مدیر تیم', function () {
+  const env = world();
+  env.setEmail(SARA);
+  env.ctx.submitQuiz('acctFile0001', [0, 1, 0, 1]); // ۱۰۰ قبول
+  env.setEmail(REZA);
+  env.ctx.submitQuiz('mlmFile00001', [5, 5, 5, 5]); // ۰ رد
+
+  env.setEmail(ADMIN);
+  const all = env.ctx.getReports('all');
+  assert.equal(all.totalAttempts, 2);
+  assert.equal(all.summary.length, 2);
+  assert.equal(all.byQuiz.length, 2);
+  const account = env.ctx.getReports('account');
+  assert.equal(account.totalAttempts, 1);
+  assert.equal(account.attempts[0].email, SARA);
+  assert.equal(account.attempts[0].team, 'account');
+  assert.equal(account.byQuiz[0].passRate, 100);
+  assert.equal(account.summary[0].passedCount, 1);
+  const mlm = env.ctx.getReports('mlm');
+  assert.equal(mlm.byQuiz[0].passRate, 0);
+
+  env.setEmail(MANAGER);
+  const mgr = env.ctx.getReports('all');
+  assert.equal(mgr.totalAttempts, 1);
+  assert.deepEqual(Array.from(mgr.teams, function (t) { return t.key; }), ['account']);
+  assert.match(codeOf(function () { env.ctx.getReports('mlm'); }), /دسترسی ندارید/);
+
+  env.setEmail(SARA);
+  assert.match(codeOf(function () { env.ctx.getReports('all'); }), /دسترسی لازم/);
+});
+
+test('getAdminData و getTeamContent: فقط نقش‌های مجاز', function () {
+  const env = world();
+  env.setEmail(SARA);
+  assert.match(codeOf(function () { env.ctx.getAdminData(); }), /دسترسی لازم/);
+  assert.match(codeOf(function () { env.ctx.getTeamContent('account'); }), /دسترسی لازم/);
+
+  env.setEmail(MANAGER);
+  assert.deepEqual(Array.from(env.ctx.getTeamContent('account').items.map(function (i) { return i.id; })).sort(), ['acctFile0001', 'acctFile0002']);
+  assert.match(codeOf(function () { env.ctx.getTeamContent('mlm'); }), /دسترسی ندارید/);
+
+  env.setEmail(ADMIN);
+  const data = env.ctx.getAdminData();
+  assert.equal(data.users.length, 5);
+  assert.equal(data.quizzes.length, 3);
+  assert.equal(data.teams.length, 4);
+  assert.equal(Array.isArray(data.paths), true);
+  assert.equal(data.me, ADMIN);
+});
+
+test('getQuizAdmin پاسخ درست را برای ویرایش برمی‌گرداند و فقط برای مدیر است', function () {
+  const env = world();
+  env.setEmail(SARA);
+  assert.match(codeOf(function () { env.ctx.getQuizAdmin('acctFile0001'); }), /دسترسی لازم/);
+  env.setEmail(ADMIN);
+  const q = env.ctx.getQuizAdmin('acctFile0001');
+  assert.equal(q.questions[0].answer, 0);
+  assert.equal(q.passScore, 70);
+  assert.equal(q.active, true);
+});
+
+test('آرشیو تلاش‌ها: ردیف‌های قدیمی منتقل و بقیه حفظ می‌شوند', function () {
+  const env = world();
+  env.setEmail(SARA);
+  env.ctx.submitQuiz('acctFile0001', [0, 1, 0, 1]);
+  env.sheet('Attempts').appendRow([new Date('2024-01-15T10:00:00Z'), SARA, 'acctFile0001', 'قدیمی', 40, false, '[]']);
+
+  assert.match(codeOf(function () { env.ctx.archiveAttempts(12); }), /دسترسی لازم/);
+  env.setEmail(ADMIN);
+  const res = env.ctx.archiveAttempts(12);
+  assert.equal(res.archived, 1);
+  assert.equal(res.remaining, 1);
+  assert.equal(env.sheet('Attempts').getLastRow(), 2); // سرستون + تلاش جدید
+  assert.equal(env.sheet('AttemptsArchive').getLastRow(), 2);
+  assert.equal(env.sheet('AttemptsArchive').getDataRange().getValues()[1][3], 'قدیمی');
+
+  const again = env.ctx.archiveAttempts(12);
+  assert.equal(again.archived, 0);
+});
+
+/* ---------------- محتوا و یادآور ---------------- */
+
+test('uploadContent: فقط مدیر، محدودیت نوع و حجم، و ساخت فایل در پوشه تیم', function () {
+  const env = world();
+  const pdfB64 = Buffer.from('%PDF-1.4 test').toString('base64');
+
+  env.setEmail(SARA);
+  assert.match(codeOf(function () { env.ctx.uploadContent({ teamKey: 'account', name: 'a.pdf', mimeType: 'application/pdf', dataBase64: pdfB64 }); }), /دسترسی لازم/);
+
+  env.setEmail(ADMIN);
+  assert.match(codeOf(function () { env.ctx.uploadContent({ teamKey: 'bad', name: 'a.pdf', mimeType: 'application/pdf', dataBase64: pdfB64 }); }), /تیم معتبر/);
+  assert.match(codeOf(function () { env.ctx.uploadContent({ teamKey: 'account', name: 'a.exe', mimeType: 'application/octet-stream', dataBase64: pdfB64 }); }), /نوع فایل مجاز نیست/);
+  assert.match(codeOf(function () { env.ctx.uploadContent({ teamKey: 'account', name: 'a.pdf', mimeType: 'image/svg+xml', dataBase64: pdfB64 }); }), /نوع محتوای فایل مجاز نیست/);
+  assert.match(codeOf(function () { env.ctx.uploadContent({ teamKey: 'account', name: 'a.pdf', mimeType: 'application/pdf', dataBase64: 'not base64!!' }); }), /محتوای فایل معتبر نیست/);
+  const tooBig = 'A'.repeat(Math.ceil(5 * 1024 * 1024 / 3) * 4 + 8);
+  assert.match(codeOf(function () { env.ctx.uploadContent({ teamKey: 'account', name: 'a.pdf', mimeType: 'application/pdf', dataBase64: tooBig }); }), /حداکثر ۵ مگابایت/);
+
+  const up = env.ctx.uploadContent({ teamKey: 'bnpl', name: 'راهنمای جدید.pdf', mimeType: 'application/pdf', dataBase64: pdfB64 });
+  assert.equal(up.ok, true);
+  assert.equal(env.state.drive.uploads.length, 1);
+  assert.equal(env.state.drive.uploads[0].parent, 'bnplFolder01');
+  assert.equal(env.state.drive.uploads[0].name, 'راهنمای جدید.pdf');
+  assert.equal(env.state.drive.uploads[0].size, 13);
+});
+
+test('sendReminderEmails: ارسال به کاربر با مسیر ناتمام، جلوگیری از تکرار روزانه', function () {
+  const env = world();
+  env.setEmail(ADMIN);
+  env.ctx.savePath({
+    teamKey: 'account',
+    items: [{ itemId: 'acctFile0001', title: '', required: true }, { itemId: 'acctFile0002', title: 'ویدیو معرفی', required: true }]
+  });
+  // سارا مرحله اول را کامل کرده، مرحله دوم مانده
+  env.setEmail(SARA);
+  env.ctx.submitQuiz('acctFile0001', [0, 1, 0, 1]);
+
+  env.setEmail(ADMIN);
+  const res = env.ctx.sendReminderEmails('account');
+  assert.equal(res.ok, true);
+  assert.equal(res.sent, 2); // سارا و مدیر تیم هر دو مسیر ناتمام دارند؛ کاربر غیرفعال و مدیر سامانه رد می‌شوند
+  assert.equal(env.state.emails.length, 2);
+  const saraMail = env.state.emails.find(function (m) { return m.to === SARA; });
+  assert.ok(saraMail);
+  assert.match(saraMail.body, /ویدیو معرفی/);
+  assert.equal(/راهنمای شروع/.test(saraMail.body), false);
+  assert.match(codeOf(function () { env.ctx.sendReminderEmails('account'); }), /قبلاً/);
+  // تیم دیگر هنوز مجاز است؛ رضا مسیر پیش‌فرض ناتمام دارد و یادآور می‌گیرد
+  const mlm = env.ctx.sendReminderEmails('mlm');
+  assert.equal(mlm.sent, 1);
+  assert.equal(env.state.emails[env.state.emails.length - 1].to, REZA);
+
+  env.setEmail(SARA);
+  assert.match(codeOf(function () { env.ctx.sendReminderEmails('account'); }), /دسترسی لازم/);
+});
+
+test('همه توابع عمومی برای کاربر ناشناس خطای دسترسی می‌دهند', function () {
+  const env = world();
+  env.setEmail('ghost@bimebazar.com');
+  const calls = [
+    function () { env.ctx.getBootstrap(); },
+    function () { env.ctx.getHome(); },
+    function () { env.ctx.getMyProgress(); },
+    function () { env.ctx.getLibraryPage('', '', '', 'all', 'account'); },
+    function () { env.ctx.getQuiz('acctFile0001'); },
+    function () { env.ctx.submitQuiz('acctFile0001', [0]); },
+    function () { env.ctx.markViewed('acctFile0001'); },
+    function () { env.ctx.getAdminData(); },
+    function () { env.ctx.getTeamContent('account'); },
+    function () { env.ctx.getTeamPath('account'); },
+    function () { env.ctx.getQuizAdmin('acctFile0001'); },
+    function () { env.ctx.saveQuiz({}); },
+    function () { env.ctx.deleteQuiz('acctFile0001'); },
+    function () { env.ctx.saveUser({}); },
+    function () { env.ctx.deleteUser('x@y.com'); },
+    function () { env.ctx.savePath({}); },
+    function () { env.ctx.uploadContent({}); },
+    function () { env.ctx.archiveAttempts(12); },
+    function () { env.ctx.sendReminderEmails('account'); },
+    function () { env.ctx.getReports('all'); }
+  ];
+  calls.forEach(function (fn, i) {
+    const msg = codeOf(fn);
+    assert.ok(msg && /دسترسی/.test(msg), 'فراخوانی ' + i + ' باید خطای دسترسی بدهد اما داد: ' + msg);
+  });
+});
+
+test('مدیریت آزمون خراب: خواندن جدول آزمون‌ها خطا را گزارش می‌کند نه اینکه کل برنامه را بخواباند', function () {
+  const env = world();
+  env.addQuiz('acctFile0002', 'آزمون خراب', '{not-json', 70, true);
+  env.setEmail(ADMIN);
+  const data = env.ctx.getAdminData();
+  const broken = data.quizzes.find(function (q) { return q.itemId === 'acctFile0002'; });
+  assert.equal(broken.error, 'ساختار سوالات آزمون معتبر نیست.');
+  env.setEmail(SARA);
+  assert.match(codeOf(function () { env.ctx.getQuiz('acctFile0002'); }), /ساختار سوالات آزمون معتبر نیست/);
+  // آیتم خراب جلوی دیدن کتابخانه را نمی‌گیرد
+  const page = env.ctx.getLibraryPage('', '', '', 'all', 'account');
+  assert.equal(page.items.length >= 1, true);
+});
