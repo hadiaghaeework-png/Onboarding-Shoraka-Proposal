@@ -33,7 +33,8 @@
 
 ```
 Code.gs             منطق سرور (Apps Script)
-Index.html          رابط کاربری فارسی RTL (فایل HTML با نام دقیق Index)
+Index.html          ساختار و استایل رابط کاربری فارسی RTL (فایل HTML با نام دقیق Index)
+App.html            اسکریپت سمت مرورگر؛ با include('App') داخل Index بارگذاری می‌شود (فایل HTML با نام دقیق App)
 appsscript.json     مانيفست اختیاری برای clasp و تنظیمات انتشار
 docs/requirements.md
 docs/review.md
@@ -46,9 +47,10 @@ README.md
 
 1. در [script.google.com](https://script.google.com) یک پروژه جدید بسازید (یا در پروژه قبلی یک نسخه جدید).
 2. محتوای `Code.gs` را در فایل `Code.gs` پروژه بگذارید.
-3. از **File > New > HTML** یک فایل با نام دقیق `Index` بسازید و محتوای `Index.html` را در آن بریزید
-   (نام فایل HTML بدون `.html` باید `Index` باشد).
-4. اگر از [clasp](https://github.com/google/clasp) استفاده می‌کنید، `appsscript.json` را هم کپی کنید و
+3. از **File > New > HTML** یک فایل با نام دقیق `Index` بسازید و محتوای `Index.html` را در آن بریزید.
+4. یک فایل HTML دیگر با نام دقیق `App` بسازید و محتوای `App.html` را در آن بریزید.
+   (`Index.html` اسکریپت را با `<?!= include('App'); ?>` بارگذاری می‌کند؛ هر دو فایل HTML لازم‌اند.)
+5. اگر از [clasp](https://github.com/google/clasp) استفاده می‌کنید، `appsscript.json` را هم کپی کنید و
    `webapp.access` را با نوع حساب سازمان هماهنگ کنید.
 
 ### ۲. تنظیمات (Script Properties)
