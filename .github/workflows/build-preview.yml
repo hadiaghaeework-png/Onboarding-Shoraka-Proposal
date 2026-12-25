@@ -56,11 +56,11 @@ jobs:
         run: npx playwright install --with-deps chromium
       - name: تست مرورگر پیش‌نمایش
         run: node tests/browser-preview.mjs
-      - name: بارگذاری عکس‌های صفحه‌ها
+      - name: بارگذاری خروجی تست مرورگر
         if: always()
         uses: actions/upload-artifact@v4
         with:
           name: ui-screenshots
-          path: artifacts/screenshots
+          path: artifacts
           if-no-files-found: warn
           retention-days: 14

@@ -8,13 +8,14 @@
  * اجرا: node tests/browser-preview.mjs
  */
 import { chromium } from 'playwright';
-import { mkdirSync, rmSync } from 'node:fs';
+import { mkdirSync, rmSync, writeFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 
 const root = join(dirname(fileURLToPath(import.meta.url)), '..');
 const PREVIEW_URL = pathToFileURL(join(root, 'docs', 'ui-preview.html')).href;
 const OUT_DIR = join(root, 'artifacts', 'screenshots');
+const REPORT_FILE = join(root, 'artifacts', 'report.txt');
 
 const VIEWPORTS = [
   { name: '360', width: 360, height: 740 },
@@ -26,17 +27,23 @@ rmSync(OUT_DIR, { recursive: true, force: true });
 mkdirSync(OUT_DIR, { recursive: true });
 
 const failures = [];
+const report = [];
 let checks = 0;
+
+function say(line) {
+  console.log(line);
+  report.push(line);
+}
 
 function record(role, vp, label, issues) {
   checks++;
   if (!issues.length) {
-    console.log(`✓ ${vp.width}px | ${role} | ${label}`);
+    say(`✓ ${vp.width}px | ${role} | ${label}`);
     return;
   }
   failures.push({ role, width: vp.width, label, issues });
-  console.log(`✗ ${vp.width}px | ${role} | ${label}`);
-  issues.forEach((msg) => console.log(`    - ${msg}`));
+  say(`✗ ${vp.width}px | ${role} | ${label}`);
+  issues.forEach((msg) => say(`    - ${msg}`));
 }
 
 /* بررسی داخل صفحه: اسکرول افقی، عناصر بیرون از کادر، متن بریده/شکسته */
@@ -274,10 +281,11 @@ try {
   await browser.close();
 }
 
-console.log(`\n${checks} بررسی انجام شد؛ ${failures.length} مورد خطا.`);
-console.log('عکس‌ها: artifacts/screenshots');
+say(`\n${checks} بررسی انجام شد؛ ${failures.length} مورد خطا.`);
+say('عکس‌ها: artifacts/screenshots');
 if (failures.length) {
   process.exitCode = 1;
 } else {
-  console.log('همه صفحه‌ها بدون خطای کنسول، اسکرول افقی و شکستن متن بودند.');
+  say('همه صفحه‌ها بدون خطای کنسول، اسکرول افقی و شکستن متن بودند.');
 }
+writeFileSync(REPORT_FILE, report.join('\n') + '\n');
