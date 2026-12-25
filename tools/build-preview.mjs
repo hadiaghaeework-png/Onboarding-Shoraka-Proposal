@@ -44,27 +44,43 @@ if (index.includes("include('")) throw new Error('scriptlet include باقی م�
 
 const pvCss = `
     <style>
-      .pv-bar{position:fixed;z-index:90;left:12px;bottom:calc(86px + env(safe-area-inset-bottom));display:flex;align-items:center;gap:6px;flex-wrap:wrap;max-width:calc(100vw - 24px);padding:6px 10px;border-radius:14px;background:var(--c-surface);border:1px solid var(--c-border-strong);box-shadow:var(--sh-3);font-family:inherit;font-size:11px;color:var(--c-text-2)}
-      .pv-bar b{font-size:11px;color:var(--c-text);font-weight:700}
-      .pv-bar button{font-family:inherit;font-size:11px;font-weight:600;border:1px solid var(--c-border);background:var(--c-surface-2);color:var(--c-text-2);border-radius:9px;min-height:30px;padding:0 9px;cursor:pointer}
-      .pv-bar button.on{background:var(--c-primary);border-color:var(--c-primary);color:#fff}
+      .pv-dock{position:fixed;z-index:90;left:10px;bottom:calc(var(--nav-h) + 10px + env(safe-area-inset-bottom));display:flex;flex-direction:column;align-items:flex-start;gap:6px;max-width:calc(100vw - 20px);font-family:inherit}
+      .pv-toggle{min-height:44px;padding:0 14px;border-radius:14px;border:1px solid var(--c-border-strong);background:var(--c-surface);color:var(--c-text);font-family:inherit;font-weight:700;font-size:12px;box-shadow:var(--sh-2);cursor:pointer}
+      .pv-panel{display:flex;align-items:center;gap:6px;flex-wrap:wrap;max-width:100%;padding:8px 10px;border-radius:14px;background:var(--c-surface);border:1px solid var(--c-border-strong);box-shadow:var(--sh-3);font-size:11px;color:var(--c-text-2)}
+      .pv-panel[hidden]{display:none}
+      .pv-panel b{font-size:11px;color:var(--c-text);font-weight:700}
+      .pv-panel button{font-family:inherit;font-size:11px;font-weight:600;border:1px solid var(--c-border);background:var(--c-surface-2);color:var(--c-text-2);border-radius:9px;min-height:36px;padding:0 10px;cursor:pointer}
+      .pv-panel button.on{background:var(--c-primary);border-color:var(--c-primary);color:#fff}
       .pv-note{display:none;font-size:11px;color:var(--c-warn)}
       .pv-note.show{display:inline}
-      @media (min-width:960px){.pv-bar{bottom:16px}}
+      @media (max-width:959px){main{padding-bottom:calc(var(--nav-h) + 84px + env(safe-area-inset-bottom))}}
+      @media (min-width:960px){.pv-dock{bottom:16px;left:16px}main{padding-bottom:96px}}
     </style>`;
 
 const pvBar = `
-  <div class="pv-bar" role="group" aria-label="نقش پیش‌نمایش">
-    <b>پیش‌نمایش • نقش:</b>
-    <button type="button" data-pv-role="learner">کارشناس</button>
-    <button type="button" data-pv-role="team_manager">مدیر تیم</button>
-    <button type="button" data-pv-role="admin">مدیر سامانه</button>
-    <span class="pv-note" id="pvNote"></span>
+  <div class="pv-dock" id="pvDock">
+    <div class="pv-panel" id="pvPanel" role="group" aria-label="نقش پیش‌نمایش" hidden>
+      <b>نقش پیش‌نمایش:</b>
+      <button type="button" data-pv-role="learner">کارشناس</button>
+      <button type="button" data-pv-role="team_manager">مدیر تیم</button>
+      <button type="button" data-pv-role="admin">مدیر سامانه</button>
+      <span class="pv-note" id="pvNote"></span>
+    </div>
+    <button type="button" class="pv-toggle" id="pvToggle" aria-expanded="false" aria-controls="pvPanel">نقش پیش‌نمایش</button>
   </div>
   <script>
   (function () {
     var cur = 'admin';
     try { cur = localStorage.getItem('preview-role') || 'admin'; } catch (e) {}
+    var panel = document.getElementById('pvPanel');
+    var toggle = document.getElementById('pvToggle');
+    if (panel && toggle) {
+      toggle.addEventListener('click', function () {
+        var open = panel.hidden;
+        panel.hidden = !open;
+        toggle.setAttribute('aria-expanded', open ? 'true' : 'false');
+      });
+    }
     var btns = document.querySelectorAll('[data-pv-role]');
     for (var i = 0; i < btns.length; i++) {
       (function (b) {
