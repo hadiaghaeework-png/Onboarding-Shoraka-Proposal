@@ -62,6 +62,10 @@ test('پیش‌نمایش: خانه، کتابخانه با صفحه‌بندی 
   assert.ok(home.nextTasks.length >= 1);
   const p1 = api.getLibraryPage('', '', '', 'all', 'account');
   assert.equal(p1.items.length, 6);
+  const root = api.getLibraryPage('t-account', '', '', 'all', 'account');
+  assert.equal(root.items.length, 6);
+  assert.equal(root.folderName, 'Account');
+  assert.throws(() => api.getLibraryPage('t-mlm', '', '', 'all', 'account'), /مجاز نیست/);
   assert.equal(p1.hasMore, true);
   assert.equal(p1.items[0].kind, 'folder');
   const p2 = api.getLibraryPage('', p1.nextPageToken, '', 'all', 'account');

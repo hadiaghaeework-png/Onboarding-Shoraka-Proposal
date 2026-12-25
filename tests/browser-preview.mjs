@@ -93,6 +93,7 @@ function auditPage() {
     const direct = Array.from(el.childNodes)
       .filter((n) => n.nodeType === 3)
       .map((n) => n.textContent.trim())
+      .filter(Boolean)
       .join(' ');
     if (!direct) continue;
     const short = direct.slice(0, 32);
@@ -150,6 +151,17 @@ async function snap(page, role, vp, label) {
   });
 }
 
+async function waitLibraryItems(page) {
+  await page.waitForFunction(() =>
+    document.querySelector('#items .item-card') || document.querySelector('#items .state-error'),
+  null, { timeout: 20000 });
+  const err = page.locator('#items .state-error');
+  if (await err.count()) {
+    const txt = ((await err.innerText()) || '').replace(/\s+/g, ' ').trim().slice(0, 120);
+    throw new Error('کتابخانه به‌جای محتوا خطا نشان داد: ' + txt);
+  }
+}
+
 async function goView(page, view) {
   await page.locator(`[data-view="${view}"]:visible`).first().click();
   await waitIdle(page);
@@ -175,6 +187,7 @@ async function runRole(browser, role, vp) {
 
   const page = await context.newPage();
   page.setDefaultTimeout(20000);
+  page.on('dialog', (dialog) => dialog.accept());
   const errors = [];
   page.on('console', (m) => {
     if (m.type() === 'error') errors.push('خطای کنسول: ' + m.text());
@@ -191,24 +204,25 @@ async function runRole(browser, role, vp) {
     await page.waitForTimeout(150);
     await snap(page, role, vp, 'home');
 
-    // کتابخانه: فهرست تیم‌ها، باز کردن تیم، باز کردن اولین پوشه
+    // کتابخانه: فهرست تیم‌ها، باز کردن تیم Account، باز کردن اولین پوشه
     await goView(page, 'library');
     await page.waitForFunction(() => document.querySelectorAll('#libraryTeams .team-card').length > 0);
     await page.waitForTimeout(100);
     await snap(page, role, vp, 'library-teams');
 
-    await page.locator('#libraryTeams .team-card').first().click();
+    const accountCard = page.locator('#libraryTeams .team-card[data-team="account"]');
+    if (await accountCard.count()) await accountCard.click();
+    else await page.locator('#libraryTeams .team-card').first().click();
     await waitIdle(page);
-    await page.waitForFunction(() => document.querySelectorAll('#items > *').length > 0);
+    await waitLibraryItems(page);
     await snap(page, role, vp, 'library-team');
 
     const folder = page.locator('[data-action="open-folder"]:visible').first();
-    if (await folder.count()) {
-      await folder.click();
-      await waitIdle(page);
-      await page.waitForFunction(() => document.querySelectorAll('#items > *').length > 0);
-      await snap(page, role, vp, 'library-folder');
-    }
+    if (!(await folder.count())) throw new Error('در صفحه تیم Account هیچ پوشه‌ای برای باز کردن نبود');
+    await folder.click();
+    await waitIdle(page);
+    await waitLibraryItems(page);
+    await snap(page, role, vp, 'library-folder');
 
     // پیشرفت من
     await goView(page, 'progress');
@@ -217,6 +231,20 @@ async function runRole(browser, role, vp) {
       return v && !v.hidden && !v.querySelector('.sk') && document.querySelector('#progressSummary').children.length > 0;
     });
     await snap(page, role, vp, 'progress');
+
+    // آزمون: باز کردن اولین آزمون، عکس، بستن
+    const quizBtn = page.locator('[data-action="start-quiz"]:visible').first();
+    if (await quizBtn.count()) {
+      await quizBtn.click();
+      await page.waitForFunction(() => {
+        const o = document.querySelector('#quizOverlay');
+        return o && o.classList.contains('open') && document.querySelector('#quizBody .q-card') && !document.querySelector('#quizBody .sk');
+      });
+      await page.waitForTimeout(100);
+      await snap(page, role, vp, 'quiz');
+      await page.locator('#quizCloseBtn').click();
+      await page.waitForFunction(() => !document.querySelector('#quizOverlay').classList.contains('open'));
+    }
 
     // گزارش‌ها
     if (role === 'admin' || role === 'team_manager') {
