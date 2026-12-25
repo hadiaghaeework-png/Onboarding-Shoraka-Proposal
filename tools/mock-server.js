@@ -1,0 +1,573 @@
+/**
+ * شبیه‌ساز سرور برای پیش‌نمایش مرورگری (فقط برای docs/ui-preview.html).
+ * همه داده‌ها در حافظه مرورگر است و هیچ ارتباطی با Google ندارد.
+ */
+(function () {
+  'use strict';
+
+  var ROLES = {
+    admin: { email: 'hadi@bimebazar.com', name: 'هادی آقایی', role: 'admin', teams: ['account', 'mlm', 'bnpl', 'telesales'] },
+    team_manager: { email: 'maryam@bimebazar.com', name: 'مریم رضایی', role: 'team_manager', teams: ['account', 'mlm'] },
+    learner: { email: 'sara@bimebazar.com', name: 'سارا محمدی', role: 'learner', teams: ['account', 'mlm'] }
+  };
+  var role = 'admin';
+  try { role = localStorage.getItem('preview-role') || 'admin'; } catch (e) { role = 'admin'; }
+  if (!ROLES[role]) role = 'admin';
+  var ME = ROLES[role];
+
+  var TEAMS = [
+    { key: 'account', name: 'Account', color: 'blue', icon: '◈', id: 't-account' },
+    { key: 'mlm', name: 'MLM', color: 'orange', icon: '◇', id: 't-mlm' },
+    { key: 'bnpl', name: 'BNPL', color: 'green', icon: '▣', id: 't-bnpl' },
+    { key: 'telesales', name: 'Tele Sales', color: 'purple', icon: '◉', id: 't-telesales' }
+  ];
+  var PAGE = 6;
+
+  function q(text, options, answer) { return { q: text, options: options, answer: answer }; }
+
+  var ITEMS = [
+    { id: 'f-acc-guide', parentId: 't-account', teamKey: 'account', name: 'راهنمای شروع کار', kind: 'folder', mime: 'application/vnd.google-apps.folder' },
+    { id: 'i-acc-welcome', parentId: 'f-acc-guide', teamKey: 'account', name: 'خوش‌آمدگویی و آشنایی با بیمه‌بازار.pdf', kind: 'file', mime: 'application/pdf', size: 1843200, modified: '2026-12-18T09:00:00Z' },
+    { id: 'i-acc-video', parentId: 'f-acc-guide', teamKey: 'account', name: 'ویدیو معرفی سامانه.mp4', kind: 'file', mime: 'video/mp4', size: 25165824, modified: '2026-12-17T12:00:00Z' },
+    { id: 'i-acc-doc', parentId: 'f-acc-guide', teamKey: 'account', name: 'راهنمای ورود به حساب کاربری.docx', kind: 'file', mime: 'application/vnd.openxmlformats-officedocument.wordprocessingml.document', size: 245760, modified: '2026-12-16T08:30:00Z' },
+    { id: 'f-acc-products', parentId: 't-account', teamKey: 'account', name: 'محصولات و خدمات', kind: 'folder', mime: 'application/vnd.google-apps.folder' },
+    { id: 'i-acc-product', parentId: 'f-acc-products', teamKey: 'account', name: 'معرفی محصولات بیمه‌بازار.pdf', kind: 'file', mime: 'application/pdf', size: 3145728, modified: '2026-12-15T10:00:00Z' },
+    { id: 'i-acc-calc', parentId: 'f-acc-products', teamKey: 'account', name: 'آموزش محاسبه خسارت.mp4', kind: 'file', mime: 'video/mp4', size: 15728640, modified: '2026-12-14T11:00:00Z' },
+    { id: 'i-acc-policy', parentId: 't-account', teamKey: 'account', name: 'شیوه‌نامه پاسخگویی به مشتری.pdf', kind: 'file', mime: 'application/pdf', size: 921600, modified: '2026-12-12T14:00:00Z' },
+    { id: 'i-acc-tools', parentId: 't-account', teamKey: 'account', name: 'ابزارهای روزانه کارشناس.xlsx', kind: 'file', mime: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet', size: 512000, modified: '2026-12-11T09:00:00Z' },
+    { id: 'i-acc-extra1', parentId: 't-account', teamKey: 'account', name: 'پرسش‌های متداول مشتریان.pdf', kind: 'file', mime: 'application/pdf', size: 614400, modified: '2026-12-10T09:00:00Z' },
+    { id: 'i-acc-extra2', parentId: 't-account', teamKey: 'account', name: 'چک‌لیست شروع به کار.pdf', kind: 'file', mime: 'application/pdf', size: 307200, modified: '2026-12-09T09:00:00Z' },
+    { id: 'i-acc-extra3', parentId: 't-account', teamKey: 'account', name: 'نمونه گزارش روزانه.xlsx', kind: 'file', mime: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet', size: 204800, modified: '2026-12-08T09:00:00Z' },
+
+    { id: 'f-mlm-start', parentId: 't-mlm', teamKey: 'mlm', name: 'شروع کار در تیم', kind: 'folder', mime: 'application/vnd.google-apps.folder' },
+    { id: 'i-mlm-intro', parentId: 'f-mlm-start', teamKey: 'mlm', name: 'آشنایی با مدل شبکه بازاریابی.pdf', kind: 'file', mime: 'application/pdf', size: 2097152, modified: '2026-12-18T10:00:00Z' },
+    { id: 'i-mlm-video', parentId: 'f-mlm-start', teamKey: 'mlm', name: 'ویدیو معرفی تیم.mp4', kind: 'file', mime: 'video/mp4', size: 20971520, modified: '2026-12-17T10:00:00Z' },
+    { id: 'i-mlm-script', parentId: 't-mlm', teamKey: 'mlm', name: 'دفترچه سناریو تماس.pdf', kind: 'file', mime: 'application/pdf', size: 819200, modified: '2026-12-13T10:00:00Z' },
+    { id: 'i-mlm-report', parentId: 't-mlm', teamKey: 'mlm', name: 'قالب گزارش هفتگی.xlsx', kind: 'file', mime: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet', size: 153600, modified: '2026-12-12T10:00:00Z' },
+
+    { id: 'i-bnpl-product', parentId: 't-bnpl', teamKey: 'bnpl', name: 'راهنمای خرید اقساطی.pdf', kind: 'file', mime: 'application/pdf', size: 1572864, modified: '2026-12-18T11:00:00Z' },
+    { id: 'i-bnpl-terms', parentId: 't-bnpl', teamKey: 'bnpl', name: 'شرایط و ضوابط اعتباری.pdf', kind: 'file', mime: 'application/pdf', size: 1024000, modified: '2026-12-16T11:00:00Z' },
+    { id: 'i-bnpl-video', parentId: 't-bnpl', teamKey: 'bnpl', name: 'آموزش ثبت درخواست.mp4', kind: 'file', mime: 'video/mp4', size: 18874368, modified: '2026-12-15T11:00:00Z' },
+
+    { id: 'i-tel-script', parentId: 't-telesales', teamKey: 'telesales', name: 'اسکریپت تماس فروش.pdf', kind: 'file', mime: 'application/pdf', size: 716800, modified: '2026-12-18T13:00:00Z' },
+    { id: 'i-tel-video', parentId: 't-telesales', teamKey: 'telesales', name: 'ویدیو نمونه تماس موفق.mp4', kind: 'file', mime: 'video/mp4', size: 31457280, modified: '2026-12-17T13:00:00Z' },
+    { id: 'i-tel-kpi', parentId: 't-telesales', teamKey: 'telesales', name: 'شاخص‌های عملکرد.xlsx', kind: 'file', mime: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet', size: 256000, modified: '2026-12-14T13:00:00Z' }
+  ];
+
+  var QUIZZES = {};
+  function addQuiz(itemId, name, passScore, questions) {
+    QUIZZES[itemId] = { itemId: itemId, itemName: name, passScore: passScore, active: true, questions: questions };
+  }
+  addQuiz('i-acc-welcome', 'آزمون آشنایی با بیمه‌بازار', 70, [
+    q('هدف اصلی آکادمی یادگیری چیست؟', ['ثبت و پیگیری مسیر یادگیری', 'حذف آموزش‌های سازمانی', 'جایگزینی جلسات کاری'], 0),
+    q('برای ثبت نتیجه آزمون چه چیزی لازم است؟', ['ارسال پاسخ‌ها', 'تغییر نام پوشه', 'دانلود فایل'], 0),
+    q('اگر در آزمون قبول نشوید چه می‌توانید بکنید؟', ['هیچ کاری نمی‌توانید بکنید', 'دوباره تلاش کنید', 'پوشه را حذف کنید'], 1),
+    q('پیشرفت شما در بخش «پیشرفت من» بر اساس چه چیزی است؟', ['تعداد فایل‌ها', 'تلاش‌های ثبت‌شده آزمون', 'زمان ورود'], 1)
+  ]);
+  addQuiz('i-acc-product', 'آزمون معرفی محصولات', 70, [
+    q('برای معرفی درست محصول، اول باید چه چیزی را بدانید؟', ['شرایط و پوشش هر محصول', 'رنگ صفحه', 'نام همکار'], 0),
+    q('مناسب‌ترین زمان معرفی بیمه تکمیلی به مشتری تازه چیست؟', ['پس از شناخت نیاز او', 'قبل از سلام و احوال‌پرسی', 'هرگز'], 0),
+    q('کدام مورد از ارکان یک معرفی خوب است؟', ['استفاده از زبان ساده و مثال', 'صحبت با اصطلاحات پیچیده', 'عجله در بستن قرارداد'], 0)
+  ]);
+  addQuiz('i-mlm-intro', 'آزمون مدل شبکه بازاریابی', 60, [
+    q('هدف اصلی شبکه بازاریابی بیمه‌بازار چیست؟', ['توسعه فروش با معرفی افراد', 'کاهش نیروی فروش', 'حذف محصولات'], 0),
+    q('اولین قدم در جذب همکار جدید چیست؟', ['بیان شفاف مزایا و شرایط', 'وعده درآمد قطعی', 'امضای قرارداد فوری'], 0),
+    q('گزارش هفتگی چه کمکی می‌کند؟', ['پیدا کردن نقطه‌های ضعف و پیشرفت', 'هیچ کمکی نمی‌کند', 'فقط برای مدیر است'], 0)
+  ]);
+  addQuiz('i-bnpl-product', 'آزمون خرید اقساطی', 70, [
+    q('خرید اقساطی برای چه کسانی مناسب است؟', ['مشتریانی که نیاز دارند هزینه را تقسیم کنند', 'فقط مشتریان نقد', 'همه بدون بررسی'], 0),
+    q('پیش از ثبت درخواست خرید اقساطی چه چیزی باید بررسی شود؟', ['توان بازپرداخت مشتری', 'رنگ لباس مشتری', 'تعداد همکاران دفتر'], 0),
+    q('کدام مورد از مدارک ضروری است؟', ['کارت ملی', 'کارت کتابخانه', 'گواهی ورزشی'], 0)
+  ]);
+  addQuiz('i-tel-script', 'آزمون اسکریپت تماس', 70, [
+    q('در شروع تماس فروش بهتر است چه بگویید؟', ['دلایل تماس و معرفی کوتاه خود', 'قیمت کامل فهرست', 'هیچ سلام و احوالپرسی'], 0),
+    q('اگر مشتری گفت وقت ندارد، بهترین کار چیست؟', ['تعیین زمان تماس بعدی', 'قطع صحبت و پایان تماس', 'بلندتر صحبت کردن'], 0),
+    q('در پایان تماس چه چیزی را ثبت می‌کنید؟', ['خلاصه توافق و پیامد تماس', 'فقط نام مشتری', 'چیزی ثبت نمی‌شود'], 0)
+  ]);
+
+  var USERS = [
+    { email: 'hadi@bimebazar.com', name: 'هادی آقایی', role: 'admin', teams: ['account', 'mlm', 'bnpl', 'telesales'], active: true },
+    { email: 'maryam@bimebazar.com', name: 'مریم رضایی', role: 'team_manager', teams: ['account', 'mlm'], active: true },
+    { email: 'sara@bimebazar.com', name: 'سارا محمدی', role: 'learner', teams: ['account', 'mlm'], active: true },
+    { email: 'reza@bimebazar.com', name: 'رضا کریمی', role: 'learner', teams: ['mlm', 'bnpl'], active: true },
+    { email: 'mina@bimebazar.com', name: 'مینا احمدی', role: 'learner', teams: ['bnpl', 'telesales'], active: true },
+    { email: 'ali@bimebazar.com', name: 'علی نوری', role: 'learner', teams: ['account'], active: true },
+    { email: 'nima@bimebazar.com', name: 'نیما صادقی', role: 'learner', teams: ['account', 'telesales'], active: true },
+    { email: 'parisa@bimebazar.com', name: 'پریسا رستمی', role: 'learner', teams: ['telesales'], active: false }
+  ];
+
+  var ATTEMPTS = [];
+  function seedAttempt(email, itemId, score, passed, daysAgo, hour) {
+    var quiz = QUIZZES[itemId];
+    var d = new Date(Date.UTC(2026, 11, 25 - daysAgo, hour || 9, 15, 0));
+    ATTEMPTS.push({ at: d.toISOString(), email: email, itemId: itemId, itemName: quiz.itemName, score: score, passed: passed });
+  }
+  seedAttempt('sara@bimebazar.com', 'i-acc-welcome', 75, true, 6, 10);
+  seedAttempt('sara@bimebazar.com', 'i-acc-welcome', 100, true, 2, 11);
+  seedAttempt('sara@bimebazar.com', 'i-acc-product', 67, false, 1, 14);
+  seedAttempt('reza@bimebazar.com', 'i-mlm-intro', 100, true, 4, 9);
+  seedAttempt('mina@bimebazar.com', 'i-bnpl-product', 100, true, 3, 13);
+  seedAttempt('ali@bimebazar.com', 'i-acc-welcome', 50, false, 2, 16);
+  seedAttempt('nima@bimebazar.com', 'i-tel-script', 100, true, 1, 10);
+  seedAttempt('nima@bimebazar.com', 'i-acc-welcome', 75, true, 5, 12);
+  seedAttempt('maryam@bimebazar.com', 'i-acc-welcome', 100, true, 7, 8);
+
+  var VIEWS = {};
+  function seedView(email, itemId, daysAgo) {
+    if (!VIEWS[email]) VIEWS[email] = {};
+    VIEWS[email][itemId] = new Date(Date.UTC(2026, 11, 25 - daysAgo, 10, 0, 0)).toISOString();
+  }
+  seedView('sara@bimebazar.com', 'i-acc-welcome', 6);
+  seedView('sara@bimebazar.com', 'i-acc-video', 3);
+  seedView('sara@bimebazar.com', 'i-acc-product', 1);
+  seedView('ali@bimebazar.com', 'i-acc-welcome', 2);
+  seedView('reza@bimebazar.com', 'i-mlm-intro', 4);
+  seedView('reza@bimebazar.com', 'i-mlm-video', 2);
+  seedView('mina@bimebazar.com', 'i-bnpl-product', 3);
+  seedView('nima@bimebazar.com', 'i-tel-script', 1);
+  seedView('nima@bimebazar.com', 'i-acc-welcome', 5);
+
+  var PATHS = {
+    account: [
+      { itemId: 'i-acc-welcome', title: '', required: true },
+      { itemId: 'i-acc-video', title: '', required: true },
+      { itemId: 'i-acc-product', title: '', required: true },
+      { itemId: 'i-acc-policy', title: 'شیوه‌نامه پاسخگویی', required: false }
+    ],
+    mlm: [
+      { itemId: 'i-mlm-intro', title: '', required: true },
+      { itemId: 'i-mlm-video', title: '', required: true }
+    ]
+  };
+
+  /* ---------------- کمک‌ها ---------------- */
+  function err(msg) { throw new Error(msg); }
+  function isAdmin() { if (ME.role !== 'admin') err('شما دسترسی لازم برای این عملیات را ندارید.'); }
+  function canReport() { if (['admin', 'team_manager'].indexOf(ME.role) === -1) err('شما دسترسی لازم برای این عملیات را ندارید.'); }
+  function myTeams() {
+    return TEAMS.filter(function (t) { return ME.role === 'admin' || ME.teams.indexOf(t.key) !== -1; });
+  }
+  function pubTeam(t) { return { key: t.key, name: t.name, color: t.color, icon: t.icon, id: t.id }; }
+  function pubUser() { return { email: ME.email, name: ME.name, role: ME.role, teams: ME.role === 'admin' ? TEAMS.map(function (t) { return t.key; }) : ME.teams.slice(), demo: false }; }
+  function itemById(id) { return ITEMS.find(function (x) { return x.id === id; }) || null; }
+  function teamByKey(k) { return TEAMS.find(function (t) { return t.key === k; }) || null; }
+  function activeQuizzes() {
+    var out = {};
+    Object.keys(QUIZZES).forEach(function (id) { if (QUIZZES[id].active) out[id] = QUIZZES[id]; });
+    return out;
+  }
+  function toBool(v) { return typeof v === 'string' ? ['false', '0', 'no', 'خیر'].indexOf(v.trim().toLowerCase()) === -1 : !!v; }
+  function clean(v, max) { return String(v === null || v === undefined ? '' : v).replace(/[\u0000-\u001f]/g, ' ').replace(/\s+/g, ' ').trim().slice(0, max || 300); }
+  function validId(id) { return /^[A-Za-z0-9_-]{5,100}$/.test(String(id || '')); }
+  function fileIcon(mime) {
+    if (mime === 'application/pdf') return 'PDF';
+    if (mime && mime.indexOf('video/') === 0) return 'VIDEO';
+    if (mime && mime.indexOf('image/') === 0) return 'IMAGE';
+    if (mime && mime.indexOf('spreadsheet') !== -1) return 'SHEET';
+    if (mime && mime.indexOf('presentation') !== -1) return 'SLIDE';
+    if (mime && mime.indexOf('document') !== -1) return 'DOC';
+    return 'FILE';
+  }
+  function fmtSize(n) {
+    if (!n) return '';
+    return n > 1048576 ? (n / 1048576).toFixed(1) + ' MB' : Math.max(1, Math.round(n / 1024)) + ' KB';
+  }
+  function mapItem(it) {
+    var isFolder = it.kind === 'folder';
+    return {
+      id: it.id, name: it.name, mimeType: it.mime, kind: it.kind, modified: it.modified || '', size: isFolder ? '' : fmtSize(it.size),
+      url: 'https://drive.google.com/open?id=' + it.id, thumbnail: '', icon: isFolder ? 'FOLDER' : fileIcon(it.mime)
+    };
+  }
+  function myAttempts(email) {
+    var who = email || ME.email;
+    return ATTEMPTS.filter(function (a) { return a.email === who; });
+  }
+  function aggregate(rows) {
+    var byQuiz = {};
+    rows.forEach(function (r) {
+      var cur = byQuiz[r.itemId];
+      if (!cur) cur = byQuiz[r.itemId] = { itemId: r.itemId, itemName: r.itemName, attempts: 0, bestScore: 0, passed: false, lastScore: 0, lastAt: '' };
+      cur.attempts++;
+      if (r.score > cur.bestScore) cur.bestScore = r.score;
+      cur.passed = cur.passed || r.passed;
+      cur.lastScore = r.score;
+      if (!cur.lastAt || r.at > cur.lastAt) cur.lastAt = r.at;
+    });
+    var items = Object.keys(byQuiz).map(function (k) { return byQuiz[k]; });
+    items.sort(function (a, b) { return String(b.lastAt).localeCompare(String(a.lastAt)); });
+    var passedCount = items.filter(function (x) { return x.passed; }).length;
+    var recent = rows.slice().sort(function (a, b) { return String(b.at).localeCompare(String(a.at)); }).slice(0, 5);
+    return { byQuiz: byQuiz, items: items, passedCount: passedCount, recent: recent };
+  }
+  function learningState() {
+    var teams = myTeams();
+    var allowed = teams.map(function (t) { return t.key; });
+    var meta = activeQuizzes();
+    var agg = aggregate(myAttempts());
+    var views = VIEWS[ME.email] || {};
+    var teamMap = {};
+    teams.forEach(function (t) { teamMap[t.key] = t; });
+
+    var items = [];
+    allowed.forEach(function (tk) {
+      (PATHS[tk] || []).forEach(function (p) {
+        var m = meta[p.itemId];
+        var it = itemById(p.itemId);
+        var passed = !!(agg.byQuiz[p.itemId] && agg.byQuiz[p.itemId].passed);
+        var viewed = !!views[p.itemId];
+        var hasQuiz = !!m;
+        var done = hasQuiz ? passed : viewed;
+        items.push({
+          teamKey: tk, teamName: (teamMap[tk] && teamMap[tk].name) || tk, itemId: p.itemId,
+          title: p.title || (m && m.itemName) || (it && it.name) || 'محتوای آموزشی',
+          required: p.required, hasQuiz: hasQuiz, passScore: m ? m.passScore : 0, viewed: viewed, passed: passed,
+          status: done ? 'done' : ((viewed || passed) ? 'progress' : 'todo')
+        });
+      });
+    });
+
+    var quizzes = [];
+    Object.keys(meta).forEach(function (id) {
+      var it = itemById(id);
+      if (!it || allowed.indexOf(it.teamKey) === -1) return;
+      var a = agg.byQuiz[id];
+      quizzes.push({ itemId: id, itemName: meta[id].itemName, passScore: meta[id].passScore, teamKey: it.teamKey, teamName: (teamMap[it.teamKey] && teamMap[it.teamKey].name) || it.teamKey, passed: !!(a && a.passed), bestScore: a ? a.bestScore : 0, attempts: a ? a.attempts : 0 });
+    });
+
+    if (!items.length && quizzes.length) {
+      items = quizzes.map(function (z) {
+        return { teamKey: z.teamKey, teamName: z.teamName, itemId: z.itemId, title: z.itemName, required: true, hasQuiz: true, passScore: z.passScore, viewed: false, passed: z.passed, status: z.passed ? 'done' : 'todo' };
+      });
+    }
+    var done = items.filter(function (x) { return x.status === 'done'; }).length;
+    var total = items.length;
+    var percent = total ? Math.round((done / total) * 100) : 0;
+    var nextTasks = items.filter(function (x) { return x.status !== 'done'; }).sort(function (a, b) { return (a.required === b.required) ? 0 : (a.required ? -1 : 1); }).slice(0, 3);
+    return { items: items, quizzes: quizzes, total: total, done: done, percent: percent, nextTasks: nextTasks, agg: agg, usingDefault: !PATHS[allowed[0]] && false };
+  }
+
+  function listQuizzesRaw() {
+    return Object.keys(QUIZZES).map(function (id) {
+      var z = QUIZZES[id];
+      return { itemId: id, itemName: z.itemName, passScore: z.passScore, active: z.active, questionCount: z.questions.length, error: '' };
+    });
+  }
+  function flatPaths() {
+    var out = [];
+    Object.keys(PATHS).forEach(function (tk) {
+      PATHS[tk].forEach(function (p, i) { out.push({ teamKey: tk, itemId: p.itemId, order: i + 1, title: p.title, required: p.required }); });
+    });
+    return out;
+  }
+  function normalizeQuestions(list) {
+    if (!Array.isArray(list) || !list.length) err('آزمون باید حداقل یک سوال داشته باشد.');
+    if (list.length > 100) err('تعداد سوالات آزمون حداکثر ۱۰۰ است.');
+    return list.map(function (x, i) {
+      var n = i + 1;
+      var text = clean(x && x.q, 1000);
+      if (!text) err('متن سوال ' + n + ' خالی است.');
+      if (!Array.isArray(x.options) || x.options.length < 2 || x.options.length > 8) err('سوال ' + n + ' باید بین ۲ تا ۸ گزینه داشته باشد.');
+      var opts = x.options.map(function (o) { return clean(o, 500); });
+      if (opts.some(function (o) { return !o; })) err('گزینه خالی در سوال ' + n + ' وجود دارد.');
+      var ans = Number(x.answer);
+      if (!isFinite(ans) || Math.floor(ans) !== ans || ans < 0 || ans >= opts.length) err('پاسخ درست سوال ' + n + ' معتبر نیست.');
+      return { q: text, options: opts, answer: ans };
+    });
+  }
+
+  /* ---------------- API ---------------- */
+  var API = {};
+
+  API.getBootstrap = function () {
+    return {
+      user: pubUser(), rootName: 'آکادمی یادگیری', teams: myTeams().map(pubTeam), pageSize: PAGE,
+      isAdmin: ME.role === 'admin', canReport: ME.role === 'admin' || ME.role === 'team_manager', demo: false
+    };
+  };
+
+  API.getHome = function () {
+    var L = learningState();
+    return {
+      user: pubUser(), teams: myTeams().map(pubTeam),
+      stats: { teams: myTeams().length, attempted: L.agg.items.length, passed: L.agg.passedCount, attempts: myAttempts().length, pathTotal: L.total, pathDone: L.done, pathPercent: L.percent },
+      path: L.items, nextTasks: L.nextTasks, quizzes: L.quizzes, recent: L.agg.recent
+    };
+  };
+
+  API.getMyProgress = function () {
+    var L = learningState();
+    return { email: ME.email, items: L.agg.items, attempted: L.agg.items.length, passed: L.agg.passedCount, attempts: myAttempts().length, quizzes: L.quizzes, path: L.items, pathTotal: L.total, pathDone: L.done, pathPercent: L.percent, usingDefaultPath: false };
+  };
+
+  API.getLibraryPage = function (folderId, pageToken, searchText, typeFilter, teamKey) {
+    var team = myTeams().find(function (t) { return t.key === teamKey; });
+    if (!team) err('به این تیم دسترسی ندارید.');
+    var targetId = team.id;
+    if (folderId) {
+      if (!validId(folderId)) err('شناسه پوشه معتبر نیست.');
+      var f = itemById(folderId);
+      if (!f || f.teamKey !== team.key) err('دسترسی به این پوشه مجاز نیست.');
+      targetId = folderId;
+    }
+    var needle = clean(searchText, 100).toLowerCase();
+    var type = ['all', 'folder', 'file'].indexOf(typeFilter) !== -1 ? typeFilter : 'all';
+    var list = ITEMS.filter(function (it) {
+      if (it.parentId !== targetId) return false;
+      if (type === 'folder' && it.kind !== 'folder') return false;
+      if (type === 'file' && it.kind !== 'file') return false;
+      if (needle && it.name.toLowerCase().indexOf(needle) === -1) return false;
+      return true;
+    });
+    list.sort(function (a, b) {
+      if (a.kind !== b.kind) return a.kind === 'folder' ? -1 : 1;
+      return a.name.localeCompare(b.name, 'fa');
+    });
+    var offset = 0;
+    if (typeof pageToken === 'string' && pageToken.indexOf('o:') === 0) offset = Math.max(0, parseInt(pageToken.slice(2), 10) || 0);
+    var meta = activeQuizzes();
+    var items = list.slice(offset, offset + PAGE).map(function (it) {
+      var m = mapItem(it);
+      m.quiz = meta[it.id] ? { available: true, passScore: meta[it.id].passScore } : { available: false };
+      return m;
+    });
+    var more = offset + PAGE < list.length;
+    var parent = itemById(targetId);
+    return { items: items, nextPageToken: more ? ('o:' + (offset + PAGE)) : '', hasMore: more, folderId: targetId, folderName: parent ? parent.name : team.name };
+  };
+
+  API.markViewed = function (itemId) {
+    if (!validId(itemId)) err('شناسه محتوا معتبر نیست.');
+    var it = itemById(itemId);
+    if (!it || (ME.role !== 'admin' && ME.teams.indexOf(it.teamKey) === -1)) err('به این محتوا دسترسی ندارید.');
+    if (!VIEWS[ME.email]) VIEWS[ME.email] = {};
+    if (!VIEWS[ME.email][itemId]) VIEWS[ME.email][itemId] = new Date().toISOString();
+    return { ok: true };
+  };
+
+  API.getQuiz = function (itemId) {
+    if (!validId(itemId)) err('شناسه محتوا معتبر نیست.');
+    var it = itemById(itemId);
+    if (!it || (ME.role !== 'admin' && ME.teams.indexOf(it.teamKey) === -1)) err('به این محتوا دسترسی ندارید.');
+    var z = QUIZZES[itemId];
+    if (!z || !z.active) err('برای این محتوا آزمونی تعریف نشده است.');
+    return { itemId: itemId, itemName: z.itemName, passScore: z.passScore, questions: z.questions.map(function (x) { return { q: x.q, options: x.options.slice() }; }) };
+  };
+
+  API.submitQuiz = function (itemId, answers) {
+    if (!Array.isArray(answers)) err('پاسخ‌ها معتبر نیستند.');
+    var it = itemById(itemId);
+    if (!it || (ME.role !== 'admin' && ME.teams.indexOf(it.teamKey) === -1)) err('به این محتوا دسترسی ندارید.');
+    var z = QUIZZES[itemId];
+    if (!z || !z.active) err('آزمون پیدا نشد.');
+    if (answers.length !== z.questions.length) err('تعداد پاسخ‌ها با تعداد سوالات برابر نیست.');
+    var correct = 0;
+    var cleanAns = z.questions.map(function (x, i) {
+      var a = Number(answers[i]);
+      var ok = isFinite(a) && Math.floor(a) === a && a >= 0 && a < x.options.length;
+      if (ok && a === x.answer) correct++;
+      return ok ? a : -1;
+    });
+    var score = Math.round((correct / z.questions.length) * 100);
+    var passed = score >= z.passScore;
+    ATTEMPTS.push({ at: new Date().toISOString(), email: ME.email, itemId: itemId, itemName: z.itemName, score: score, passed: passed });
+    return {
+      score: score, passed: passed, correct: correct, total: z.questions.length, passScore: z.passScore,
+      review: z.questions.map(function (x, i) { return { q: x.q, options: x.options.slice(), correct: x.answer, chosen: cleanAns[i] }; })
+    };
+  };
+
+  API.getAdminData = function () {
+    isAdmin();
+    return {
+      users: USERS.map(function (u) { return { email: u.email, name: u.name, role: u.role, teams: u.teams.slice(), active: u.active }; }),
+      quizzes: listQuizzesRaw(), paths: flatPaths(),
+      teams: TEAMS.map(function (t) { return { key: t.key, name: t.name, icon: t.icon }; }),
+      roles: ['admin', 'team_manager', 'learner'], me: ME.email
+    };
+  };
+
+  API.getTeamContent = function (teamKey) {
+    if (['admin', 'team_manager'].indexOf(ME.role) === -1) err('شما دسترسی لازم برای این عملیات را ندارید.');
+    var team = myTeams().find(function (t) { return t.key === teamKey; });
+    if (!team) err('به این تیم دسترسی ندارید.');
+    var out = [];
+    function walk(parentId, prefix) {
+      ITEMS.filter(function (x) { return x.parentId === parentId; }).sort(function (a, b) { return a.kind === b.kind ? a.name.localeCompare(b.name, 'fa') : (a.kind === 'folder' ? -1 : 1); }).forEach(function (x) {
+        if (out.length >= 500) return;
+        if (x.kind === 'folder') walk(x.id, prefix + x.name + ' / ');
+        else out.push({ id: x.id, name: x.name, path: prefix + x.name });
+      });
+    }
+    walk(team.id, '');
+    return { teamKey: team.key, teamName: team.name, items: out };
+  };
+
+  API.getQuizAdmin = function (itemId) {
+    isAdmin();
+    var z = QUIZZES[itemId];
+    if (!z) err('آزمون پیدا نشد.');
+    return { itemId: itemId, itemName: z.itemName, passScore: z.passScore, active: z.active, questions: z.questions.map(function (x) { return { q: x.q, options: x.options.slice(), answer: x.answer }; }) };
+  };
+
+  API.saveQuiz = function (payload) {
+    isAdmin();
+    payload = payload || {};
+    if (!validId(payload.itemId)) err('محتوای آزمون معتبر نیست.');
+    var it = itemById(payload.itemId);
+    if (!it) err('محتوای انتخاب‌شده در پوشه‌های تیم‌ها پیدا نشد. ابتدا محتوا را در درایو قرار دهید.');
+    var name = clean(payload.itemName, 200);
+    if (!name) err('نام آزمون لازم است.');
+    var pass = Math.min(100, Math.max(1, Math.round(Number(payload.passScore) || 70)));
+    var questions = normalizeQuestions(payload.questions);
+    QUIZZES[payload.itemId] = { itemId: payload.itemId, itemName: name, passScore: pass, active: toBool(payload.active), questions: questions };
+    return { ok: true, itemId: payload.itemId };
+  };
+
+  API.deleteQuiz = function (itemId) {
+    isAdmin();
+    if (!QUIZZES[itemId]) err('آزمون پیدا نشد.');
+    delete QUIZZES[itemId];
+    return { ok: true };
+  };
+
+  API.saveUser = function (payload) {
+    isAdmin();
+    payload = payload || {};
+    var email = String(payload.email || '').trim().toLowerCase();
+    if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) err('ایمیل معتبر نیست.');
+    var role2 = String(payload.role || '').trim();
+    if (['admin', 'team_manager', 'learner'].indexOf(role2) === -1) err('نقش معتبر نیست.');
+    var teams = TEAMS.map(function (t) { return t.key; }).filter(function (k) { return (payload.teams || []).indexOf(k) !== -1; });
+    if (role2 === 'admin') teams = TEAMS.map(function (t) { return t.key; });
+    if (role2 !== 'admin' && !teams.length) err('برای این نقش حداقل یک تیم انتخاب کنید.');
+    var active = toBool(payload.active);
+    var existing = USERS.find(function (u) { return u.email === email; });
+    var admins = USERS.filter(function (u) { return u.role === 'admin' && u.active; }).length;
+    if (existing && existing.role === 'admin' && existing.active && (role2 !== 'admin' || !active) && admins <= 1) err('حداقل یک مدیر فعال باید در سامانه باقی بماند.');
+    if (existing) { existing.name = clean(payload.name, 100); existing.role = role2; existing.teams = teams; existing.active = active; }
+    else USERS.push({ email: email, name: clean(payload.name, 100), role: role2, teams: teams, active: active });
+    if (email === ME.email) { ME.name = clean(payload.name, 100) || ME.name; ME.role = role2; ME.teams = teams; }
+    return { ok: true, email: email };
+  };
+
+  API.deleteUser = function (email) {
+    isAdmin();
+    var target = String(email || '').trim().toLowerCase();
+    if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(target)) err('ایمیل معتبر نیست.');
+    if (target === ME.email) err('نمی‌توانید حساب خودتان را حذف کنید.');
+    var idx = USERS.findIndex(function (u) { return u.email === target; });
+    if (idx === -1) err('کاربر پیدا نشد.');
+    var admins = USERS.filter(function (u) { return u.role === 'admin' && u.active; }).length;
+    if (USERS[idx].role === 'admin' && USERS[idx].active && admins <= 1) err('حداقل یک مدیر فعال باید در سامانه باقی بماند.');
+    USERS.splice(idx, 1);
+    return { ok: true };
+  };
+
+  API.getTeamPath = function (teamKey) {
+    if (['admin', 'team_manager'].indexOf(ME.role) === -1) err('شما دسترسی لازم برای این عملیات را ندارید.');
+    var team = myTeams().find(function (t) { return t.key === teamKey; });
+    if (!team) err('به این تیم دسترسی ندارید.');
+    var items = (PATHS[teamKey] || []).map(function (p) {
+      var it = itemById(p.itemId);
+      return { itemId: p.itemId, title: p.title, itemName: (it && it.name) || 'محتوای آموزشی', required: p.required, hasQuiz: !!QUIZZES[p.itemId] };
+    });
+    return { teamKey: teamKey, teamName: team.name, items: items };
+  };
+
+  API.savePath = function (payload) {
+    isAdmin();
+    payload = payload || {};
+    var teamKey = String(payload.teamKey || '');
+    var team = teamByKey(teamKey);
+    if (!team) err('تیم معتبر نیست.');
+    if (!Array.isArray(payload.items)) err('فهرست مراحل مسیر معتبر نیست.');
+    if (payload.items.length > 100) err('تعداد مراحل مسیر حداکثر ۱۰۰ است.');
+    var seen = {};
+    var cleanItems = payload.items.map(function (x, i) {
+      if (!validId(x && x.itemId)) err('شناسه مرحله ' + (i + 1) + ' معتبر نیست.');
+      if (seen[x.itemId]) err('یک محتوا دوبار در مسیر آمده است.');
+      seen[x.itemId] = true;
+      var it = itemById(x.itemId);
+      if (!it || it.teamKey !== teamKey) err('مرحله ' + (i + 1) + ' خارج از پوشه این تیم است.');
+      return { itemId: x.itemId, title: clean(x.title, 150), required: toBool(x.required) };
+    });
+    PATHS[teamKey] = cleanItems;
+    return { ok: true, count: cleanItems.length };
+  };
+
+  API.uploadContent = function (payload) {
+    isAdmin();
+    payload = payload || {};
+    var team = teamByKey(String(payload.teamKey || ''));
+    if (!team) err('تیم معتبر نیست.');
+    var name = clean(payload.name, 160).replace(/[\\/:*?"<>|]/g, '-');
+    var ext = (name.split('.').pop() || '').toLowerCase();
+    var allowed = ['pdf', 'ppt', 'pptx', 'doc', 'docx', 'xls', 'xlsx', 'mp4', 'webm', 'mp3', 'wav', 'png', 'jpg', 'jpeg', 'gif', 'webp', 'zip'];
+    if (!name || allowed.indexOf(ext) === -1) err('این نوع فایل مجاز نیست.');
+    var id = 'up-' + Date.now();
+    ITEMS.push({ id: id, parentId: team.id, teamKey: team.key, name: name, kind: 'file', mime: payload.mimeType || 'application/octet-stream', size: Math.round(String(payload.dataBase64 || '').length * 0.75), modified: new Date().toISOString() });
+    return { ok: true, id: id, name: name };
+  };
+
+  API.archiveAttempts = function () {
+    isAdmin();
+    return { ok: true, archived: 0, remaining: ATTEMPTS.length, months: 12 };
+  };
+
+  API.sendReminderEmails = function (teamKey) {
+    isAdmin();
+    if (!teamByKey(teamKey)) err('تیم معتبر نیست.');
+    var n = USERS.filter(function (u) { return u.active && u.role !== 'admin' && u.teams.indexOf(teamKey) !== -1; }).length;
+    return { ok: true, sent: n, skipped: 0, failed: 0 };
+  };
+
+  API.getReports = function (teamKey) {
+    canReport();
+    var allowed = myTeams();
+    if (!allowed.length) err('به هیچ تیمی دسترسی ندارید.');
+    var selected = null;
+    if (teamKey && teamKey !== 'all') {
+      selected = allowed.find(function (t) { return t.key === teamKey; });
+      if (!selected) err('به این تیم دسترسی ندارید.');
+    }
+    var keys = selected ? [selected.key] : allowed.map(function (t) { return t.key; });
+    var nameOf = {};
+    USERS.forEach(function (u) { nameOf[u.email] = u.name; });
+    var teamOfItem = {};
+    ITEMS.forEach(function (it) { teamOfItem[it.id] = it.teamKey; });
+    var list = ATTEMPTS.filter(function (a) { return keys.indexOf(teamOfItem[a.itemId] || '') !== -1; }).slice();
+    var summaryMap = {}, quizMap = {};
+    list.forEach(function (a) {
+      var s = summaryMap[a.email] || (summaryMap[a.email] = { email: a.email, name: nameOf[a.email] || '', attempts: 0, passedItems: {}, lastAt: '' });
+      s.attempts++; if (a.passed) s.passedItems[a.itemId] = true; if (!s.lastAt || a.at > s.lastAt) s.lastAt = a.at;
+      var qm = quizMap[a.itemId] || (quizMap[a.itemId] = { itemId: a.itemId, itemName: a.itemName, team: teamOfItem[a.itemId] || '', attempts: 0, passed: 0 });
+      qm.attempts++; if (a.passed) qm.passed++;
+    });
+    list.sort(function (a, b) { return String(b.at).localeCompare(String(a.at)); });
+    var summary = Object.keys(summaryMap).map(function (k) {
+      var s = summaryMap[k];
+      return { email: s.email, name: s.name, attempts: s.attempts, passedCount: Object.keys(s.passedItems).length, lastAt: s.lastAt };
+    }).sort(function (a, b) { return (b.passedCount - a.passedCount) || a.email.localeCompare(b.email); });
+    var byQuiz = Object.keys(quizMap).map(function (k) {
+      var z = quizMap[k];
+      return { itemId: z.itemId, itemName: z.itemName, team: z.team, attempts: z.attempts, passed: z.passed, passRate: z.attempts ? Math.round((z.passed / z.attempts) * 100) : 0 };
+    }).sort(function (a, b) { return a.team.localeCompare(b.team) || (b.attempts - a.attempts); });
+    return {
+      selectedTeam: selected ? selected.key : 'all',
+      teams: allowed.map(function (t) { return { key: t.key, name: t.name }; }),
+      generatedAt: new Date().toISOString(), totalAttempts: list.length,
+      attempts: list.map(function (a) { return { at: a.at, email: a.email, name: nameOf[a.email] || '', itemId: a.itemId, itemName: a.itemName, score: a.score, passed: a.passed, team: teamOfItem[a.itemId] || '' }; }),
+      summary: summary, byQuiz: byQuiz
+    };
+  };
+
+  window.AcademyMock = API;
+
+  // در پیش‌نمایش، باز کردن لینک درایو فقط پیام نمایش می‌دهد.
+  window.open = function (url) {
+    var note = document.getElementById('pvNote');
+    if (note) { note.textContent = 'در پیش‌نمایش، باز کردن فایل واقعی درایو غیرفعال است.'; note.classList.add('show'); setTimeout(function () { note.classList.remove('show'); }, 2600); }
+    return null;
+  };
+})();
