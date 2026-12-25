@@ -45,10 +45,12 @@ docs/requirements.md سند نیازمندی‌ها
 docs/review.md       سند بررسی کد و وضعیت P0/P1/P2
 tools/build-preview.mjs  ساخت دوباره ui-preview.html از فایل‌های اصلی (شامل Styles)
 tools/mock-server.js     شبیه‌ساز سرور برای پیش‌نمایش
-tools/static-check.mjs   بررسی ایستای HTML/CSS/JS
+tools/static-check.mjs   بررسی ایستای HTML/CSS/JS (شامل خروجی نهایی Index بعد از includeها)
+tools/dev-server.js      سرور دموی محلی: کد واقعی Apps Script و رابط واقعی روی پورت ۸۰۰۰ و ۳۰۰۰
 tests/apps-script-mock.js شبیه‌ساز Apps Script برای تست‌های Node
 tests/server.test.js      تست واحد توابع سرور
 tests/preview-mock.test.js تست شبیه‌ساز پیش‌نمایش
+tests/render-index.test.js خروجی نهایی Index بعد از includeها: اسکریپت غیرتودرتو و قابل اجرا
 tests/browser-preview.mjs تست مرورگر واقعی پیش‌نمایش با Playwright (۳۶۰ و ۱۲۸۰ پیکسل، سه نقش، عکس صفحه‌ها)
 package.json / package-lock.json وابستگی تست مرورگر (فقط Playwright)
 ```
@@ -96,6 +98,7 @@ node tests/browser-preview.mjs                # عکس‌ها در artifacts/scr
 3. چهار فایل HTML با نام‌های دقیق `Index`، `Styles`، `App`، `Admin` بسازید و محتوای
    `Index.html`، `Styles.html`، `App.html`، `Admin.html` را در آن‌ها بگذارید.
    `Index.html` با `<?!= include('Styles'); ?>`، `<?!= include('App'); ?>` و `<?!= include('Admin'); ?>` سه فایل دیگر را بارگذاری می‌کند.
+   تگ `<script>` مربوط به App و Admin داخل خود این دو فایل است؛ آن دو را داخل تگ script دیگری در Index نگذارید (include در Apps Script فقط متن فایل را جای scriptlet می‌گذارد).
 4. اگر از [clasp](https://github.com/google/clasp) استفاده می‌کنید، `appsscript.json` را هم کپی کنید و
    `webapp.access` را با نوع حساب سازمان هماهنگ کنید.
 
@@ -199,10 +202,18 @@ Advanced Google Services > Drive API v3 **اختیاری** است. اگر آن �
 ## اجرای تست‌ها
 
 ```bash
-node --test tests/server.test.js tests/preview-mock.test.js
+node --test tests/*.test.js
 node tools/static-check.mjs
 node tools/build-preview.mjs
 node tests/browser-preview.mjs   # نیاز به Playwright و Chromium دارد (npm ci)
+```
+
+برای دیدن **رابط واقعی** (نه پیش‌نمایش) با همان رفتار Apps Script در جای‌گذاری includeها، سرور محلی را اجرا کنید:
+
+```bash
+node tools/dev-server.js
+# http://localhost:8000/?as=hadi@bimebazar.com   (مدیر)
+# http://localhost:8000/?as=sara@bimebazar.com   (کارشناس)
 ```
 
 ## آزمون دستی پیشنهادی پس از استقرار
