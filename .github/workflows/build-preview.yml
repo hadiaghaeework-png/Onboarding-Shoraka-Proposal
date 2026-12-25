@@ -1,0 +1,50 @@
+name: Build preview
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - 'Index.html'
+      - 'Styles.html'
+      - 'App.html'
+      - 'Admin.html'
+      - 'Code.gs'
+      - 'Learning.gs'
+      - 'Admin.gs'
+      - 'tools/**'
+      - 'tests/**'
+      - '.github/workflows/build-preview.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: build-preview
+  cancel-in-progress: false
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 20
+      - name: ساخت پیش‌نمایش
+        run: node tools/build-preview.mjs
+      - name: بررسی ایستا
+        run: node tools/static-check.mjs
+      - name: تست‌ها
+        run: node --test tests/server.test.js tests/preview-mock.test.js
+      - name: ثبت تغییرات پیش‌نمایش
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add docs/ui-preview.html
+          if git diff --cached --quiet; then
+            echo "پیش‌نمایش تغییری ندارد"
+          else
+            git commit -m "مرحله ۲: ساخت دوباره پیش‌نمایش رابط"
+            git push
+          fi

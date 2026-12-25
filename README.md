@@ -60,7 +60,9 @@ tests/preview-mock.test.js تست شبیه‌ساز پیش‌نمایش
 
 پیش‌نمایش از همان فایل‌های واقعی رابط (Index + Styles + App + Admin) و یک شبیه‌ساز حافظه‌ای ساخته شده است.
 داده‌ها نمونه‌اند و در مرورگر ذخیره نمی‌شوند؛ باز کردن فایل واقعی Drive در پیش‌نمایش غیرفعال است.
-پس از تغییر فایل‌های رابط، با `node tools/build-preview.mjs` دوباره بسازیدش.
+پس از تغییر فایل‌های رابط، با `node tools/build-preview.mjs` دوباره بسازیدش؛
+گردش‌کار «Build preview» در GitHub Actions هم با هر تغییر فایل‌های رابط، `docs/ui-preview.html`
+را خودکار دوباره می‌سازد (و تست‌ها و بررسی ایستا را اجرا می‌کند).
 
 ## استقرار در Apps Script
 
@@ -171,6 +173,7 @@ Advanced Google Services > Drive API v3 **اختیاری** است. اگر آن �
 **تست و پیش‌نمایش:**
 - `docs/ui-preview.html`: پیش‌نمایش تک‌فایل با داده نمونه و سه نقش؛ بدون سرور و اینترنت.
 - تست‌های Node: `tests/server.test.js`، `tests/preview-mock.test.js`؛ بررسی ایستا: `tools/static-check.mjs`.
+- گردش‌کار GitHub Actions «Build preview» با هر تغییر رابط، پیش‌نمایش را دوباره می‌سازد و تست‌ها را اجرا می‌کند.
 
 ## اجرای تست‌ها
 

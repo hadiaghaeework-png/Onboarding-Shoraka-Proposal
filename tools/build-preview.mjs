@@ -89,6 +89,10 @@ const b64 = gz.toString('base64');
 const back = gunzipSync(Buffer.from(b64, 'base64')).toString('utf8');
 if (!back.includes('AcademyMock') || !back.includes('id="quizOverlay"')) throw new Error('round-trip gzip ناموفق');
 
+const b64Chunks = b64.match(/[A-Za-z0-9+/=]{1,700}/g) || [];
+if (b64Chunks.join('') !== b64) throw new Error('chunk base64 ناموفق');
+const b64Expr = b64Chunks.map((c) => JSON.stringify(c)).join(' +\n      ');
+
 const loader = `<!DOCTYPE html>
 <html lang="fa" dir="rtl">
 <head>
@@ -107,7 +111,7 @@ const loader = `<!DOCTYPE html>
   <div class="pv-load" id="pvLoad">در حال آماده‌سازی پیش‌نمایش…<span>لحظه‌ای صبر کنید</span></div>
   <script>
   (function () {
-    var b64 = ${JSON.stringify(b64)};
+    var b64 = ${b64Expr};
     function fail() {
       document.getElementById('pvLoad').innerHTML = 'باز کردن پیش‌نمایش در این مرورگر ممکن نشد.<span>لطفاً از نسخه جدید مرورگر استفاده کنید یا فایل را روی یک سرور محلی باز کنید.</span>';
     }

@@ -13,9 +13,11 @@ const root = path.join(__dirname, '..');
 
 function unpackPreview() {
   const html = fs.readFileSync(path.join(root, 'docs/ui-preview.html'), 'utf8');
-  const m = html.match(/var b64 = "([^"]+)"/);
+  const m = html.match(/var b64 = ([\s\S]*?);\n/);
   assert.ok(m, 'payload پیش‌نمایش پیدا نشد');
-  return zlib.gunzipSync(Buffer.from(m[1], 'base64')).toString('utf8');
+  const b64 = [...m[1].matchAll(/"([A-Za-z0-9+/=]+)"/g)].map((x) => x[1]).join('');
+  assert.ok(b64.length > 1000, 'payload پیش‌نمایش خالی است');
+  return zlib.gunzipSync(Buffer.from(b64, 'base64')).toString('utf8');
 }
 
 function loadMock(role) {
