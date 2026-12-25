@@ -49,6 +49,8 @@ tools/static-check.mjs   بررسی ایستای HTML/CSS/JS
 tests/apps-script-mock.js شبیه‌ساز Apps Script برای تست‌های Node
 tests/server.test.js      تست واحد توابع سرور
 tests/preview-mock.test.js تست شبیه‌ساز پیش‌نمایش
+tests/browser-preview.mjs تست مرورگر واقعی پیش‌نمایش با Playwright (۳۶۰ و ۱۲۸۰ پیکسل، سه نقش، عکس صفحه‌ها)
+package.json / package-lock.json وابستگی تست مرورگر (فقط Playwright)
 ```
 
 ## دیدن پیش‌نمایش روی گوشی یا رایانه (بدون نصب)
@@ -63,6 +65,26 @@ tests/preview-mock.test.js تست شبیه‌ساز پیش‌نمایش
 پس از تغییر فایل‌های رابط، با `node tools/build-preview.mjs` دوباره بسازیدش؛
 گردش‌کار «Build preview» در GitHub Actions هم با هر تغییر فایل‌های رابط، `docs/ui-preview.html`
 را خودکار دوباره می‌سازد (و تست‌ها و بررسی ایستا را اجرا می‌کند).
+
+### تست مرورگر پیش‌نمایش (Playwright)
+
+در هر اجرای گردش‌کار، `tests/browser-preview.mjs` پیش‌نمایش ساخته‌شده را در Chromium واقعی و در دو عرض
+۳۶۰ و 1280 پیکسل با هر سه نقش باز می‌کند: خانه، کتابخانه (تیم‌ها، یک تیم، یک پوشه)، پیشرفت من،
+گزارش‌ها و مدیریت (چهار تب). برای هر صفحه این موارد بررسی و در صورت خطا تست با کد ۱ تمام می‌شود:
+
+- خطای کنسول، خطای اجرای اسکریپت و درخواست ناموفق (فونت خارجی در تست مسدود است تا حالت بدون اینترنت هم سنجیده شود)
+- اسکرول افقی صفحه و بیرون‌زدن هر عنصر از کادر ۳۶۰ یا 1280 پیکسل
+- بریده‌شدن متن، `word-break: break-all` و شکستن نام تیم یا «مشاهده محتوا» در کارت تیم
+
+از هر صفحه عکس تمام‌صفحه گرفته می‌شود و به‌صورت خروجی (artifact) با نام `ui-screenshots`
+در همان اجرای GitHub Actions برای ۱۴ روز نگه داشته می‌شود. برای اجرای محلی:
+
+```bash
+npm ci
+npx playwright install --with-deps chromium   # فقط یک بار
+node tools/build-preview.mjs
+node tests/browser-preview.mjs                # عکس‌ها در artifacts/screenshots
+```
 
 ## استقرار در Apps Script
 
@@ -173,7 +195,6 @@ Advanced Google Services > Drive API v3 **اختیاری** است. اگر آن �
 **تست و پیش‌نمایش:**
 - `docs/ui-preview.html`: پیش‌نمایش تک‌فایل با داده نمونه و سه نقش؛ بدون سرور و اینترنت.
 - تست‌های Node: `tests/server.test.js`، `tests/preview-mock.test.js`؛ بررسی ایستا: `tools/static-check.mjs`.
-- گردش‌کار GitHub Actions «Build preview» با هر تغییر رابط، پیش‌نمایش را دوباره می‌سازد و تست‌ها را اجرا می‌کند.
 
 ## اجرای تست‌ها
 
@@ -181,13 +202,14 @@ Advanced Google Services > Drive API v3 **اختیاری** است. اگر آن �
 node --test tests/server.test.js tests/preview-mock.test.js
 node tools/static-check.mjs
 node tools/build-preview.mjs
+node tests/browser-preview.mjs   # نیاز به Playwright و Chromium دارد (npm ci)
 ```
 
 ## آزمون دستی پیشنهادی پس از استقرار
 
 1. **نقش‌ها:** با admin وارد شوید؛ با learner (پنجره ناشناس) وارد شوید و نبودن منوی مدیریت/گزارش‌ها را ببینید.
 2. **دسترسی تیم:** با `learner` تیم `account` شناسه یک فایل از `mlm` را با `google.script.run.getQuiz(...)` صدا بزنید؛ باید خطای «به این محتوا دسترسی ندارید» بگیرید.
-3. **تزریق:** فایلی با نام `گزارش " onclick="alert(1)` در Drive بسازید؛ باید بدون اجرای کد نمایش داده شود.
+3. **تزریق:** فایلی با نام `گزارش \" onclick=\"alert(1)` در Drive بسازید؛ باید بدون اجرای کد نمایش داده شود.
 4. **آزمون:** یک آزمون بسازید، با learner بدهید، مرور پاسخ‌ها، نمره و نرخ قبولی در گزارش‌ها را ببینید.
 5. **مسیر:** مسیر یک تیم را تغییر دهید و درصد پیشرفت و کارهای بعدی را در خانه ببینید.
 6. **موبایل:** عرض ۳۶۰ پیکسل؛ نبود اسکرول افقی، نوار پایین، دکمه‌های تمام‌عرض و تبدیل جدول‌ها به کارت را ببینید.
