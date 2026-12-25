@@ -1,0 +1,477 @@
+/*******************************************************
+ * آکادمی یادگیری بیمه‌بازار | منطق یادگیری
+ * آزمون‌ها، کتابخانه، پیشرفت، مسیر یادگیری و ثبت بازدید
+ *******************************************************/
+
+/* ---------------- کتابخانه ---------------- */
+
+function getBootstrap() {
+  const user = getUserContext_();
+  const cfg = getConfig_();
+  if (!cfg.ROOT_FOLDER_ID) throw new Error('شناسه پوشه اصلی تنظیم نشده است. آن را در تنظیمات پروژه بگذارید.');
+
+  let root;
+  try { root = driveGetMeta_(cfg.ROOT_FOLDER_ID); }
+  catch (e) { throw new Error('پوشه اصلی درایو پیدا نشد یا به آن دسترسی ندارید. شناسه پوشه اصلی را بررسی کنید.'); }
+
+  const teams = findTeamFolders_(user);
+  return {
+    user: publicUser_(user),
+    rootName: root.name,
+    teams: teams,
+    pageSize: cfg.PAGE_SIZE,
+    isAdmin: user.role === 'admin',
+    canReport: user.role === 'admin' || user.role === 'team_manager',
+    demo: !!user.demo
+  };
+}
+
+function getLibraryPage(folderId, pageToken, searchText, typeFilter, teamKey) {
+  const user = getUserContext_();
+  const cfg = getConfig_();
+  const safeTeamKey = String(teamKey || '').trim();
+  if (TEAM_KEYS.indexOf(safeTeamKey) === -1) throw new Error('تیم معتبر نیست.');
+
+  const teams = findTeamFolders_(user);
+  const team = teams.find(function (t) { return t.key === safeTeamKey; });
+  if (!team) throw new Error('به این تیم دسترسی ندارید.');
+
+  let targetId = team.id;
+  if (folderId) {
+    targetId = requireId_(folderId, 'شناسه پوشه');
+    if (!isWithinTeam_(targetId, team.id)) throw new Error('دسترسی به این پوشه مجاز نیست.');
+  }
+
+  const safeType = ['all', 'folder', 'file'].indexOf(typeFilter) !== -1 ? typeFilter : 'all';
+  const safeSearch = cleanText_(searchText, 100);
+  const safeToken = (typeof pageToken === 'string' && pageToken.length <= 4000 && !/['"\\]/.test(pageToken)) ? pageToken : '';
+
+  let rawItems = [];
+  let nextPageToken = '';
+
+  if (hasAdvancedDrive_()) {
+    const q = ["'" + escapeQuery_(targetId) + "' in parents", 'trashed = false'];
+    if (safeSearch) q.push("name contains '" + escapeQuery_(safeSearch) + "'");
+    if (safeType === 'folder') q.push("mimeType = '" + FOLDER_MIME + "'");
+    if (safeType === 'file') q.push("mimeType != '" + FOLDER_MIME + "'");
+
+    const response = Drive.Files.list({
+      q: q.join(' and '),
+      pageSize: cfg.PAGE_SIZE,
+      pageToken: safeToken || undefined,
+      orderBy: 'folder,name',
+      fields: 'nextPageToken,files(id,name,mimeType,modifiedTime,size,webViewLink,thumbnailLink)',
+      supportsAllDrives: true,
+      includeItemsFromAllDrives: true
+    });
+    rawItems = (response.files || []).map(mapDriveResult_);
+    nextPageToken = response.nextPageToken || '';
+  } else {
+    const all = driveAppListAll_(targetId, safeType, safeSearch);
+    let offset = 0;
+    if (safeToken.indexOf('o:') === 0) offset = Math.max(0, parseInt(safeToken.slice(2), 10) || 0);
+    rawItems = all.slice(offset, offset + cfg.PAGE_SIZE);
+    nextPageToken = (offset + cfg.PAGE_SIZE < all.length) ? ('o:' + (offset + cfg.PAGE_SIZE)) : '';
+  }
+
+  const quizMap = loadQuizMeta_();
+  const items = rawItems.map(function (it) {
+    const meta = quizMap[it.id];
+    it.quiz = meta ? { available: true, passScore: meta.passScore } : { available: false };
+    return it;
+  });
+
+  let folderName = '';
+  try { folderName = driveGetMeta_(targetId).name; } catch (e) { folderName = ''; }
+
+  return {
+    items: items,
+    nextPageToken: nextPageToken,
+    hasMore: !!nextPageToken,
+    folderId: targetId,
+    folderName: folderName
+  };
+}
+
+function markViewed(itemId) {
+  const user = getUserContext_();
+  const id = requireId_(itemId, 'شناسه محتوا');
+  const teams = findTeamFolders_(user);
+  assertItemInTeam_(id, teams);
+  const cfg = getConfig_();
+
+  withLock_(function () {
+    const sheet = ensureSheet_(cfg.VIEWS_SHEET, VIEW_HEADERS);
+    const rows = sheet.getDataRange().getValues();
+    for (let i = 1; i < rows.length; i++) {
+      if (String(rows[i][0] || '').trim().toLowerCase() === user.email && String(rows[i][1] || '').trim() === id) return;
+    }
+    sheet.appendRow([user.email, id, new Date()]);
+  });
+  return { ok: true };
+}
+
+/* ---------------- آزمون‌ها ---------------- */
+
+function parseQuestions_(raw) {
+  let parsed;
+  try { parsed = JSON.parse(raw); }
+  catch (e) { throw new Error('ساختار سوالات آزمون معتبر نیست.'); }
+  return normalizeQuestions_(parsed);
+}
+
+function normalizeQuestions_(list) {
+  if (!Array.isArray(list) || !list.length) throw new Error('آزمون باید حداقل یک سوال داشته باشد.');
+  if (list.length > 100) throw new Error('تعداد سوالات آزمون حداکثر ۱۰۰ است.');
+  return list.map(function (q, idx) {
+    const num = idx + 1;
+    if (!q || typeof q !== 'object') throw new Error('سوال ' + num + ' معتبر نیست.');
+    const text = cleanText_(q.q, 1000);
+    if (!text) throw new Error('متن سوال ' + num + ' خالی است.');
+    if (!Array.isArray(q.options) || q.options.length < 2 || q.options.length > 8) {
+      throw new Error('سوال ' + num + ' باید بین ۲ تا ۸ گزینه داشته باشد.');
+    }
+    const options = q.options.map(function (o) { return cleanText_(o, 500); });
+    if (options.some(function (o) { return !o; })) throw new Error('گزینه خالی در سوال ' + num + ' وجود دارد.');
+    const answer = Number(q.answer);
+    if (!isFinite(answer) || Math.floor(answer) !== answer || answer < 0 || answer >= options.length) {
+      throw new Error('پاسخ درست سوال ' + num + ' معتبر نیست.');
+    }
+    return { q: text, options: options, answer: answer };
+  });
+}
+
+function loadQuizMeta_() {
+  const cached = cacheGet_('quizmeta_v1');
+  if (cached) return cached;
+
+  const cfg = getConfig_();
+  const map = {};
+  const sheet = getSpreadsheet_().getSheetByName(cfg.QUIZ_SHEET);
+  if (sheet && sheet.getLastRow() > 1) {
+    const rows = sheet.getDataRange().getValues();
+    for (let i = 1; i < rows.length; i++) {
+      const id = String(rows[i][0] || '').trim();
+      if (!id) continue;
+      if (!toBoolCell_(rows[i][4], true)) continue;
+      map[id] = { passScore: clampPass_(rows[i][3]), itemName: cleanText_(rows[i][1], 200) };
+    }
+  }
+  cachePut_('quizmeta_v1', map, cfg.CACHE_SECONDS);
+  return map;
+}
+
+function findQuiz_(itemId, includeInactive) {
+  const cfg = getConfig_();
+  const sheet = getSpreadsheet_().getSheetByName(cfg.QUIZ_SHEET);
+  if (!sheet || sheet.getLastRow() < 2) return null;
+  const rows = sheet.getDataRange().getValues();
+  for (let i = 1; i < rows.length; i++) {
+    if (String(rows[i][0] || '').trim() !== itemId) continue;
+    const active = toBoolCell_(rows[i][4], true);
+    if (!active && !includeInactive) continue;
+    return {
+      rowIndex: i + 1,
+      itemId: itemId,
+      itemName: cleanText_(rows[i][1], 200),
+      questions: parseQuestions_(rows[i][2]),
+      passScore: clampPass_(rows[i][3]),
+      active: active
+    };
+  }
+  return null;
+}
+
+function listQuizzesRaw_() {
+  const sheet = getSpreadsheet_().getSheetByName(getConfig_().QUIZ_SHEET);
+  const out = [];
+  if (sheet && sheet.getLastRow() > 1) {
+    const rows = sheet.getDataRange().getValues();
+    for (let i = 1; i < rows.length; i++) {
+      const id = String(rows[i][0] || '').trim();
+      if (!id) continue;
+      let count = 0;
+      let error = '';
+      try { count = parseQuestions_(rows[i][2]).length; } catch (e) { error = e.message; }
+      out.push({
+        itemId: id,
+        itemName: cleanText_(rows[i][1], 200),
+        passScore: clampPass_(rows[i][3]),
+        active: toBoolCell_(rows[i][4], true),
+        questionCount: count,
+        error: error
+      });
+    }
+  }
+  return out;
+}
+
+function getQuiz(itemId) {
+  const user = getUserContext_();
+  const id = requireId_(itemId, 'شناسه محتوا');
+  const teams = findTeamFolders_(user);
+  assertItemInTeam_(id, teams);
+
+  const quiz = findQuiz_(id, false);
+  if (!quiz) throw new Error('برای این محتوا آزمونی تعریف نشده است.');
+  return {
+    itemId: quiz.itemId,
+    itemName: quiz.itemName,
+    passScore: quiz.passScore,
+    questions: quiz.questions.map(function (q) { return { q: q.q, options: q.options }; })
+  };
+}
+
+function submitQuiz(itemId, answers) {
+  const user = getUserContext_();
+  const id = requireId_(itemId, 'شناسه محتوا');
+  if (!Array.isArray(answers) || answers.length > 200) throw new Error('پاسخ‌ها معتبر نیستند.');
+
+  const teams = findTeamFolders_(user);
+  assertItemInTeam_(id, teams);
+
+  const quiz = findQuiz_(id, false);
+  if (!quiz) throw new Error('آزمون پیدا نشد.');
+  if (answers.length !== quiz.questions.length) throw new Error('تعداد پاسخ‌ها با تعداد سوالات برابر نیست.');
+
+  let correct = 0;
+  const cleanAnswers = quiz.questions.map(function (q, i) {
+    const a = Number(answers[i]);
+    const ok = isFinite(a) && Math.floor(a) === a && a >= 0 && a < q.options.length;
+    if (ok && a === Number(q.answer)) correct++;
+    return ok ? a : -1;
+  });
+
+  const score = Math.round((correct / quiz.questions.length) * 100);
+  const passed = score >= quiz.passScore;
+  const cfg = getConfig_();
+
+  withLock_(function () {
+    ensureSheet_(cfg.ATTEMPTS_SHEET, ATTEMPTS_HEADERS)
+      .appendRow([new Date(), user.email, quiz.itemId, quiz.itemName, score, passed, JSON.stringify(cleanAnswers)]);
+  });
+
+  // مرور پاسخ‌ها فقط بعد از ثبت تلاش برگردانده می‌شود.
+  const review = quiz.questions.map(function (q, i) {
+    return { q: q.q, options: q.options, correct: q.answer, chosen: cleanAnswers[i] };
+  });
+
+  return {
+    score: score,
+    passed: passed,
+    correct: correct,
+    total: quiz.questions.length,
+    passScore: quiz.passScore,
+    review: review
+  };
+}
+
+/* ---------------- تلاش‌ها، پیشرفت و مسیر ---------------- */
+
+function loadUserAttempts_(email) {
+  const sheet = getSpreadsheet_().getSheetByName(getConfig_().ATTEMPTS_SHEET);
+  const out = [];
+  if (!sheet || sheet.getLastRow() < 2) return out;
+  const rows = sheet.getDataRange().getValues();
+  for (let i = 1; i < rows.length; i++) {
+    if (String(rows[i][1] || '').trim().toLowerCase() !== email) continue;
+    const itemId = String(rows[i][2] || '').trim();
+    if (!itemId) continue;
+    out.push({
+      at: toIso_(rows[i][0]),
+      itemId: itemId,
+      itemName: cleanText_(rows[i][3], 200),
+      score: Number(rows[i][4]) || 0,
+      passed: toBoolCell_(rows[i][5], false)
+    });
+  }
+  return out;
+}
+
+function aggregateAttempts_(rows) {
+  const byQuiz = {};
+  rows.forEach(function (r) {
+    let cur = byQuiz[r.itemId];
+    if (!cur) {
+      cur = byQuiz[r.itemId] = {
+        itemId: r.itemId, itemName: r.itemName,
+        attempts: 0, bestScore: 0, passed: false, lastScore: 0, lastAt: ''
+      };
+    }
+    cur.attempts++;
+    if (r.score > cur.bestScore) cur.bestScore = r.score;
+    cur.passed = cur.passed || r.passed;
+    cur.lastScore = r.score;
+    if (!cur.lastAt || r.at > cur.lastAt) cur.lastAt = r.at;
+    if (r.itemName) cur.itemName = r.itemName;
+  });
+  const items = Object.keys(byQuiz).map(function (k) { return byQuiz[k]; });
+  items.sort(function (a, b) { return String(b.lastAt).localeCompare(String(a.lastAt)); });
+  let passedCount = 0;
+  items.forEach(function (x) { if (x.passed) passedCount++; });
+  const recent = rows.slice().sort(function (a, b) { return String(b.at).localeCompare(String(a.at)); }).slice(0, 5);
+  return { byQuiz: byQuiz, items: items, passedCount: passedCount, recent: recent };
+}
+
+function loadUserViews_(email) {
+  const map = {};
+  const sheet = getSpreadsheet_().getSheetByName(getConfig_().VIEWS_SHEET);
+  if (!sheet || sheet.getLastRow() < 2) return map;
+  const rows = sheet.getDataRange().getValues();
+  for (let i = 1; i < rows.length; i++) {
+    if (String(rows[i][0] || '').trim().toLowerCase() !== email) continue;
+    const itemId = String(rows[i][1] || '').trim();
+    if (itemId) map[itemId] = toIso_(rows[i][2]);
+  }
+  return map;
+}
+
+function loadPathRows_() {
+  const cached = cacheGet_('paths_v1');
+  if (cached) return cached;
+  const sheet = getSpreadsheet_().getSheetByName(getConfig_().PATHS_SHEET);
+  const out = [];
+  if (sheet && sheet.getLastRow() > 1) {
+    const rows = sheet.getDataRange().getValues();
+    for (let i = 1; i < rows.length; i++) {
+      const teamKey = String(rows[i][0] || '').trim().toLowerCase();
+      const itemId = String(rows[i][1] || '').trim();
+      if (TEAM_KEYS.indexOf(teamKey) === -1 || !isDriveId_(itemId)) continue;
+      out.push({
+        teamKey: teamKey,
+        itemId: itemId,
+        order: Number(rows[i][2]) || i,
+        title: cleanText_(rows[i][3], 150),
+        required: toBoolCell_(rows[i][4], true)
+      });
+    }
+  }
+  cachePut_('paths_v1', out, CONFIG.CACHE_SECONDS);
+  return out;
+}
+
+function buildLearningState_(user, teams, meta, byQuiz, views) {
+  const teamByKey = {};
+  teams.forEach(function (t) { teamByKey[t.key] = t; });
+
+  const allowedKeys = teams.map(function (t) { return t.key; });
+  const pathRows = loadPathRows_()
+    .filter(function (r) { return allowedKeys.indexOf(r.teamKey) !== -1; })
+    .sort(function (a, b) {
+      return (allowedKeys.indexOf(a.teamKey) - allowedKeys.indexOf(b.teamKey)) || (a.order - b.order);
+    });
+
+  let items = pathRows.map(function (r) {
+    const m = meta[r.itemId];
+    const hasQuiz = !!m;
+    const passed = !!(byQuiz[r.itemId] && byQuiz[r.itemId].passed);
+    const viewed = !!views[r.itemId];
+    const done = hasQuiz ? passed : viewed;
+    return {
+      teamKey: r.teamKey,
+      teamName: (teamByKey[r.teamKey] && teamByKey[r.teamKey].name) || r.teamKey,
+      itemId: r.itemId,
+      title: r.title || (m && m.itemName) || 'محتوای آموزشی',
+      required: r.required,
+      hasQuiz: hasQuiz,
+      passScore: hasQuiz ? m.passScore : 0,
+      viewed: viewed,
+      passed: passed,
+      status: done ? 'done' : ((viewed || passed) ? 'progress' : 'todo')
+    };
+  });
+
+  // آزمون‌های در دسترس کاربر در همه تیم‌های مجاز
+  const quizzes = [];
+  Object.keys(meta).forEach(function (itemId) {
+    const team = findTeamOfItem_(itemId, teams);
+    if (!team) return;
+    const agg = byQuiz[itemId];
+    quizzes.push({
+      itemId: itemId,
+      itemName: meta[itemId].itemName || 'آزمون',
+      passScore: meta[itemId].passScore,
+      teamKey: team.key,
+      teamName: team.name,
+      passed: !!(agg && agg.passed),
+      bestScore: agg ? agg.bestScore : 0,
+      attempts: agg ? agg.attempts : 0
+    });
+  });
+
+  // اگر مسیری تعریف نشده باشد، آزمون‌های در دسترس به‌عنوان مسیر پیش‌فرض نمایش داده می‌شوند.
+  const usingDefault = items.length === 0 && quizzes.length > 0;
+  if (usingDefault) {
+    items = quizzes.map(function (q) {
+      return {
+        teamKey: q.teamKey, teamName: q.teamName, itemId: q.itemId, title: q.itemName,
+        required: true, hasQuiz: true, passScore: q.passScore, viewed: false,
+        passed: q.passed, status: q.passed ? 'done' : 'todo'
+      };
+    });
+  }
+
+  let done = 0;
+  items.forEach(function (x) { if (x.status === 'done') done++; });
+  const total = items.length;
+  const percent = total ? Math.round((done / total) * 100) : 0;
+
+  const nextTasks = items
+    .filter(function (x) { return x.status !== 'done'; })
+    .sort(function (a, b) { return (a.required === b.required) ? 0 : (a.required ? -1 : 1); })
+    .slice(0, 3);
+
+  return { items: items, quizzes: quizzes, total: total, done: done, percent: percent, nextTasks: nextTasks, usingDefault: usingDefault };
+}
+
+function getHome() {
+  const user = getUserContext_();
+  const teams = findTeamFolders_(user);
+  const meta = loadQuizMeta_();
+  const rows = loadUserAttempts_(user.email);
+  const agg = aggregateAttempts_(rows);
+  const views = loadUserViews_(user.email);
+  const learning = buildLearningState_(user, teams, meta, agg.byQuiz, views);
+
+  return {
+    user: publicUser_(user),
+    teams: teams,
+    stats: {
+      teams: teams.length,
+      attempted: agg.items.length,
+      passed: agg.passedCount,
+      attempts: rows.length,
+      pathTotal: learning.total,
+      pathDone: learning.done,
+      pathPercent: learning.percent
+    },
+    path: learning.items,
+    nextTasks: learning.nextTasks,
+    recent: agg.recent,
+    quizzes: learning.quizzes
+  };
+}
+
+function getMyProgress() {
+  const user = getUserContext_();
+  const teams = findTeamFolders_(user);
+  const meta = loadQuizMeta_();
+  const rows = loadUserAttempts_(user.email);
+  const agg = aggregateAttempts_(rows);
+  const views = loadUserViews_(user.email);
+  const learning = buildLearningState_(user, teams, meta, agg.byQuiz, views);
+
+  return {
+    email: user.email,
+    items: agg.items,
+    attempted: agg.items.length,
+    passed: agg.passedCount,
+    attempts: rows.length,
+    quizzes: learning.quizzes,
+    path: learning.items,
+    pathTotal: learning.total,
+    pathDone: learning.done,
+    pathPercent: learning.percent,
+    usingDefaultPath: learning.usingDefault
+  };
+}
