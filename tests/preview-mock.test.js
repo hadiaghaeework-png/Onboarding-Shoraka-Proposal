@@ -1,0 +1,161 @@
+/**
+ * تست شبیه‌ساز سرور پیش‌نمایش (docs/ui-preview.html).
+ * اجرا: node --test tests/preview-mock.test.js
+ */
+const test = require('node:test');
+const assert = require('node:assert/strict');
+const fs = require('node:fs');
+const path = require('node:path');
+const vm = require('node:vm');
+const zlib = require('node:zlib');
+
+const root = path.join(__dirname, '..');
+
+function unpackPreview() {
+  const html = fs.readFileSync(path.join(root, 'docs/ui-preview.html'), 'utf8');
+  const m = html.match(/var b64 = "([^"]+)"/);
+  assert.ok(m, 'payload پیش‌نمایش پیدا نشد');
+  return zlib.gunzipSync(Buffer.from(m[1], 'base64')).toString('utf8');
+}
+
+function loadMock(role) {
+  const unpacked = unpackPreview();
+  const scripts = [...unpacked.matchAll(/<script(?![^>]*src=)[^>]*>([\s\S]*?)<\/script>/gi)].map((x) => x[1]);
+  const mockSrc = scripts.find((s) => s.includes('AcademyMock = API'));
+  assert.ok(mockSrc, 'شبیه‌ساز در پیش‌نمایش نیست');
+  const store = { 'preview-role': role };
+  const ctx = {
+    localStorage: { getItem: (k) => store[k] || null, setItem: (k, v) => { store[k] = v; } },
+    document: { getElementById: () => null },
+    Date, Math, JSON, Number, String, Array, Object, isFinite, parseInt, setTimeout, console
+  };
+  ctx.window = ctx;
+  vm.createContext(ctx);
+  vm.runInContext(mockSrc, ctx);
+  return { api: ctx.AcademyMock, store, scripts, unpacked };
+}
+
+test('پیش‌نمایش: اسکریپت‌های جاسازی‌شده نحو درست دارند', () => {
+  const { scripts } = loadMock('admin');
+  assert.ok(scripts.length >= 4);
+  for (const s of scripts) new vm.Script(s);
+});
+
+test('پیش‌نمایش: همه فراخوانی‌های سرور کلاینت در شبیه‌ساز پیاده شده‌اند', () => {
+  const { api, scripts } = loadMock('admin');
+  const client = scripts.filter((s) => !s.includes('AcademyMock = API')).join('\n');
+  const calls = new Set([...client.matchAll(/callServer\('([A-Za-z]+)'/g)].map((m) => m[1]));
+  assert.ok(calls.size >= 15);
+  for (const c of calls) assert.equal(typeof api[c], 'function', `API.${c} در شبیه‌ساز نیست`);
+});
+
+test('پیش‌نمایش: خانه، کتابخانه با صفحه‌بندی و پوشه‌ها', () => {
+  const { api } = loadMock('admin');
+  const boot = api.getBootstrap();
+  assert.equal(boot.user.role, 'admin');
+  assert.equal(boot.teams.length, 4);
+  const home = api.getHome();
+  assert.ok(home.path.length >= 6);
+  assert.ok(home.stats.pathPercent >= 0 && home.stats.pathPercent <= 100);
+  assert.ok(home.nextTasks.length >= 1);
+  const p1 = api.getLibraryPage('', '', '', 'all', 'account');
+  assert.equal(p1.items.length, 6);
+  assert.equal(p1.hasMore, true);
+  assert.equal(p1.items[0].kind, 'folder');
+  const p2 = api.getLibraryPage('', p1.nextPageToken, '', 'all', 'account');
+  assert.equal(p2.items.length, 1);
+  assert.equal(p2.hasMore, false);
+  const f = api.getLibraryPage('f-acc-guide', '', '', '', 'account');
+  assert.equal(f.items.length, 3);
+  assert.equal(f.folderName, 'راهنمای شروع کار');
+  const s = api.getLibraryPage('', '', 'مالیات', '', 'account');
+  assert.equal(s.items.length, 0);
+  const onlyFolders = api.getLibraryPage('', '', '', 'folder', 'account');
+  assert.equal(onlyFolders.items.every((x) => x.kind === 'folder'), true);
+});
+
+test('پیش‌نمایش: آزمون، امتیازدهی، مرور پاسخ و پیشرفت', () => {
+  const { api } = loadMock('admin');
+  const quiz = api.getQuiz('i-acc-welcome');
+  assert.equal(quiz.questions.length, 4);
+  assert.equal('answer' in quiz.questions[0], false);
+  const fail = api.submitQuiz('i-acc-welcome', [1, 1, 0, 0]);
+  assert.equal(fail.passed, false);
+  assert.equal(fail.score, 0);
+  assert.equal(fail.review.length, 4);
+  assert.equal(fail.review[0].chosen, 1);
+  assert.equal(fail.review[0].correct, 0);
+  const pass = api.submitQuiz('i-acc-welcome', [0, 0, 1, 1]);
+  assert.equal(pass.score, 100);
+  assert.equal(pass.passed, true);
+  api.markViewed('i-acc-video');
+  const pr = api.getMyProgress();
+  assert.ok(pr.pathDone >= 1);
+  assert.ok(pr.quizzes.some((q) => q.itemId === 'i-acc-welcome' && q.passed));
+  assert.throws(() => api.submitQuiz('i-acc-welcome', [0, 0]), /تعداد پاسخ/);
+  assert.throws(() => api.getQuiz('i-missing'), /شناسه|دسترسی/);
+});
+
+test('پیش‌نمایش: کاربر عادی به مدیریت و گزارش و تیم دیگر دسترسی ندارد', () => {
+  const { api } = loadMock('learner');
+  assert.throws(() => api.getAdminData(), /دسترسی/);
+  assert.throws(() => api.getReports('all'), /دسترسی/);
+  assert.throws(() => api.getLibraryPage('', '', '', 'all', 'bnpl'), /تیم/);
+  assert.throws(() => api.getTeamPath('account'), /دسترسی/);
+  assert.throws(() => api.getTeamContent('account'), /دسترسی/);
+  assert.deepEqual([...api.getBootstrap().teams.map((t) => t.key)], ['account', 'mlm']);
+  assert.ok(api.getHome().path.every((p) => ['account', 'mlm'].includes(p.teamKey)));
+});
+
+test('پیش‌نمایش: مدیر تیم گزارش تیم‌های خودش را می‌بیند و به مدیریت دسترسی ندارد', () => {
+  const { api } = loadMock('team_manager');
+  const rep = api.getReports('all');
+  assert.deepEqual([...rep.teams.map((t) => t.key)], ['account', 'mlm']);
+  assert.equal(rep.selectedTeam, 'all');
+  assert.throws(() => api.getReports('bnpl'), /تیم/);
+  assert.throws(() => api.getAdminData(), /دسترسی/);
+  assert.ok(api.getReports('account').attempts.every((a) => a.team === 'account'));
+});
+
+test('پیش‌نمایش: مدیریت آزمون، کاربر، مسیر، بارگذاری و گزارش', () => {
+  const { api } = loadMock('admin');
+  const adm = api.getAdminData();
+  assert.equal(adm.teams.length, 4);
+  assert.ok(adm.users.length >= 7);
+  assert.ok(adm.quizzes.length >= 5);
+
+  api.saveQuiz({
+    itemId: 'i-acc-policy', itemName: 'آزمون شیوه‌نامه', passScore: 80, active: true,
+    questions: [{ q: 'سوال یک', options: ['الف', 'ب'], answer: 1 }]
+  });
+  const qa = api.getQuizAdmin('i-acc-policy');
+  assert.equal(qa.passScore, 80);
+  assert.equal(qa.questions[0].answer, 1);
+  assert.throws(() => api.saveQuiz({ itemId: 'i-acc-policy', itemName: 'x', questions: [] }), /حداقل یک سوال|ساختار/);
+
+  api.savePath({ teamKey: 'account', items: [{ itemId: 'i-acc-welcome', required: true }, { itemId: 'i-acc-policy', required: false }] });
+  const tp = api.getTeamPath('account');
+  assert.equal(tp.items.length, 2);
+  assert.equal(tp.items[1].required, false);
+  assert.throws(() => api.savePath({ teamKey: 'account', items: [{ itemId: 'i-acc-welcome' }, { itemId: 'i-acc-welcome' }] }), /دوبار/);
+  assert.throws(() => api.savePath({ teamKey: 'account', items: [{ itemId: 'i-mlm-intro' }] }), /خارج از پوشه/);
+
+  const up = api.uploadContent({ teamKey: 'mlm', name: 'راهنمای تازه.pdf', mimeType: 'application/pdf', dataBase64: 'AAAA' });
+  assert.equal(up.ok, true);
+  assert.throws(() => api.uploadContent({ teamKey: 'mlm', name: 'برنامه.exe', dataBase64: 'AAAA' }), /مجاز/);
+
+  assert.equal(api.saveUser({ email: 'new@bimebazar.com', name: 'کاربر جدید', role: 'learner', teams: ['account'], active: true }).ok, true);
+  assert.throws(() => api.saveUser({ email: 'bad', role: 'learner', teams: ['account'] }), /ایمیل/);
+  assert.throws(() => api.saveUser({ email: 'x@y.com', role: 'learner', teams: [] }), /تیم/);
+  assert.equal(api.deleteUser('new@bimebazar.com').ok, true);
+  assert.throws(() => api.deleteUser('hadi@bimebazar.com'), /خودتان|مدیر/);
+
+  assert.equal(api.deleteQuiz('i-acc-policy').ok, true);
+  const rep = api.getReports('all');
+  assert.ok(rep.totalAttempts >= 9);
+  assert.ok(rep.summary.length >= 5);
+  assert.ok(rep.attempts[0].at >= rep.attempts[rep.attempts.length - 1].at);
+  const remind = api.sendReminderEmails('account');
+  assert.ok(remind.sent >= 1);
+  assert.equal(api.archiveAttempts(12).ok, true);
+});
