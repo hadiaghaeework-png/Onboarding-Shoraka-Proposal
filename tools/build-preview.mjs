@@ -36,11 +36,16 @@ const styles = read('Styles.html');
 const mock = read('tools/mock-server.js');
 
 index = index.replace(/<base[^>]*>\s*/i, '');
-index = index.replace(/<script>\s*<\?!=\s*include\('App'\);?\s*\?>\s*<\/script>/, () => `${app}\n${admin}`);
-index = index.replace(/<script>\s*<\?!=\s*include\('Admin'\);?\s*\?>\s*<\/script>/, '');
-index = index.replace(/<\?!=\s*include\('Styles'\);?\s*\?>/, () => styles.trim());
+// include مثل Apps Script: فقط متن فایل جای scriptlet را می‌گیرد؛ تگ <script> خود App و Admin می‌ماند.
+const SCRIPTLET = /<\?!?=\s*include\(['"]([A-Za-z0-9_]+)['"]\);?\s*\?>/g;
+const includeFiles = { App: app, Admin: admin, Styles: styles.trim() };
+index = index.replace(SCRIPTLET, (_, name) => {
+  if (!(name in includeFiles)) throw new Error('include ناشناخته در Index: ' + name);
+  return includeFiles[name];
+});
 
-if (index.includes("include('")) throw new Error('scriptlet include باقی مانده است');
+if (index.includes('<?') || index.includes("include('")) throw new Error('scriptlet include باقی مانده است');
+if (/<script\b[^>]*>\s*<script\b/i.test(index)) throw new Error('تگ script تودرتو در خروجی Index ساخته شد');
 
 const pvCss = `
     <style>
