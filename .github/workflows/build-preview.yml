@@ -38,7 +38,7 @@ jobs:
       - name: بررسی ایستا
         run: node tools/static-check.mjs
       - name: تست‌ها
-        run: node --test tests/server.test.js tests/preview-mock.test.js
+        run: node --test tests/server.test.js tests/preview-mock.test.js tests/render-index.test.js
       - name: ثبت تغییرات پیش‌نمایش
         run: |
           git config user.name "github-actions[bot]"

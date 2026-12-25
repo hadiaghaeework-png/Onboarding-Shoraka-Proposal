@@ -33,6 +33,43 @@ for (const [name, html] of [['Index', index], ['Styles', stylesHtml], ['App', ap
 }
 if (!errors.length) ok.push('نحو اسکریپت‌های Index/App/Admin درست است');
 
+/* 1.5) خروجی نهایی Index مثل Apps Script: جای‌گذاری scriptlet های include و بررسی ساختار اسکریپت‌ها */
+const includeFiles = { Index: index, Styles: stylesHtml, App: app, Admin: admin };
+let finalIndex = '';
+try {
+  finalIndex = index.replace(/<\?!?=\s*include\(['"]([A-Za-z0-9_]+)['"]\);?\s*\?>/g, (_, name) => {
+    if (!(name in includeFiles)) throw new Error(`include ناشناخته در Index: ${name}`);
+    return includeFiles[name];
+  });
+} catch (e) { fail(e.message); }
+if (finalIndex) {
+  const beforeFinal = errors.length;
+  if (/<\?/.test(finalIndex)) fail('scriptlet جاوااسکریپتی (<? ) در خروجی نهایی Index باقی مانده است');
+  const openCount = (finalIndex.match(/<script\b[^>]*>/gi) || []).length;
+  const closeCount = (finalIndex.match(/<\/script\s*>/gi) || []).length;
+  if (openCount !== closeCount) fail(`خروجی نهایی Index: تگ‌های script جفت نیست (${openCount} باز، ${closeCount} بسته)`);
+  const finalScriptRe = /<script(?![^>]*\bsrc=)[^>]*>([\s\S]*?)<\/script\s*>/gi;
+  let fm, fn = 0;
+  while ((fm = finalScriptRe.exec(finalIndex))) {
+    fn++;
+    const code = fm[1];
+    if (/<script\b/i.test(code)) {
+      fail(`خروجی نهایی Index: داخل متن اسکریپت ${fn} دوباره <script آمده (include داخل تگ script جای‌گذاری شده)`);
+      continue;
+    }
+    if (/<\/script\s*>/i.test(code)) {
+      fail(`خروجی نهایی Index: داخل متن اسکریپت ${fn} تگ بسته </script> اضافه آمده`);
+      continue;
+    }
+    try { new vm.Script(code, { filename: `final-index-${fn}.js` }); }
+    catch (e) { fail(`خروجی نهایی Index، اسکریپت ${fn}: ${e.message}`); }
+  }
+  if (openCount !== fn && openCount === closeCount) {
+    fail(`خروجی نهایی Index: ${openCount} تگ باز script ولی ${fn} بلوک اسکریپت سالم پیدا شد (ساختار تودرتو یا نامتوازن)`);
+  }
+  if (errors.length === beforeFinal) ok.push('خروجی نهایی Index مثل Apps Script: اسکریپت‌ها جفت، غیرتودرتو و قابل اجرا هستند');
+}
+
 /* 2) CSS */
 const styleMatch = stylesHtml.match(/<style[^>]*>([\s\S]*?)<\/style>/gi) || [];
 let css = styleMatch.map((s) => s.replace(/^<style[^>]*>|<\/style>$/gi, '')).join('\n');
@@ -44,7 +81,7 @@ else ok.push('توازن آکولاد CSS درست است');
 
 /* 3) توازن تگ‌های HTML در Index (بدون محتوای script/style/svg) */
 const voidTags = new Set(['area', 'base', 'br', 'col', 'embed', 'hr', 'img', 'input', 'link', 'meta', 'source', 'track', 'wbr', 'path', 'circle', 'rect', 'line', 'polyline', 'polygon', 'stop', 'use']);
-const htmlNoScript = index.replace(/<script[\s\S]*?<\/script>/gi, '').replace(/<style[\s\S]*?<\/style>/gi, '').replace(/<!--[\s\S]*?-->/g, '');
+const htmlNoScript = index.replace(/<\?!?=[\s\S]*?\?>/g, '').replace(/<script[\s\S]*?<\/script>/gi, '').replace(/<style[\s\S]*?<\/style>/gi, '').replace(/<!--[\s\S]*?-->/g, '');
 const tagRe = /<\/?([a-zA-Z][a-zA-Z0-9-]*)((?:"[^"]*"|'[^']*'|[^>"'])*)>/g;
 const stack = [];
 let tm, tagErrors = 0;
