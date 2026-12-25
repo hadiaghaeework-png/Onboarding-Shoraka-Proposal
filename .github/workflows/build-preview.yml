@@ -13,6 +13,8 @@ on:
       - 'Admin.gs'
       - 'tools/**'
       - 'tests/**'
+      - 'package.json'
+      - 'package-lock.json'
       - '.github/workflows/build-preview.yml'
   workflow_dispatch:
 
@@ -48,3 +50,17 @@ jobs:
             git commit -m "مرحله ۲: ساخت دوباره پیش‌نمایش رابط"
             git push
           fi
+      - name: نصب وابستگی‌های تست مرورگر
+        run: npm ci --no-audit --no-fund
+      - name: نصب Chromium برای Playwright
+        run: npx playwright install --with-deps chromium
+      - name: تست مرورگر پیش‌نمایش
+        run: node tests/browser-preview.mjs
+      - name: بارگذاری عکس‌های صفحه‌ها
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: ui-screenshots
+          path: artifacts/screenshots
+          if-no-files-found: warn
+          retention-days: 14

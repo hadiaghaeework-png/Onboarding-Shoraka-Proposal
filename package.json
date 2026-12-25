@@ -1,0 +1,15 @@
+{
+  "name": "onboarding-shoraka-proposal",
+  "version": "1.0.0",
+  "private": true,
+  "description": "نسخه بهبودیافته پروژه انبوردینگ Onboarding-Shoraka (آکادمی یادگیری بیمه‌بازار)",
+  "scripts": {
+    "preview": "node tools/build-preview.mjs",
+    "check": "node tools/static-check.mjs",
+    "test": "node --test tests/server.test.js tests/preview-mock.test.js",
+    "test:browser": "node tests/browser-preview.mjs"
+  },
+  "devDependencies": {
+    "playwright": "^1.66.1"
+  }
+}
