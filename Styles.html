@@ -478,4 +478,55 @@
     @media (prefers-reduced-motion:reduce){
       *,*::before,*::after{animation-duration:.001ms !important;animation-iteration-count:1 !important;transition-duration:.001ms !important;scroll-behavior:auto !important}
     }
+
+    /* ---------- مرحله ۳: گزارش‌ها، پروفایل، حضور و خروجی ---------- */
+    .report-toolbar{align-items:flex-start}
+    .report-filters{display:flex;flex-direction:column;gap:8px;min-width:0;flex:1 1 260px}
+    .report-filters .chips{margin:0;flex-wrap:wrap}
+    .stat-btn{width:100%;text-align:right;border:1px solid var(--c-border);cursor:pointer;font:inherit;color:inherit}
+    .stat-btn:hover{border-color:var(--c-primary);box-shadow:var(--sh-1)}
+    .report-cols{margin-top:4px}
+    .report-stats{margin-bottom:4px}
+    .active-user-name{font-weight:700}
+    .export-csv-link,.export-sheet-link{text-decoration:none}
+    .report-team-card .expert-list,.active-user-list{display:grid;gap:8px}
+    .expert-row{display:flex;align-items:center;justify-content:space-between;gap:10px;flex-wrap:wrap;width:100%;text-align:right;background:var(--c-surface-2);border:1px solid var(--c-border);border-radius:12px;padding:10px 12px;min-height:52px;font:inherit;color:inherit;cursor:pointer;transition:border-color .2s var(--ease),background .2s}
+    .expert-row:hover{border-color:var(--c-primary);background:var(--c-surface)}
+    .expert-main{display:flex;flex-direction:column;gap:3px;align-items:flex-start;min-width:0;flex:1 1 150px}
+    .expert-main strong{font-size:13.5px;line-height:1.6;overflow-wrap:anywhere;word-break:normal;max-width:100%}
+    .expert-progress{display:flex;flex-direction:column;align-items:flex-end;gap:2px;text-align:left;flex:0 1 auto;max-width:100%}
+    .expert-progress small{font-size:11px;line-height:1.6;white-space:normal}
+    .presence{display:inline-flex;align-items:center;gap:5px;font-size:11px;line-height:1.6;color:var(--c-muted);max-width:100%;flex-wrap:wrap}
+    .presence-dot{width:9px;height:9px;border-radius:50%;background:var(--c-border-strong);flex:none;display:inline-block}
+    .presence-dot.online{background:#16a34a;box-shadow:0 0 0 3px rgba(22,163,74,.16)}
+    .profile-head{background:var(--c-surface-2);border:1px solid var(--c-border);border-radius:14px;padding:12px 14px;margin-bottom:10px}
+    .profile-who{display:flex;flex-direction:column;gap:3px;min-width:0}
+    .profile-who strong{font-size:16px;line-height:1.6;overflow-wrap:anywhere}
+    .profile-who small{font-size:11px;line-height:1.7;color:var(--c-muted);overflow-wrap:anywhere}
+    .profile-presence{margin-top:4px}
+    .profile-stats{margin-bottom:8px}
+    .profile-last{font-size:11px;line-height:1.8;margin-bottom:12px;overflow-wrap:anywhere}
+    .profile-lessons{display:grid;gap:10px}
+    .profile-lesson{background:var(--c-surface-2);border:1px solid var(--c-border);border-radius:12px;padding:10px 12px}
+    .profile-lesson-top{display:flex;align-items:flex-start;justify-content:space-between;gap:8px;flex-wrap:wrap;margin-bottom:5px}
+    .profile-lesson-top strong{font-size:13px;line-height:1.65;overflow-wrap:anywhere;flex:1 1 150px;min-width:0}
+    .profile-lesson .user-meta{display:flex;flex-wrap:wrap;gap:4px 10px;font-size:11px;line-height:1.7;color:var(--c-muted)}
+    .profile-lesson .user-meta span{overflow-wrap:anywhere}
+    .attempt-row{display:flex;align-items:center;gap:6px;flex-wrap:wrap;margin-top:6px}
+    .attempt-chips{display:flex;align-items:center;gap:5px;flex-wrap:wrap}
+    .attempt-chip{display:inline-flex;align-items:center;border-radius:999px;padding:1px 8px;font-size:11px;font-weight:700;line-height:1.7;white-space:nowrap}
+    .attempt-chip.ok{background:var(--c-ok-soft);color:var(--c-ok)}
+    .attempt-chip.warn{background:var(--c-warn-soft);color:var(--c-warn)}
+    .active-user-row{background:var(--c-surface-2);border:1px solid var(--c-border);border-radius:12px;padding:10px 12px}
+    .active-user-main{display:flex;flex-direction:column;gap:3px;min-width:0}
+    .active-user-main strong{font-size:13.5px;line-height:1.6;overflow-wrap:anywhere}
+    .active-user-main small{font-size:11px;line-height:1.7;color:var(--c-muted);overflow-wrap:anywhere}
+    .export-links{display:grid;gap:8px;margin-top:10px}
+    .export-link{display:flex;align-items:center;justify-content:space-between;gap:10px;flex-wrap:wrap;background:var(--c-surface-2);border:1px solid var(--c-border);border-radius:12px;padding:10px 12px;color:var(--c-text);font-size:12.5px;line-height:1.7;font-weight:600}
+    .export-link span:first-child{min-width:0;overflow-wrap:anywhere;flex:1 1 150px}
+    .export-link:hover{border-color:var(--c-primary)}
+    @media (max-width:480px){
+      .expert-progress{align-items:flex-start;text-align:right}
+      .profile-lesson-top .pill{flex:none}
+    }
 </style>

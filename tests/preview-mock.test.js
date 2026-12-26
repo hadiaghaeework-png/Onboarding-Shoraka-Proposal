@@ -236,6 +236,89 @@ test('پیش‌نمایش: پنل کاربران، فیلتر، ورود گرو�
   assert.throws(() => learner.api.importUsers({ csvText: csv }), /دسترسی/);
 });
 
+test('پیش‌نمایش: گزارش کلی، فیلتر بازه و تیم، پروفایل، حضور و خروجی اکسل', () => {
+  const { api } = loadMock('admin');
+  const rep = api.getReports('all', 'all');
+  assert.equal(rep.overview.teams, 4);
+  assert.ok(rep.overview.experts >= 9);
+  assert.ok(rep.overview.online >= 1, 'حداقل یک کارشناس آنلاین در داده نمونه')
+  assert.ok(rep.weakestTeams.length >= 1);
+  assert.ok(rep.weakestLessons.length >= 1);
+  assert.ok(rep.weakestLessons[0].failed >= 1);
+  assert.equal(rep.rangeLabel, 'کل دوره');
+
+  const rep7 = api.getReports('all', '7');
+  const rep30 = api.getReports('all', '30');
+  assert.equal(rep7.range, '7');
+  assert.equal(rep7.rangeLabel, '۷ روز اخیر');
+  assert.ok(rep7.totalAttempts <= rep30.totalAttempts);
+  assert.ok(rep30.totalAttempts <= rep.totalAttempts);
+  assert.ok(rep7.totalAttempts < rep.totalAttempts, 'فیلتر ۷ روز باید تلاش‌های قدیمی‌تر را حذف کند');
+
+  const mlm = api.getReports('mlm', 'all');
+  assert.equal(mlm.selectedTeam, 'mlm');
+  assert.equal(mlm.teams.length, 1);
+  assert.equal(mlm.teams[0].key, 'mlm');
+  assert.ok(mlm.teams[0].experts.every((e) => e.teams.includes('mlm')));
+  assert.ok(mlm.experts.every((e) => e.teams.includes('mlm')));
+
+  const sara = rep.experts.find((e) => e.username === 'sara');
+  assert.ok(sara);
+  assert.equal(sara.online, true);
+  assert.ok(sara.progress > 0);
+  const offline = rep.experts.find((e) => e.username === 'ali');
+  assert.ok(offline);
+  assert.equal(offline.online, false);
+  assert.ok(offline.lastActivity);
+
+  const profile = api.getExpertProfile(sara.userId);
+  assert.equal(profile.summary.username, 'sara');
+  assert.ok(profile.lessons.length >= 3);
+  assert.ok(profile.lessons.some((l) => l.status === 'passed' && l.bestScore > 0 && l.attempts.length >= 1));
+  assert.ok(profile.lessons.some((l) => l.status === 'viewed' && l.lastViewedAt));
+  assert.ok(profile.lessons.some((l) => l.itemId === 'i-acc-product' && l.status === 'taken'));
+  assert.ok(profile.lessons.some((l) => l.status === 'unseen'));
+  assert.equal(profile.summary.totalLessons, profile.lessons.length);
+  assert.ok(profile.summary.teams.length >= 1);
+
+  const learner = loadMock('learner');
+  const my = learner.api.getMyProgress();
+  assert.ok(my.profile);
+  assert.equal(my.profile.summary.username, 'sara');
+  assert.equal(my.profile.lessons.length, profile.lessons.length);
+  assert.equal(learner.api.heartbeat().ok, true);
+  assert.throws(() => learner.api.getExpertProfile(sara.userId), /دسترسی لازم/);
+  assert.throws(() => learner.api.exportReports({ teamKey: 'all' }), /دسترسی لازم/);
+
+  const mgr = loadMock('team_manager').api;
+  const mrep = mgr.getReports('all', 'all');
+  assert.deepEqual([...mrep.teams.map((t) => t.key)], ['account', 'mlm']);
+  assert.ok(mgr.getExpertProfile(sara.userId).summary.username === 'sara');
+  assert.throws(() => mgr.getExpertProfile('u-mina'), /دسترسی ندارید/);
+  assert.throws(() => mgr.exportReports({ teamKey: 'bnpl' }), /تیم/);
+  assert.throws(() => mgr.exportReports({ userId: 'u-mina' }), /دسترسی ندارید/);
+  assert.equal(mgr.exportReports({ teamKey: 'all', range: '7' }).sheets.length, 5);
+
+  const wb = api.exportReports({ teamKey: 'all', range: 'all' });
+  assert.match(wb.name, /^گزارش آکادمی ۱۴۰۵-/);
+  assert.match(wb.url, /^https:\/\/docs\.google\.com\/spreadsheets\/d\//);
+  assert.equal(wb.sheets.map((s) => s.name).join('|'), 'خلاصه|تیم‌ها|کارشناسان|وضعیت درس‌ها|آخرین فعالیت‌ها');
+  assert.ok(wb.sheets.every((s) => s.csvUrl.startsWith('data:text/csv')));
+  assert.match(wb.sheets[2].csv, /سارا/);
+  const pw = api.exportReports({ userId: sara.userId });
+  assert.equal(pw.scope, 'expert');
+  assert.equal(pw.sheets.map((s) => s.name).join('|'), 'خلاصه|وضعیت درس‌ها|تلاش‌ها');
+  assert.match(pw.name, /^گزارش کارشناس سارا /);
+
+  // باگ نام کاربران فعال: پس از حذف کاربر، نام جای خالی نیست
+  assert.equal(api.deleteUser('u-ali').ok, true);
+  const afterDel = api.getReports('all', 'all');
+  const aliRow = afterDel.summary.find((s) => s.email === 'ali');
+  assert.ok(aliRow);
+  assert.equal(aliRow.name, 'کاربر حذف‌شده');
+  assert.equal(afterDel.attempts.find((a) => a.email === 'ali').name, 'کاربر حذف‌شده');
+});
+
 test('پیش‌نمایش: ورود با یوزر و پسورد، توکن نامعتبر و کاربر غیرفعال', () => {
   const { raw } = loadMock('admin');
   assert.throws(() => raw.getBootstrap('bad-token'), /AUTH_EXPIRED/);

@@ -383,11 +383,103 @@ function sendReminderEmails(token, teamKey) {
 
 /* ---------------- گزارش‌ها ---------------- */
 
-function getReports(token, teamKey) {
-  const user = getUserContext_(token);
-  requireRole_(user, ['admin', 'team_manager']);
-  const cfg = getConfig_();
+const REPORT_RANGE_DAYS = { '7': 7, '30': 30, 'all': 0 };
+const DELETED_USER_NAME = 'کاربر حذف‌شده';
 
+function normalizeReportRange_(value) {
+  const v = String(value === undefined || value === null ? '' : value).trim().toLowerCase();
+  return REPORT_RANGE_DAYS[v] !== undefined ? v : 'all';
+}
+
+function reportRangeInfo_(range) {
+  const days = REPORT_RANGE_DAYS[range] || 0;
+  const now = Date.now();
+  return {
+    key: range,
+    days: days,
+    label: range === '7' ? '۷ روز اخیر' : (range === '30' ? '۳۰ روز اخیر' : 'کل دوره'),
+    from: days ? new Date(now - days * 86400000).toISOString() : '',
+    to: new Date(now).toISOString()
+  };
+}
+
+function userKey_(value) {
+  return String(value === null || value === undefined ? '' : value).trim().toLowerCase().split('@')[0];
+}
+
+function resolveUserName_(users, value) {
+  const raw = String(value === null || value === undefined ? '' : value).trim().toLowerCase();
+  const rec = users[userKey_(raw)] || users[raw];
+  const name = rec && (rec.fullName || rec.name);
+  return name || DELETED_USER_NAME;
+}
+
+function readSheetRows_(name) {
+  const sheet = getSpreadsheet_().getSheetByName(name);
+  if (!sheet || sheet.getLastRow() < 2) return [];
+  return sheet.getDataRange().getValues();
+}
+
+function lessonsForTeams_(teamKeys, allTeams, meta, paths) {
+  const teamByKey = {};
+  allTeams.forEach(function (t) { teamByKey[t.key] = t; });
+  const teamByItem = {};
+  const teamOf = function (itemId) {
+    if (teamByItem[itemId] !== undefined) return teamByItem[itemId];
+    const t = findTeamOfItem_(itemId, allTeams);
+    teamByItem[itemId] = t ? t.key : '';
+    return teamByItem[itemId];
+  };
+  const byTeam = {};
+  const seen = {};
+  teamKeys.forEach(function (tk) { byTeam[tk] = []; });
+  const add = function (teamKey, itemId, title, order) {
+    if (!teamKey || teamKeys.indexOf(teamKey) === -1) return;
+    const key = teamKey + '|' + itemId;
+    if (seen[key]) return;
+    seen[key] = true;
+    const m = meta[itemId];
+    let name = cleanText_(title, 200);
+    if (!name && m) name = m.itemName;
+    if (!name) { try { name = cleanText_(driveGetMeta_(itemId).name, 200); } catch (e) { name = ''; } }
+    byTeam[teamKey].push({
+      teamKey: teamKey,
+      teamName: (teamByKey[teamKey] && teamByKey[teamKey].name) || teamKey,
+      itemId: itemId,
+      title: name || 'محتوای آموزشی',
+      hasQuiz: !!m,
+      passScore: m ? m.passScore : 0,
+      order: order
+    });
+  };
+
+  const pathRows = paths.filter(function (r) { return teamKeys.indexOf(r.teamKey) !== -1; })
+    .sort(function (a, b) {
+      return (teamKeys.indexOf(a.teamKey) - teamKeys.indexOf(b.teamKey)) || (a.order - b.order);
+    });
+  const hasPath = {};
+  pathRows.forEach(function (r) { hasPath[r.teamKey] = true; add(r.teamKey, r.itemId, r.title, r.order); });
+  teamKeys.forEach(function (tk) {
+    let idx = 1000;
+    Object.keys(meta).forEach(function (itemId) {
+      if (teamOf(itemId) !== tk) return;
+      idx++;
+      add(tk, itemId, '', idx);
+    });
+  });
+
+  const all = [];
+  teamKeys.forEach(function (tk) {
+    byTeam[tk].sort(function (a, b) { return a.order - b.order; });
+    byTeam[tk].forEach(function (l) { all.push(l); });
+  });
+  return { byTeam: byTeam, all: all, teamOf: teamOf };
+}
+
+function buildReportsData_(user, teamKey, rangeInput) {
+  const range = normalizeReportRange_(rangeInput);
+  const rangeInfo = reportRangeInfo_(range);
+  const cutoff = REPORT_RANGE_DAYS[range] ? Date.now() - REPORT_RANGE_DAYS[range] * 86400000 : 0;
   const allTeams = allTeamFolders_();
   const allowed = allTeams.filter(function (t) { return user.teams.indexOf(t.key) !== -1; });
   if (!allowed.length) throw new Error('به هیچ تیمی دسترسی ندارید.');
@@ -398,73 +490,536 @@ function getReports(token, teamKey) {
     selected = allowed.find(function (t) { return t.key === key; });
     if (!selected) throw new Error('به این تیم دسترسی ندارید.');
   }
-  const teamKeys = selected ? [selected.key] : allowed.map(function (t) { return t.key; });
+  const scopeTeams = selected ? [selected] : allowed;
+  const scopeKeys = scopeTeams.map(function (t) { return t.key; });
+  const teamNames = {};
+  allowed.forEach(function (t) { teamNames[t.key] = t.name; });
 
   const users = loadUsers_();
-  const teamByItem = {};
-  const attempts = [];
+  const meta = loadQuizMeta_();
+  const paths = loadPathRows_();
+  const built = lessonsForTeams_(scopeKeys, allTeams, meta, paths);
+  const teamOf = built.teamOf;
+  const lessonKeys = {};
+  built.all.forEach(function (l) { lessonKeys[l.teamKey + '|' + l.itemId] = true; });
+
+  const attemptRows = readSheetRows_(getConfig_().ATTEMPTS_SHEET);
+  const allAttempts = [];
   const summaryMap = {};
-  const quizMap = {};
+  const attemptsByUser = {};
+  const teamAgg = {};
+  scopeKeys.forEach(function (tk) { teamAgg[tk] = { attempts: 0, passed: 0, failed: 0 }; });
 
-  const sheet = getSpreadsheet_().getSheetByName(cfg.ATTEMPTS_SHEET);
-  if (sheet && sheet.getLastRow() > 1) {
-    const rows = sheet.getDataRange().getValues();
-    for (let i = 1; i < rows.length; i++) {
-      const itemId = String(rows[i][2] || '').trim();
-      if (!itemId) continue;
+  for (let i = 1; i < attemptRows.length; i++) {
+    const itemId = String(attemptRows[i][2] || '').trim();
+    if (!itemId) continue;
+    const tk = teamOf(itemId);
+    if (scopeKeys.indexOf(tk) === -1) continue;
+    const at = toIso_(attemptRows[i][0]);
+    const time = Date.parse(at);
+    if (cutoff && (!isFinite(time) || time < cutoff)) continue;
+    const email = userKey_(attemptRows[i][1]);
+    const score = Number(attemptRows[i][4]) || 0;
+    const passed = toBoolCell_(attemptRows[i][5], false);
+    const itemName = cleanText_(attemptRows[i][3], 200);
+    const name = resolveUserName_(users, attemptRows[i][1]);
 
-      let tk = teamByItem[itemId];
-      if (tk === undefined) {
-        const t = findTeamOfItem_(itemId, allTeams);
-        tk = t ? t.key : '';
-        teamByItem[itemId] = tk;
-      }
-      if (teamKeys.indexOf(tk) === -1) continue;
+    allAttempts.push({ at: at, email: email, name: name, itemId: itemId, itemName: itemName, score: score, passed: passed, team: tk, teamName: teamNames[tk] || tk });
 
-      const email = String(rows[i][1] || '').trim().toLowerCase();
-      const score = Number(rows[i][4]) || 0;
-      const passed = toBoolCell_(rows[i][5], false);
-      const at = toIso_(rows[i][0]);
-      const itemName = cleanText_(rows[i][3], 200);
+    let s = summaryMap[email];
+    if (!s) s = summaryMap[email] = { email: email, attempts: 0, passedItems: {}, failed: 0, lastAt: '' };
+    s.attempts++;
+    if (passed) s.passedItems[itemId] = true;
+    else s.failed++;
+    if (!s.lastAt || at > s.lastAt) s.lastAt = at;
 
-      attempts.push({ at: at, email: email, name: (users[email] && users[email].name) || '', itemId: itemId, itemName: itemName, score: score, passed: passed, team: tk });
+    if (!attemptsByUser[email]) attemptsByUser[email] = {};
+    let au = attemptsByUser[email][itemId];
+    if (!au) au = attemptsByUser[email][itemId] = { attempts: 0, passed: false, best: 0, lastAt: '' };
+    au.attempts++;
+    if (passed) au.passed = true;
+    if (score > au.best) au.best = score;
+    if (!au.lastAt || at > au.lastAt) au.lastAt = at;
 
-      let s = summaryMap[email];
-      if (!s) s = summaryMap[email] = { email: email, name: (users[email] && users[email].name) || '', attempts: 0, passedItems: {}, lastAt: '' };
-      s.attempts++;
-      if (passed) s.passedItems[itemId] = true;
-      if (!s.lastAt || at > s.lastAt) s.lastAt = at;
+    teamAgg[tk].attempts++;
+    if (passed) teamAgg[tk].passed++;
+    else teamAgg[tk].failed++;
+  }
+  allAttempts.sort(function (a, b) { return String(b.at).localeCompare(String(a.at)); });
 
-      let q = quizMap[itemId];
-      if (!q) q = quizMap[itemId] = { itemId: itemId, itemName: itemName, team: tk, attempts: 0, passed: 0 };
-      q.attempts++;
-      if (passed) q.passed++;
-    }
+  const viewsByUser = {};
+  const viewRows = readSheetRows_(getConfig_().VIEWS_SHEET);
+  for (let i = 1; i < viewRows.length; i++) {
+    const itemId = String(viewRows[i][1] || '').trim();
+    if (!itemId) continue;
+    const tk = teamOf(itemId);
+    if (scopeKeys.indexOf(tk) === -1) continue;
+    const at = toIso_(viewRows[i][2]);
+    const time = Date.parse(at);
+    if (cutoff && (!isFinite(time) || time < cutoff)) continue;
+    const email = userKey_(viewRows[i][0]);
+    if (!viewsByUser[email]) viewsByUser[email] = {};
+    const prev = viewsByUser[email][itemId];
+    if (!prev || String(at) > String(prev)) viewsByUser[email][itemId] = at;
   }
 
-  attempts.sort(function (a, b) { return String(b.at).localeCompare(String(a.at)); });
+  const metricsFor = function (rec, tKeys) {
+    const ls = [];
+    tKeys.forEach(function (tk) { (built.byTeam[tk] || []).forEach(function (l) { ls.push(l); }); });
+    let done = 0;
+    let passedLessons = 0;
+    let attemptsCount = 0;
+    let last = '';
+    const userAttempts = attemptsByUser[rec.username] || {};
+    const userViews = viewsByUser[rec.username] || {};
+    ls.forEach(function (l) {
+      const au = userAttempts[l.itemId];
+      const viewedAt = userViews[l.itemId] || '';
+      if (l.hasQuiz) {
+        if (au && au.passed) { done++; passedLessons++; }
+      } else if (viewedAt) {
+        done++;
+      }
+      if (au) {
+        attemptsCount += au.attempts;
+        if (au.lastAt > last) last = au.lastAt;
+      }
+      if (viewedAt > last) last = viewedAt;
+    });
+    if (!last && rec.lastSeenAt) last = rec.lastSeenAt;
+    return {
+      progress: ls.length ? Math.round((done / ls.length) * 100) : 0,
+      passedLessons: passedLessons,
+      done: done,
+      attempts: attemptsCount,
+      lastActivity: last
+    };
+  };
+
+  const scopeSet = {};
+  scopeKeys.forEach(function (k) { scopeSet[k] = true; });
+  const learnerList = Object.keys(users).map(function (k) { return users[k]; }).filter(function (u) { return u.role === 'learner'; });
+  const uniqueExperts = [];
+  const expertByUser = {};
+  learnerList.forEach(function (u) {
+    const mine = (u.teams || []).filter(function (k) { return scopeSet[k]; });
+    if (!mine.length) return;
+    const m = metricsFor(u, mine);
+    const e = {
+      userId: u.userId, fullName: u.fullName || u.name || DELETED_USER_NAME, username: u.username,
+      teams: mine, teamNames: mine.map(function (k) { return teamNames[k] || k; }),
+      active: !!u.active, online: !!u.online, lastSeenAt: u.lastSeenAt || '',
+      progress: m.progress, passedLessons: m.passedLessons, doneLessons: m.done, attempts: m.attempts,
+      lastActivity: m.lastActivity || u.lastSeenAt || ''
+    };
+    uniqueExperts.push(e);
+    expertByUser[u.userId] = u;
+  });
+  uniqueExperts.sort(function (a, b) { return (a.progress - b.progress) || String(a.fullName).localeCompare(String(b.fullName), 'fa'); });
+
+  const teams = scopeTeams.map(function (t) {
+    const tk = t.key;
+    const members = Object.keys(users).map(function (k) { return users[k]; }).filter(function (u) { return u.role !== 'admin' && (u.teams || []).indexOf(tk) !== -1; });
+    const learners = members.filter(function (u) { return u.role === 'learner'; });
+    const experts = learners.map(function (u) {
+      const m = metricsFor(u, [tk]);
+      return {
+        userId: u.userId, fullName: u.fullName || u.name || DELETED_USER_NAME, username: u.username,
+        teams: (u.teams || []).filter(function (k) { return scopeSet[k]; }),
+        active: !!u.active, online: !!u.online, lastSeenAt: u.lastSeenAt || '',
+        progress: m.progress, passedLessons: m.passedLessons, doneLessons: m.done, attempts: m.attempts,
+        lastActivity: m.lastActivity || u.lastSeenAt || ''
+      };
+    }).sort(function (a, b) { return (a.progress - b.progress) || String(a.fullName).localeCompare(String(b.fullName), 'fa'); });
+    const active = learners.filter(function (u) { return u.active; }).length;
+    const online = learners.filter(function (u) { return u.online; }).length;
+    let sumProgress = 0;
+    let passedQuizzes = 0;
+    experts.forEach(function (e) { sumProgress += e.progress; passedQuizzes += e.passedLessons; });
+    const agg = teamAgg[tk] || { attempts: 0, passed: 0, failed: 0 };
+    return {
+      key: tk, name: t.name, members: members.length, expertsCount: learners.length, experts: experts,
+      active: active, activePercent: learners.length ? Math.round((active / learners.length) * 100) : 0,
+      online: online, progress: learners.length ? Math.round(sumProgress / learners.length) : 0,
+      passedQuizzes: passedQuizzes, attempts: agg.attempts, passedAttempts: agg.passed, failedAttempts: agg.failed,
+      passRate: agg.attempts ? Math.round((agg.passed / agg.attempts) * 100) : 0
+    };
+  });
+
+  const lessonStatsMap = {};
+  built.all.forEach(function (l) {
+    lessonStatsMap[l.teamKey + '|' + l.itemId] = {
+      itemId: l.itemId, title: l.title, team: l.teamKey, teamName: l.teamName, hasQuiz: l.hasQuiz,
+      passScore: l.passScore, attempts: 0, passed: 0, failed: 0, passedLearners: {}
+    };
+  });
+  allAttempts.forEach(function (a) {
+    const st = lessonStatsMap[a.team + '|' + a.itemId];
+    if (!st) return;
+    st.attempts++;
+    if (a.passed) { st.passed++; st.passedLearners[a.email] = true; }
+    else st.failed++;
+  });
+  const lessons = Object.keys(lessonStatsMap).map(function (k) {
+    const st = lessonStatsMap[k];
+    return {
+      itemId: st.itemId, title: st.title, team: st.team, teamName: st.teamName, hasQuiz: st.hasQuiz, passScore: st.passScore,
+      attempts: st.attempts, passed: st.passed, failed: st.failed,
+      passedLearners: Object.keys(st.passedLearners).length,
+      passRate: st.attempts ? Math.round((st.passed / st.attempts) * 100) : 0
+    };
+  });
 
   const summary = Object.keys(summaryMap).map(function (k) {
     const s = summaryMap[k];
-    return { email: s.email, name: s.name, attempts: s.attempts, passedCount: Object.keys(s.passedItems).length, lastAt: s.lastAt };
+    const u = users[k];
+    return {
+      userId: u ? u.userId : '', email: s.email, username: s.email, name: resolveUserName_(users, k),
+      teams: u ? (u.teams || []).filter(function (t) { return scopeSet[t]; }) : [],
+      active: u ? !!u.active : false, online: u ? !!u.online : false, lastSeenAt: u ? (u.lastSeenAt || '') : '',
+      attempts: s.attempts, passedCount: Object.keys(s.passedItems).length, failedCount: s.failed, lastAt: s.lastAt
+    };
   }).sort(function (a, b) { return (b.passedCount - a.passedCount) || a.email.localeCompare(b.email); });
 
-  const byQuiz = Object.keys(quizMap).map(function (k) {
-    const q = quizMap[k];
-    return {
-      itemId: q.itemId, itemName: q.itemName, team: q.team,
-      attempts: q.attempts, passed: q.passed,
-      passRate: q.attempts ? Math.round((q.passed / q.attempts) * 100) : 0
-    };
+  const byQuiz = lessons.filter(function (l) { return l.hasQuiz && l.attempts > 0; }).map(function (l) {
+    return { itemId: l.itemId, itemName: l.title, team: l.team, attempts: l.attempts, passed: l.passed, passRate: l.passRate };
   }).sort(function (a, b) { return a.team.localeCompare(b.team) || (b.attempts - a.attempts); });
+
+  const weakestTeams = teams.filter(function (t) { return t.expertsCount > 0; }).slice()
+    .sort(function (a, b) { return (a.progress - b.progress) || (b.attempts - a.attempts); }).slice(0, 3);
+  const weakestLessons = lessons.filter(function (l) { return l.hasQuiz && l.attempts > 0; }).slice()
+    .sort(function (a, b) { return (b.failed - a.failed) || (a.passRate - b.passRate) || (b.attempts - a.attempts); }).slice(0, 5);
+
+  const activeExperts = uniqueExperts.filter(function (e) { return e.active; }).length;
+  const onlineExperts = uniqueExperts.filter(function (e) { return e.online; }).length;
+  let sumProgress = 0;
+  let passedQuizzes = 0;
+  uniqueExperts.forEach(function (e) { sumProgress += e.progress; passedQuizzes += e.passedLessons; });
+  const totalPassedAttempts = scopeKeys.reduce(function (n, k) { return n + ((teamAgg[k] && teamAgg[k].passed) || 0); }, 0);
+  const totalFailedAttempts = scopeKeys.reduce(function (n, k) { return n + ((teamAgg[k] && teamAgg[k].failed) || 0); }, 0);
 
   return {
     selectedTeam: selected ? selected.key : 'all',
-    teams: allowed.map(function (t) { return { key: t.key, name: t.name }; }),
+    selectedTeamName: selected ? selected.name : 'همه تیم‌ها',
+    range: range,
+    rangeLabel: rangeInfo.label,
+    from: rangeInfo.from,
+    to: rangeInfo.to,
+    teamOptions: allowed.map(function (t) { return { key: t.key, name: t.name }; }),
+    teams: teams,
     generatedAt: new Date().toISOString(),
-    totalAttempts: attempts.length,
-    attempts: attempts.slice(0, 1000),
-    summary: summary.slice(0, 500),
-    byQuiz: byQuiz.slice(0, 300)
+    totalAttempts: allAttempts.length,
+    attempts: allAttempts,
+    summary: summary,
+    byQuiz: byQuiz,
+    experts: uniqueExperts,
+    lessons: lessons,
+    weakestTeams: weakestTeams,
+    weakestLessons: weakestLessons,
+    overview: {
+      teams: scopeTeams.length, experts: uniqueExperts.length, active: activeExperts,
+      activePercent: uniqueExperts.length ? Math.round((activeExperts / uniqueExperts.length) * 100) : 0,
+      online: onlineExperts, progress: uniqueExperts.length ? Math.round(sumProgress / uniqueExperts.length) : 0,
+      attempts: allAttempts.length, passedQuizzes: passedQuizzes, passedAttempts: totalPassedAttempts,
+      failedAttempts: totalFailedAttempts,
+      passRate: allAttempts.length ? Math.round((totalPassedAttempts / allAttempts.length) * 100) : 0
+    }
   };
+}
+
+function getReports(token, teamKey, rangeKey) {
+  const user = getUserContext_(token);
+  requireRole_(user, ['admin', 'team_manager']);
+  const data = buildReportsData_(user, teamKey, rangeKey);
+  data.attempts = data.attempts.slice(0, 1000);
+  data.summary = data.summary.slice(0, 500);
+  data.byQuiz = data.byQuiz.slice(0, 300);
+  data.weakestLessons = data.weakestLessons.slice(0, 5);
+  return data;
+}
+
+function buildExpertProfile_(rec, teamKeys, allTeams, meta, paths, attemptRows, viewRows, users) {
+  const built = lessonsForTeams_(teamKeys, allTeams, meta, paths);
+  const teamOf = built.teamOf;
+  const teamNames = {};
+  allTeams.forEach(function (t) { teamNames[t.key] = t.name; });
+  const uname = rec.username;
+  const attemptsByItem = {};
+  const lastAttemptAt = {};
+  for (let i = 1; i < attemptRows.length; i++) {
+    if (userKey_(attemptRows[i][1]) !== uname) continue;
+    const itemId = String(attemptRows[i][2] || '').trim();
+    if (!itemId) continue;
+    const tk = teamOf(itemId);
+    if (teamKeys.indexOf(tk) === -1) continue;
+    const at = toIso_(attemptRows[i][0]);
+    if (!attemptsByItem[itemId]) attemptsByItem[itemId] = [];
+    attemptsByItem[itemId].push({ at: at, score: Number(attemptRows[i][4]) || 0, passed: toBoolCell_(attemptRows[i][5], false) });
+    if (!lastAttemptAt[itemId] || at > lastAttemptAt[itemId]) lastAttemptAt[itemId] = at;
+  }
+  const views = {};
+  for (let i = 1; i < viewRows.length; i++) {
+    if (userKey_(viewRows[i][0]) !== uname) continue;
+    const itemId = String(viewRows[i][1] || '').trim();
+    if (!itemId) continue;
+    const tk = teamOf(itemId);
+    if (teamKeys.indexOf(tk) === -1) continue;
+    const at = toIso_(viewRows[i][2]);
+    if (!views[itemId] || at > views[itemId]) views[itemId] = at;
+  }
+
+  let lastActivity = rec.lastSeenAt || '';
+  let passedLessons = 0;
+  let doneLessons = 0;
+  let attemptsTotal = 0;
+  const lessons = built.all.map(function (l) {
+    const ats = (attemptsByItem[l.itemId] || []).slice().sort(function (a, b) { return String(b.at).localeCompare(String(a.at)); });
+    const viewedAt = views[l.itemId] || '';
+    const passed = ats.some(function (x) { return x.passed; });
+    let bestScore = 0;
+    ats.forEach(function (x) { if (x.score > bestScore) bestScore = x.score; });
+    let status;
+    if (l.hasQuiz) status = passed ? 'passed' : (ats.length ? 'taken' : (viewedAt ? 'viewed' : 'unseen'));
+    else status = viewedAt ? 'viewed' : 'unseen';
+    const done = l.hasQuiz ? passed : !!viewedAt;
+    if (done) doneLessons++;
+    if (l.hasQuiz && passed) passedLessons++;
+    attemptsTotal += ats.length;
+    if (lastAttemptAt[l.itemId] > lastActivity) lastActivity = lastAttemptAt[l.itemId];
+    if (viewedAt > lastActivity) lastActivity = viewedAt;
+    return {
+      itemId: l.itemId, team: l.teamKey, teamName: l.teamName, title: l.title, hasQuiz: l.hasQuiz, passScore: l.passScore,
+      status: status, viewed: !!viewedAt, lastViewedAt: viewedAt, passed: passed, bestScore: bestScore,
+      attemptsCount: ats.length, attempts: ats
+    };
+  });
+  const total = lessons.length;
+  const presence = presenceForUser_(rec.userId, rec.lastSeenAt);
+  const countStatus = function (s) { return lessons.filter(function (l) { return l.status === s; }).length; };
+  return {
+    summary: {
+      userId: rec.userId, fullName: rec.fullName || rec.name || DELETED_USER_NAME, username: rec.username,
+      role: rec.role, active: rec.status === 'active', online: presence.online,
+      lastSeenAt: presence.lastSeenAt || rec.lastSeenAt || '',
+      teams: teamKeys.map(function (k) { return { key: k, name: teamNames[k] || k }; }),
+      progress: total ? Math.round((doneLessons / total) * 100) : 0,
+      passedLessons: passedLessons, doneLessons: doneLessons, totalLessons: total,
+      passedCount: countStatus('passed'), takenCount: countStatus('taken'), viewedCount: countStatus('viewed'), unseenCount: countStatus('unseen'),
+      attempts: attemptsTotal, lastActivity: lastActivity
+    },
+    lessons: lessons
+  };
+}
+
+function getExpertProfile(token, userId) {
+  const caller = getUserContext_(token);
+  return getExpertProfileForCaller_(caller, userId);
+}
+
+function getExpertProfileForCaller_(caller, userId) {
+  requireRole_(caller, ['admin', 'team_manager']);
+  const targetId = validateUserId_(userId);
+  const rec = getUserById_(targetId);
+  if (!rec || rec.role !== 'learner') throw new Error('کارشناس پیدا نشد.');
+  const allTeams = allTeamFolders_();
+  const allowed = caller.role === 'admin' ? allTeams : allTeams.filter(function (t) { return caller.teams.indexOf(t.key) !== -1; });
+  const allowedKeys = allowed.map(function (t) { return t.key; });
+  const targetTeams = (rec.role === 'admin' ? allowedKeys : (rec.teams || [])).filter(function (k) { return allowedKeys.indexOf(k) !== -1; });
+  if (caller.role !== 'admin' && !targetTeams.length) throw new Error('به این کارشناس دسترسی ندارید.');
+  if (!targetTeams.length) throw new Error('این کارشناس به تیمی متصل نیست.');
+
+  const users = loadUsers_();
+  const meta = loadQuizMeta_();
+  const paths = loadPathRows_();
+  const attemptRows = readSheetRows_(getConfig_().ATTEMPTS_SHEET);
+  const viewRows = readSheetRows_(getConfig_().VIEWS_SHEET);
+  return buildExpertProfile_(rec, targetTeams, allTeams, meta, paths, attemptRows, viewRows, users);
+}
+
+/* ---------------- خروجی اکسل (Google Sheet + CSV هر برگ) ---------------- */
+
+function csvCell_(v) {
+  const s = String(v === null || v === undefined ? '' : v);
+  return /[",\r\n]/.test(s) ? '"' + s.replace(/"/g, '""') + '"' : s;
+}
+
+function csvText_(rows) {
+  return '\uFEFF' + rows.map(function (r) { return r.map(csvCell_).join(','); }).join('\r\n');
+}
+
+function persianDigits_(value) {
+  return String(value === null || value === undefined ? '' : value).replace(/\d/g, function (d) { return '۰۱۲۳۴۵۶۷۸۹'[d]; });
+}
+
+function gregorianToJalali_(gy, gm, gd) {
+  const gdm = [0, 31, 59, 90, 120, 151, 181, 212, 243, 273, 304, 334];
+  const gy2 = gm > 2 ? gy + 1 : gy;
+  let days = 355666 + (365 * gy) + Math.floor((gy2 + 3) / 4) - Math.floor((gy2 + 99) / 100) + Math.floor((gy2 + 399) / 400) + gd + gdm[gm - 1];
+  let jy = -1595 + (33 * Math.floor(days / 12053));
+  days %= 12053;
+  jy += 4 * Math.floor(days / 1461);
+  days %= 1461;
+  if (days > 365) { jy += Math.floor((days - 1) / 365); days = (days - 1) % 365; }
+  const jm = days < 186 ? 1 + Math.floor(days / 31) : 7 + Math.floor((days - 186) / 30);
+  const jd = 1 + (days < 186 ? days % 31 : (days - 186) % 30);
+  return { jy: jy, jm: jm, jd: jd };
+}
+
+function jalaliDateLabel_(date) {
+  const d = date || new Date();
+  // تاریخ تهران (UTC+3:30)
+  const tehran = new Date(d.getTime() + (3.5 * 3600 * 1000));
+  const j = gregorianToJalali_(tehran.getUTCFullYear(), tehran.getUTCMonth() + 1, tehran.getUTCDate());
+  const mm = j.jm < 10 ? '0' + j.jm : String(j.jm);
+  const dd = j.jd < 10 ? '0' + j.jd : String(j.jd);
+  return persianDigits_(j.jy + '-' + mm + '-' + dd);
+}
+
+function exportDateText_(iso) {
+  if (!iso) return '';
+  const d = new Date(iso);
+  if (isNaN(d.getTime())) return String(iso);
+  try {
+    return Utilities.formatDate(d, 'Asia/Tehran', 'yyyy-MM-dd HH:mm');
+  } catch (e) {
+    return String(iso).replace('T', ' ').slice(0, 16);
+  }
+}
+
+function statusLabel_(status) {
+  return { unseen: 'دیده نشده', viewed: 'دیده شده', taken: 'آزمون داده', passed: 'پاس شده' }[status] || 'دیده نشده';
+}
+
+function writeWorkbook_(name, sheets) {
+  const ss = SpreadsheetApp.create(name);
+  const created = [];
+  sheets.forEach(function (sh, idx) {
+    let sheet = null;
+    if (idx === 0) {
+      const first = ss.getSheets()[0];
+      if (first) { first.setName(sh.name); sheet = first; }
+      else sheet = ss.insertSheet(sh.name);
+    } else {
+      sheet = ss.insertSheet(sh.name);
+    }
+    const rows = sh.rows || [];
+    const width = rows.reduce(function (m, r) { return Math.max(m, r.length); }, 0);
+    if (rows.length && width) {
+      const norm = rows.map(function (r) {
+        const copy = r.slice();
+        while (copy.length < width) copy.push('');
+        return copy;
+      });
+      sheet.getRange(1, 1, norm.length, width).setValues(norm);
+      try { sheet.getRange(1, 1, 1, width).setFontWeight('bold'); } catch (e) { /* بی‌اثر */ }
+      try { sheet.setFrozenRows(1); } catch (e) { /* بی‌اثر */ }
+    }
+    let gid = idx;
+    try { gid = sheet.getSheetId(); } catch (e) { gid = idx; }
+    created.push({
+      name: sh.name,
+      rowCount: Math.max(0, rows.length - 1),
+      csvUrl: 'https://docs.google.com/spreadsheets/d/' + ss.getId() + '/export?format=csv&gid=' + gid,
+      csv: csvText_(rows)
+    });
+  });
+  return {
+    ok: true, name: name, id: ss.getId(), url: ss.getUrl(),
+    generatedAt: new Date().toISOString(), sheets: created
+  };
+}
+
+function reportWorkbookSheets_(data, name) {
+  const o = data.overview;
+  const summaryRows = [
+    ['گزارش آکادمی یادگیری بیمه‌بازار'],
+    ['نام گزارش', name],
+    ['تاریخ گزارش', jalaliDateLabel_(new Date())],
+    ['بازه زمانی', data.rangeLabel],
+    ['تیم', data.selectedTeamName],
+    [],
+    ['شاخص', 'مقدار'],
+    ['تعداد تیم‌ها', o.teams],
+    ['تعداد کارشناسان', o.experts],
+    ['کارشناسان فعال', o.active],
+    ['درصد کارشناسان فعال', o.activePercent + '٪'],
+    ['کارشناسان آنلاین', o.online],
+    ['میانگین پیشرفت', o.progress + '٪'],
+    ['کل تلاش‌ها', o.attempts],
+    ['آزمون‌های پاس‌شده', o.passedQuizzes],
+    ['نرخ قبولی', o.passRate + '٪'],
+    ['ضعیف‌ترین تیم‌ها', data.weakestTeams.map(function (t) { return t.name + ' (' + t.progress + '٪)'; }).join('، ')],
+    ['ضعیف‌ترین درس‌ها', data.weakestLessons.map(function (l) { return l.title + ' (' + l.failed + ' رد)'; }).join('، ')]
+  ];
+  const teamRows = [['تیم', 'اعضا', 'کارشناسان', 'فعال', 'درصد فعال', 'آنلاین', 'پیشرفت', 'آزمون‌های پاس‌شده', 'تلاش‌ها', 'رد شدن', 'نرخ قبولی']];
+  data.teams.forEach(function (t) {
+    teamRows.push([t.name, t.members, t.expertsCount, t.active, t.activePercent + '٪', t.online, t.progress + '٪', t.passedQuizzes, t.attempts, t.failedAttempts, t.passRate + '٪']);
+  });
+  const expertRows = [['نام', 'یوزرنیم', 'تیم‌ها', 'وضعیت حساب', 'آنلاین', 'آخرین حضور', 'پیشرفت', 'درس‌های پاس‌شده', 'تلاش‌ها', 'آخرین فعالیت']];
+  data.experts.forEach(function (e) {
+    expertRows.push([e.fullName, e.username, e.teamNames.join('، '), e.active ? 'فعال' : 'غیرفعال', e.online ? 'آنلاین' : 'آفلاین', exportDateText_(e.lastSeenAt), e.progress + '٪', e.passedLessons, e.attempts, exportDateText_(e.lastActivity)]);
+  });
+  const lessonRows = [['تیم', 'درس', 'آزمون دارد', 'تلاش‌ها', 'قبولی', 'رد شدن', 'نرخ قبولی', 'کارشناسان پاس‌شده']];
+  data.lessons.forEach(function (l) {
+    lessonRows.push([l.teamName, l.title, l.hasQuiz ? 'بله' : 'خیر', l.attempts, l.passed, l.failed, l.passRate + '٪', l.passedLearners]);
+  });
+  const activityRows = [['زمان', 'کاربر', 'یوزرنیم', 'تیم', 'آزمون', 'نمره', 'نتیجه']];
+  data.attempts.slice(0, 5000).forEach(function (a) {
+    activityRows.push([exportDateText_(a.at), a.name, a.email, a.teamName, a.itemName, a.score + '٪', a.passed ? 'قبول' : 'رد']);
+  });
+  return [
+    { name: 'خلاصه', rows: summaryRows },
+    { name: 'تیم‌ها', rows: teamRows },
+    { name: 'کارشناسان', rows: expertRows },
+    { name: 'وضعیت درس‌ها', rows: lessonRows },
+    { name: 'آخرین فعالیت‌ها', rows: activityRows }
+  ];
+}
+
+function exportReports(token, options) {
+  const user = getUserContext_(token);
+  requireRole_(user, ['admin', 'team_manager']);
+  const opts = options && typeof options === 'object' ? options : {};
+  const dateLabel = jalaliDateLabel_(new Date());
+
+  if (opts.userId) {
+    const profile = getExpertProfileForCaller_(user, opts.userId);
+    const s = profile.summary;
+    const fileBase = 'گزارش کارشناس ' + s.fullName + ' ' + dateLabel;
+    const cleanBase = fileBase.replace(/[\\/:*?"<>|]/g, '-').slice(0, 180);
+    const summaryRows = [
+      ['گزارش کارشناس آکادمی بیمه‌بازار'],
+      ['نام', s.fullName], ['یوزرنیم', s.username], ['تیم‌ها', s.teams.map(function (t) { return t.name; }).join('، ')],
+      ['وضعیت حساب', s.active ? 'فعال' : 'غیرفعال'], ['آنلاین', s.online ? 'آنلاین' : 'آفلاین'],
+      ['آخرین حضور', exportDateText_(s.lastSeenAt)], ['پیشرفت', s.progress + '٪'],
+      ['درس‌های پاس‌شده', s.passedLessons], ['درس‌های انجام‌شده', s.doneLessons + ' از ' + s.totalLessons],
+      ['تعداد تلاش‌ها', s.attempts], ['آخرین فعالیت', exportDateText_(s.lastActivity)]
+    ];
+    const lessonRows = [['تیم', 'درس', 'وضعیت', 'آخرین مشاهده', 'بهترین نمره', 'تعداد تلاش', 'آخرین تلاش']];
+    const attemptRows = [['تیم', 'درس', 'زمان', 'نمره', 'نتیجه']];
+    profile.lessons.forEach(function (l) {
+      lessonRows.push([l.teamName, l.title, statusLabel_(l.status), exportDateText_(l.lastViewedAt), l.attemptsCount ? l.bestScore + '٪' : '—', l.attemptsCount, l.attempts.length ? exportDateText_(l.attempts[0].at) : '']);
+      l.attempts.slice().reverse().forEach(function (a) {
+        attemptRows.push([l.teamName, l.title, exportDateText_(a.at), a.score + '٪', a.passed ? 'قبول' : 'رد']);
+      });
+    });
+    const wb = writeWorkbook_(cleanBase, [
+      { name: 'خلاصه', rows: summaryRows },
+      { name: 'وضعیت درس‌ها', rows: lessonRows },
+      { name: 'تلاش‌ها', rows: attemptRows }
+    ]);
+    wb.scope = 'expert';
+    wb.userId = s.userId;
+    return wb;
+  }
+
+  const data = buildReportsData_(user, opts.teamKey || 'all', opts.range);
+  const fileName = 'گزارش آکادمی ' + dateLabel;
+  const wb = writeWorkbook_(fileName, reportWorkbookSheets_(data, fileName));
+  wb.scope = 'system';
+  wb.teamKey = data.selectedTeam;
+  wb.range = data.range;
+  wb.summary = data.overview;
+  wb.attemptsCount = data.attempts.length;
+  return wb;
 }

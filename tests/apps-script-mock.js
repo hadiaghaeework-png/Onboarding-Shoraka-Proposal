@@ -33,6 +33,7 @@ class FakeRange {
   setValue(v) {
     return this.setValues([[v]]);
   }
+  setFontWeight() { return this; }
   getValues() {
     const out = [];
     for (let r = 0; r < this.numRows; r++) {
@@ -46,8 +47,15 @@ class FakeRange {
 }
 
 class FakeSheet {
-  constructor(name) { this.name = name; this.data = []; }
+  constructor(name) { this.name = name; this.data = []; this.sheetId = 0; }
   getName() { return this.name; }
+  setName(name) {
+    const old = this.name; this.name = String(name || old);
+    if (this._ss) this._ss.sheetNames = this._ss.sheetNames || {};
+    return this;
+  }
+  getSheetId() { return this.sheetId; }
+  setFrozenRows() { return this; }
   getLastRow() { return this.data.length; }
   appendRow(row) { this.data.push(copyRow(row)); }
   getDataRange() { return new FakeRange(this, 1, 1, Math.max(1, this.data.length), Math.max(1, this.data.reduce(function (m, r) { return Math.max(m, r.length); }, 0)) || 10); }
@@ -60,8 +68,12 @@ class FakeSpreadsheet {
   constructor(id) { this.id = id; this.sheets = []; this.url = 'https://docs.google.com/spreadsheets/d/' + id; }
   getId() { return this.id; }
   getUrl() { return this.url; }
+  getSheets() {
+    if (!this.sheets.length) this.sheets.push(new FakeSheet('Sheet1'));
+    return this.sheets;
+  }
   getSheetByName(name) { return this.sheets.find(function (s) { return s.name === name; }) || null; }
-  insertSheet(name) { const s = new FakeSheet(name); this.sheets.push(s); return s; }
+  insertSheet(name) { const s = new FakeSheet(name); s.sheetId = this.sheets.length; this.sheets.push(s); return s; }
 }
 
 class FakeIterator {
@@ -275,7 +287,8 @@ function createEnv() {
     'getMyProgress', 'getAdminData', 'getTeamContent', 'getQuizAdmin', 'saveQuiz', 'deleteQuiz', 'saveUser',
     'deleteUser', 'getTeamPath', 'savePath', 'uploadContent', 'archiveAttempts', 'sendReminderEmails',
     'getReports', 'getSession', 'doLogout', 'changePassword', 'getUserPassword', 'setUserPassword',
-    'listUsers', 'generatePassword', 'previewUserImport', 'importUsers'];
+    'listUsers', 'generatePassword', 'previewUserImport', 'importUsers',
+    'heartbeat', 'getExpertProfile', 'exportReports'];
   TOKEN_FUNCS.forEach(function (name) {
     if (typeof ctx[name] !== 'function') return;
     raw[name] = ctx[name];

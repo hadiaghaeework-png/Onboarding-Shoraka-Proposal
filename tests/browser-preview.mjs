@@ -172,7 +172,21 @@ function auditPage() {
     if (pcs.display === 'inline') continue;
     const r = el.getBoundingClientRect();
     const p = parent.getBoundingClientRect();
-    if (r.left < p.left - 1.5 || r.right > p.right + 1.5 || r.top < p.top - 1.5 || r.bottom > p.bottom + 1.5) {
+    // عنصری که داخل یک ناحیه اسکرول‌شونده از دید بیرون رفته، بیرون‌زدگی چیدمان نیست.
+    let clippedY = false;
+    let clippedX = false;
+    for (let a = el.parentElement; a && a !== document.body; a = a.parentElement) {
+      const acs = getComputedStyle(a);
+      const scrollY = acs.overflowY === 'auto' || acs.overflowY === 'scroll' || acs.overflowY === 'hidden';
+      const scrollX = acs.overflowX === 'auto' || acs.overflowX === 'scroll' || acs.overflowX === 'hidden';
+      if (!scrollY && !scrollX) continue;
+      const ar = a.getBoundingClientRect();
+      if (scrollY && (r.top < ar.top - 1.5 || r.bottom > ar.bottom + 1.5)) clippedY = true;
+      if (scrollX && (r.left < ar.left - 1.5 || r.right > ar.right + 1.5)) clippedX = true;
+    }
+    const outX = !clippedX && (r.left < p.left - 1.5 || r.right > p.right + 1.5);
+    const outY = !clippedY && (r.top < p.top - 1.5 || r.bottom > p.bottom + 1.5);
+    if (outX || outY) {
       issues.push(`متن از کادر والد بیرون زده: ${describe(el)} «${(el.textContent || '').trim().slice(0, 32)}» در ${describe(parent)}`);
     }
   }
@@ -310,6 +324,143 @@ async function runRole(browser, role, vp) {
         return v && !v.hidden && !v.querySelector('.sk') && document.querySelector('#reportsBody').children.length > 0;
       });
       await snap(page, role, vp, 'reports');
+
+      /* ---------- مرحله ۳: حضور، فیلتر بازه/تیم، پروفایل کارشناس، کاربران فعال و خروجی ---------- */
+      const pres = await page.evaluate(() => {
+        const rows = Array.from(document.querySelectorAll('.expert-row'));
+        const labels = rows.map((r) => (r.querySelector('.presence') || {}).textContent || '');
+        return {
+          rows: rows.length,
+          onlineDots: document.querySelectorAll('.expert-row .presence-dot.online').length,
+          hasOnline: labels.some((t) => /آنلاین/.test(t)),
+          hasOffline: labels.some((t) => /آخرین فعالیت:/.test(t))
+        };
+      });
+      const presIssues = [];
+      if (!pres.rows) presIssues.push('فهرست کارشناسان در گزارش خالی است');
+      if (!pres.onlineDots || !pres.hasOnline) presIssues.push('نقطه سبز و برچسب «آنلاین» برای کارشناس آنلاین دیده نشد');
+      if (!pres.hasOffline) presIssues.push('برچسب «آخرین فعالیت: …» برای کارشناس آفلاین دیده نشد');
+      record(role, vp, 'reports-presence', presIssues);
+
+      const filterIssues = [];
+      const waitReports = async () => {
+        await page.waitForFunction(() => {
+          const b = document.querySelector('#reportsBody');
+          return b && !b.querySelector('.sk') && !!b.querySelector('.report-stats');
+        });
+      };
+      await page.locator('#reportRanges [data-range="7"]').click();
+      await waitReports();
+      if (!/۷ روز اخیر/.test(await page.locator('#reportsBody').innerText())) filterIssues.push('فیلتر ۷ روز در گزارش اعمال نشد');
+      await page.locator('#reportRanges [data-range="30"]').click();
+      await waitReports();
+      if (!/۳۰ روز اخیر/.test(await page.locator('#reportsBody').innerText())) filterIssues.push('فیلتر ۳۰ روز در گزارش اعمال نشد');
+      await page.locator('#reportRanges [data-range="all"]').click();
+      await waitReports();
+      if (!/کل دوره/.test(await page.locator('#reportsBody').innerText())) filterIssues.push('بازگشت به بازه کل دوره اعمال نشد');
+      await snap(page, role, vp, 'reports-range-all');
+
+      const firstTeamChip = page.locator('#reportTeams [data-action="report-team"]:not([data-team="all"])').first();
+      const teamKey = await firstTeamChip.getAttribute('data-team');
+      await firstTeamChip.click();
+      await waitReports();
+      const teamFilter = await page.evaluate((key) => {
+        const cards = Array.from(document.querySelectorAll('.report-team-card h3')).map((h) => (h.textContent || '').trim());
+        return { cards, active: !!document.querySelector('#reportTeams .chip.active[data-team="' + key + '"]') };
+      }, teamKey);
+      if (!teamFilter.active) filterIssues.push('دکمه فیلتر تیم فعال نشد');
+      if (teamFilter.cards.length !== 1) filterIssues.push('با فیلتر تیم باید فقط یک بخش کارشناسان بماند: ' + teamFilter.cards.length);
+      record(role, vp, 'reports-filters', filterIssues);
+
+      await page.locator('#reportTeams [data-team="all"]').click();
+      await waitReports();
+
+      // پروفایل کارشناس با کلیک روی کارشناس نمونه (سارا)
+      const saraRow = page.locator('.expert-row[data-user-id="u-sara"]').first();
+      if (!(await saraRow.count())) throw new Error('ردیف کارشناس سارا در گزارش‌ها پیدا نشد');
+      await saraRow.click();
+      await page.waitForFunction(() => {
+        const m = document.querySelector('#expertModal');
+        return m && m.classList.contains('open') && document.querySelectorAll('#expertModal .profile-lesson').length > 0;
+      });
+      await page.waitForTimeout(120);
+      const prof = await page.evaluate(() => {
+        const m = document.querySelector('#expertModal');
+        const statuses = Array.from(m.querySelectorAll('.profile-lesson .pill')).map((p) => (p.textContent || '').trim());
+        return {
+          name: (m.querySelector('.profile-who strong') || {}).textContent || '',
+          lessons: m.querySelectorAll('.profile-lesson').length,
+          statuses: Array.from(new Set(statuses)),
+          attemptChips: m.querySelectorAll('.attempt-chip').length,
+          hasExport: !!m.querySelector('[data-action="export-expert"]'),
+          title: (document.querySelector('#expertModalTitle') || {}).textContent || ''
+        };
+      });
+      const profIssues = [];
+      if (!/سارا/.test(prof.name) || !/سارا/.test(prof.title)) profIssues.push('نام کارشناس در پروفایل درست نیست: ' + prof.name);
+      if (prof.lessons < 3) profIssues.push('درس‌های پروفایل کم است: ' + prof.lessons);
+      if (!prof.statuses.includes('پاس شده')) profIssues.push('وضعیت «پاس شده» در پروفایل نیست: ' + prof.statuses.join('، '));
+      if (!prof.statuses.includes('آزمون داده')) profIssues.push('وضعیت «آزمون داده» در پروفایل نیست: ' + prof.statuses.join('، '));
+      if (!prof.attemptChips) profIssues.push('نمره تلاش‌ها در پروفایل نمایش داده نشد');
+      if (!prof.hasExport) profIssues.push('دکمه دریافت اکسل در پروفایل نیست');
+      record(role, vp, 'reports-expert-profile', profIssues);
+      await snap(page, role, vp, 'reports-expert-profile');
+
+      // خروجی اکسل از پروفایل
+      const expIssues = [];
+      await page.locator('#expertModal [data-action="export-expert"]').click();
+      await page.waitForFunction(() => {
+        const m = document.querySelector('#exportModal');
+        return m && m.classList.contains('open') && document.querySelectorAll('#exportModalBody .export-link').length >= 2;
+      });
+      const pexp = await page.evaluate(() => ({
+        links: document.querySelectorAll('#exportModalBody .export-link').length,
+        csvLinks: document.querySelectorAll('#exportModalBody .export-csv-link').length,
+        body: document.querySelector('#exportModalBody').textContent || ''
+      }));
+      if (pexp.csvLinks < 3) expIssues.push('لینک CSV برگ‌های خروجی کارشناس کم است: ' + pexp.csvLinks);
+      if (!/خلاصه|وضعیت درس‌ها|تلاش‌ها/.test(pexp.body)) expIssues.push('نام برگ‌های خروجی کارشناس در پنجره نیست');
+      record(role, vp, 'reports-expert-export', expIssues);
+      await snap(page, role, vp, 'reports-expert-export');
+      await page.click('#exportModalCloseBtn');
+      await page.waitForFunction(() => !document.querySelector('#exportModal').classList.contains('open'));
+      await page.click('#expertModalCloseBtn');
+      await page.waitForFunction(() => !document.querySelector('#expertModal').classList.contains('open'));
+
+      // کاربران فعال: نام‌ها نباید خالی باشند
+      await page.locator('[data-action="show-active-users"]').click();
+      await page.waitForFunction(() => document.querySelector('#activeUsersModal').classList.contains('open'));
+      const activeNames = await page.evaluate(() => Array.from(document.querySelectorAll('#activeUsersBody .active-user-name')).map((el) => (el.textContent || '').trim()));
+      const auIssues = [];
+      if (!activeNames.length) auIssues.push('فهرست کاربران فعال خالی است');
+      if (activeNames.some((n) => !n)) auIssues.push('نام یکی از کاربران فعال خالی است');
+      if (activeNames.some((n) => n === '—')) auIssues.push('نام کاربر فعال با خط تیره نمایش داده شد');
+      record(role, vp, 'reports-active-users-names', auIssues);
+      await snap(page, role, vp, 'reports-active-users');
+      await page.click('#activeUsersCloseBtn');
+      await page.waitForFunction(() => !document.querySelector('#activeUsersModal').classList.contains('open'));
+
+      // خروجی اکسل کل سیستم از دکمه صفحه گزارش‌ها
+      const sysIssues = [];
+      await page.click('#exportBtn');
+      await page.waitForFunction(() => {
+        const m = document.querySelector('#exportModal');
+        return m && m.classList.contains('open') && document.querySelectorAll('#exportModalBody .export-csv-link').length >= 5;
+      });
+      const sexp = await page.evaluate(() => ({
+        csvLinks: document.querySelectorAll('#exportModalBody .export-csv-link').length,
+        sheetLink: !!document.querySelector('#exportModalBody .export-sheet-link'),
+        body: document.querySelector('#exportModalBody').textContent || '',
+        title: document.querySelector('#exportModalTitle').textContent || ''
+      }));
+      if (sexp.csvLinks < 5) sysIssues.push('لینک CSV پنج برگ خروجی سیستم کم است: ' + sexp.csvLinks);
+      if (!sexp.sheetLink) sysIssues.push('لینک گوگل‌شیت در خروجی نیست');
+      if (!/گزارش آکادمی/.test(sexp.body + ' ' + sexp.title)) sysIssues.push('نام و تاریخ گزارش در خروجی نیست');
+      if (!/خلاصه/.test(sexp.body) || !/کارشناسان/.test(sexp.body) || !/آخرین فعالیت‌ها/.test(sexp.body)) sysIssues.push('نام برگ‌های خروجی سیستم کامل نیست');
+      record(role, vp, 'reports-system-export', sysIssues);
+      await snap(page, role, vp, 'reports-system-export');
+      await page.click('#exportModalCloseBtn');
+      await page.waitForFunction(() => !document.querySelector('#exportModal').classList.contains('open'));
     }
 
     // مدیریت و چهار تب
@@ -542,6 +693,70 @@ async function measurePanelWith500Users(browser) {
   await context.close();
 }
 
+async function measureReportsWith500Users(browser) {
+  const vp = { width: 1280, height: 900 };
+  const context = await browser.newContext({
+    viewport: { width: vp.width, height: vp.height },
+    deviceScaleFactor: 1,
+    reducedMotion: 'reduce',
+    locale: 'fa-IR'
+  });
+  await context.route('https://fonts.googleapis.com/**', (route) =>
+    route.fulfill({ status: 200, contentType: 'text/css', body: '' }));
+  await context.route('https://fonts.gstatic.com/**', (route) => route.abort());
+  const page = await context.newPage();
+  page.setDefaultTimeout(30000);
+  const errors = [];
+  page.on('console', (m) => { if (m.type() === 'error') errors.push('خطای کنسول: ' + m.text()); });
+  page.on('pageerror', (e) => errors.push('خطای اسکریپت: ' + e.message));
+  const issues = [];
+  try {
+    await page.goto(PREVIEW_URL + '?mockUsers=500&mockRecords=3000', { waitUntil: 'load' });
+    await page.waitForSelector('#loginForm', { state: 'visible' });
+    await page.fill('#loginUsername', 'hadi');
+    await page.fill('#loginPassword', 'Admin@123');
+    await page.click('#loginBtn');
+    await page.waitForFunction(() => {
+      const g = document.querySelector('#homeGreet');
+      return g && /سلام،/.test(g.textContent || '') && !document.querySelector('#nextTasks .sk');
+    });
+    // یک بار رفتن به گزارش‌ها برای اینکه اول راه‌اندازی قالب انجام شود، سپس اندازه‌گیری بازگشت به گزارش‌ها
+    await page.locator('[data-view="reports"]:visible').first().click();
+    await page.waitForFunction(() => {
+      const b = document.querySelector('#reportsBody');
+      return b && !b.querySelector('.sk') && !!b.querySelector('.report-stats') && document.querySelectorAll('.expert-row').length > 0;
+    });
+    await page.locator('[data-view="home"]:visible').first().click();
+    await page.waitForFunction(() => {
+      const v = document.querySelector('#view-home');
+      return v && !v.hidden && !document.querySelector('#nextTasks .sk');
+    });
+    const t0 = performance.now();
+    await page.locator('[data-view="reports"]:visible').first().click();
+    await page.waitForFunction(() => {
+      const b = document.querySelector('#reportsBody');
+      return b && !b.querySelector('.sk') && !!b.querySelector('.report-stats') && document.querySelectorAll('.expert-row').length > 0;
+    });
+    const elapsed = Math.round(performance.now() - t0);
+    const info = await page.evaluate(() => ({
+      experts: document.querySelectorAll('.expert-row').length,
+      teams: document.querySelectorAll('.report-team-card').length,
+      cards: document.querySelectorAll('#reportsBody .report-stats .stat').length,
+      online: document.querySelectorAll('.expert-row .presence-dot.online').length
+    }));
+    if (elapsed > 5000) issues.push('باز شدن صفحه گزارش‌ها با ۵۰۰ کاربر و ۳۰۰۰ تلاش بیش از ۵ ثانیه طول کشید: ' + elapsed + 'ms');
+    if (info.teams !== 4) issues.push('بخش کارشناسان هر چهار تیم در گزارش نیست: ' + info.teams);
+    if (!info.experts) issues.push('ردیف کارشناسی در گزارش رندر نشد');
+    if (!info.online) issues.push('نقطه آنلاین در گزارش با ۵۰۰ کاربر دیده نشد');
+    say('⏱ زمان باز شدن صفحه گزارش‌ها با ۵۰۰ کاربر و ۳۰۰۰ تلاش (رندر ' + info.experts + ' ردیف کارشناس): ' + elapsed + 'ms؛ ' + info.teams + ' تیم؛ ' + info.cards + ' کارت خلاصه');
+  } catch (e) {
+    issues.push('سناریوی گزارش با ۵۰۰ کاربر کامل نشد: ' + e.message.split('\n')[0]);
+  }
+  if (errors.length) issues.push(...Array.from(new Set(errors)));
+  record('admin', vp, 'reports-500-users-3000-attempts', issues);
+  await context.close();
+}
+
 const browser = await chromium.launch();
 try {
   for (const vp of VIEWPORTS) {
@@ -550,6 +765,7 @@ try {
     }
   }
   await measurePanelWith500Users(browser);
+  await measureReportsWith500Users(browser);
 } finally {
   await browser.close();
 }

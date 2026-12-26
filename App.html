@@ -7,9 +7,9 @@ var state = {
   activeTeam: null, folderStack: [], page: 1, pageTokens: [''], nextToken: '',
   items: [], libraryReq: 0, searchTimer: null, typeFilter: 'all',
   quiz: null, quizTimer: null, focusBeforeQuiz: null,
-  reports: null, reportsTeam: 'all',
+  reports: null, reportsTeam: 'all', reportsRange: 'all',
   admin: null, adminTab: 'quizzes', adminLoaded: false,
-  token: '', session: null, userEditingId: null
+  token: '', session: null, userEditingId: null, heartbeatTimer: null
 };
 var toastTimer = null;
 
@@ -112,6 +112,21 @@ function handleAuthFailure(e) {
     return new Error('نشست شما منقضی شده است. دوباره وارد شوید.');
   }
   return new Error(cleanServerMessage(e));
+}
+
+/* ضربان حضور: هر ۶۰ ثانیه و فقط وقتی تب فعال است */
+var HEARTBEAT_MS = 60000;
+function sendHeartbeat() {
+  if (!readToken() || !state.boot) return;
+  if (document.visibilityState === 'hidden') return;
+  callServer('heartbeat').catch(function () { /* بی‌صدا */ });
+}
+function stopHeartbeat() {
+  if (state.heartbeatTimer) { clearInterval(state.heartbeatTimer); state.heartbeatTimer = null; }
+}
+function startHeartbeat() {
+  stopHeartbeat();
+  state.heartbeatTimer = setInterval(sendHeartbeat, HEARTBEAT_MS);
 }
 
 function callServer(fn) {
@@ -217,7 +232,7 @@ function setView(name) {
   if (name === 'home') loadHome();
   else if (name === 'library') showTeamPicker();
   else if (name === 'progress') loadProgress();
-  else if (name === 'reports' && typeof loadReports === 'function') loadReports(state.reportsTeam || 'all');
+  else if (name === 'reports' && typeof loadReports === 'function') loadReports(state.reportsTeam || 'all', state.reportsRange || 'all');
   else if (name === 'admin' && typeof loadAdmin === 'function') loadAdmin();
 }
 
@@ -545,6 +560,7 @@ function loadProgress() {
     sum.innerHTML = '<div class="sk sk-card" style="height:74px"></div><div class="sk sk-card" style="height:74px"></div>';
     $('pathList').innerHTML = skRows(3);
     $('quizList').innerHTML = skRows(3);
+    if ($('myProfileBody')) $('myProfileBody').innerHTML = skRows(3);
   }
   callServer('getMyProgress').then(function (data) {
     state.progress = data;
@@ -553,6 +569,7 @@ function loadProgress() {
     sum.innerHTML = '';
     $('pathList').innerHTML = retryable('progress', loadProgress, e.message);
     $('quizList').innerHTML = '';
+    if ($('myProfileBody')) $('myProfileBody').innerHTML = '';
   });
 }
 
@@ -589,6 +606,12 @@ function renderProgress(data) {
           '<button type="button" class="btn btn-soft btn-sm" data-action="start-quiz" data-id="' + esc(q.itemId) + '">' + (q.attempts ? 'تلاش دوباره' : 'شروع آزمون') + '</button></div></div>';
       }).join('')
     : emptyState('quiz', 'آزمونی برای شما تعریف نشده است', 'آزمون‌ها را مدیر سامانه تعریف می‌کند.');
+
+  if ($('myProfileBody')) {
+    $('myProfileBody').innerHTML = data.profile
+      ? (typeof profileDetailsHtml === 'function' ? profileDetailsHtml(data.profile, { self: true }) : emptyState('chart', 'جزئیات پروفایل در دسترس نیست'))
+      : emptyState('chart', 'جزئیات پروفایل در دسترس نیست');
+  }
 }
 
 /* ---------------- آزمون ---------------- */

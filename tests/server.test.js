@@ -962,3 +962,234 @@ test('بودجه عملکرد: فهرست و فیلتر با ۵۰۰ کاربر �
   assert.ok(coldMs < 1000, 'listUsers cold took ' + coldMs + 'ms');
   assert.ok(cachedMs < 300, 'listUsers cached took ' + cachedMs + 'ms');
 });
+
+/* ---------------- مرحله ۳: گزارش‌ها، پروفایل، حضور و خروجی اکسل ---------------- */
+
+test('گزارش‌ها: درصد پیشرفت، درس پاس‌شده، وضعیت درس‌ها و ضعیف‌ترین درس', function () {
+  const env = world();
+  const saraId = env.ctx.getUserByUsername_('sara').userId;
+  const rezaId = env.ctx.getUserByUsername_('reza').userId;
+  env.setEmail(ADMIN);
+  env.ctx.savePath({ teamKey: 'account', items: [{ itemId: 'acctFile0001', required: true }, { itemId: 'acctFile0002', required: false }] });
+
+  env.setEmail(SARA);
+  env.ctx.markViewed('acctFile0002');
+  const pass = env.ctx.submitQuiz('acctFile0001', [0, 1, 0, 1]); // ۱۰۰ قبول
+  assert.equal(pass.passed, true);
+  env.ctx.submitQuiz('mlmFile00001', [5, 5, 5, 5]); // ۰ رد
+  env.ctx.submitQuiz('mlmFile00001', [0, 1, 0, 1]); // ۱۰۰ قبول
+  env.setEmail(REZA);
+  env.ctx.submitQuiz('mlmFile00001', [5, 5, 5, 5]); // ۰ رد
+  env.ctx.submitQuiz('mlmFile00001', [5, 5, 5, 5]); // ۰ رد
+
+  env.setEmail(ADMIN);
+  const rep = env.ctx.getReports('all', 'all');
+  assert.equal(rep.range, 'all');
+  assert.equal(rep.totalAttempts, 5);
+  assert.equal(rep.overview.experts, 3); // sara، reza، inactive
+  assert.equal(rep.overview.attempts, 5);
+  const account = rep.teams.find(function (t) { return t.key === 'account'; });
+  const mlm = rep.teams.find(function (t) { return t.key === 'mlm'; });
+  assert.equal(account.expertsCount, 2);
+  assert.equal(account.progress, 50); // sara ۱۰۰٪ (درس پاس + درس دیده‌شده)، inactive ۰٪
+  assert.equal(account.passedQuizzes, 1);
+  assert.equal(mlm.passRate, 25); // ۱ قبولی از ۴ تلاش
+  assert.equal(mlm.failedAttempts, 3);
+  assert.equal(mlm.progress, 50); // sara ۱۰۰٪، reza ۰٪
+  assert.equal(rep.weakestTeams.length, 2);
+  assert.ok(rep.weakestTeams.every(function (t) { return t.progress === 50; }));
+  assert.equal(rep.weakestLessons[0].itemId, 'mlmFile00001');
+  assert.equal(rep.weakestLessons[0].failed, 3);
+  assert.equal(rep.weakestLessons[0].passedLearners, 1);
+
+  const adminProfile = env.ctx.getExpertProfile(saraId);
+  const s = adminProfile.summary;
+  assert.equal(s.fullName, 'سارا');
+  assert.equal(s.progress, 100);
+  assert.equal(s.passedLessons, 2);
+  assert.equal(s.doneLessons, 3);
+  assert.equal(s.totalLessons, 3);
+  assert.equal(s.attempts, 3);
+  const welcome = adminProfile.lessons.find(function (l) { return l.itemId === 'acctFile0001'; });
+  assert.equal(welcome.status, 'passed');
+  assert.equal(welcome.bestScore, 100);
+  assert.equal(welcome.attemptsCount, 1);
+  const video = adminProfile.lessons.find(function (l) { return l.itemId === 'acctFile0002'; });
+  assert.equal(video.status, 'viewed');
+  assert.ok(video.lastViewedAt);
+  const mlmLesson = adminProfile.lessons.find(function (l) { return l.itemId === 'mlmFile00001'; });
+  assert.equal(mlmLesson.status, 'passed');
+  assert.equal(mlmLesson.attemptsCount, 2);
+  assert.equal(mlmLesson.bestScore, 100);
+  assert.equal(mlmLesson.attempts.map(function (a) { return a.score; }).sort(function (a, b) { return a - b; }).join(','), '0,100');
+
+  // پیشرفت من هم همان پروفایل را دارد
+  env.setEmail(SARA);
+  const mine = env.ctx.getMyProgress();
+  assert.equal(mine.profile.summary.progress, 100);
+  assert.equal(mine.profile.lessons.length, 3);
+
+  // مدیر تیم فقط کارشناس تیم خودش را می‌بیند؛ سرور تیم دیگر را رد می‌کند
+  env.setEmail(MANAGER);
+  assert.equal(env.ctx.getExpertProfile(saraId).summary.username, 'sara');
+  assert.match(codeOf(function () { env.ctx.getExpertProfile(rezaId); }), /دسترسی ندارید/);
+  assert.match(codeOf(function () { env.ctx.getReports('mlm'); }), /دسترسی ندارید/);
+  env.setEmail(SARA);
+  assert.match(codeOf(function () { env.ctx.getExpertProfile(saraId); }), /دسترسی لازم/);
+});
+
+test('گزارش‌ها: نام کاربر از شیت Users می‌آید، کاربر حذف‌شده جای خالی نمی‌ماند و فیلتر بازه کار می‌کند', function () {
+  const env = world();
+  const attempts = env.sheet('Attempts');
+  const oldAt = new Date(Date.now() - 45 * 86400000);
+  const recentAt = new Date(Date.now() - 2 * 86400000);
+  attempts.appendRow([oldAt, 'sara', 'acctFile0001', 'آزمون راهنمای شروع', 100, true, '[]']);
+  attempts.appendRow([recentAt, 'sara@bimebazar.com', 'acctFile0001', 'آزمون راهنمای شروع', 50, false, '[]']);
+  attempts.appendRow([recentAt, 'ghost.user', 'acctFile0001', 'آزمون راهنمای شروع', 100, true, '[]']);
+  env.clearCache();
+  env.setEmail(ADMIN);
+
+  const all = env.ctx.getReports('account', 'all');
+  assert.equal(all.totalAttempts, 3);
+  const saraSummary = all.summary.find(function (s) { return s.email === 'sara'; });
+  assert.equal(saraSummary.name, 'سارا');
+  assert.equal(saraSummary.attempts, 2);
+  const ghostSummary = all.summary.find(function (s) { return s.email === 'ghost.user'; });
+  assert.equal(ghostSummary.name, 'کاربر حذف‌شده');
+  const ghostAttempt = all.attempts.find(function (a) { return a.email === 'ghost.user'; });
+  assert.equal(ghostAttempt.name, 'کاربر حذف‌شده');
+  // نام کاربر در خلاصه هرگز خالی نیست
+  assert.ok(all.summary.every(function (s) { return !!s.name.trim(); }));
+
+  const week = env.ctx.getReports('account', '7');
+  assert.equal(week.range, '7');
+  assert.equal(week.totalAttempts, 2); // تلاش ۴۵ روز پیش حذف می‌شود
+  const month = env.ctx.getReports('account', '30');
+  assert.equal(month.totalAttempts, 2);
+  assert.ok(month.from && month.to);
+});
+
+test('حضور آنلاین: ضربان در کش ذخیره می‌شود و بعد از ۹۰ ثانیه بدون ضربان آفلاین می‌شود', function () {
+  const env = world();
+  const saraId = env.ctx.getUserByUsername_('sara').userId;
+  env.setEmail(SARA);
+  const hb = env.ctx.heartbeat();
+  assert.equal(hb.ok, true);
+  const saraToken = env.token;
+  env.setEmail(ADMIN);
+  let rep = env.ctx.getReports('all', 'all');
+  let expert = rep.experts.find(function (e) { return e.username === 'sara'; });
+  assert.equal(expert.online, true);
+  assert.equal(rep.overview.online >= 1, true);
+
+  // شیت ۱۰۰ ثانیه پیش را نشان می‌دهد و کش حضور هم ۹۵ ثانیه پیش است: آفلاین
+  const sheet = env.sheet('Users');
+  const rows = sheet.getDataRange().getValues();
+  let rowIdx = -1;
+  for (let i = 1; i < rows.length; i++) if (String(rows[i][2]) === 'sara') { rowIdx = i + 1; break; }
+  assert.ok(rowIdx > 1);
+  sheet.getRange(rowIdx, 13).setValue(new Date(Date.now() - 100000).toISOString());
+  env.state.cache.set('presence_v1_' + saraId, JSON.stringify({ at: Date.now() - 95000 }));
+  env.clearCache();
+  env.setEmail(ADMIN);
+  rep = env.ctx.getReports('all', 'all');
+  expert = rep.experts.find(function (e) { return e.username === 'sara'; });
+  assert.equal(expert.online, false);
+
+  // ضربان دوباره از همان نشست، کاربر را آنلاین می‌کند
+  env.raw.heartbeat(saraToken);
+  env.setEmail(ADMIN);
+  rep = env.ctx.getReports('all', 'all');
+  expert = rep.experts.find(function (e) { return e.username === 'sara'; });
+  assert.equal(expert.online, true);
+  assert.ok(expert.lastSeenAt);
+});
+
+test('خروجی اکسل: گوگل‌شیت پنج‌برگی برای کل سیستم، خروجی کارشناس و محدودیت نقش‌ها', function () {
+  const env = world();
+  const saraId = env.ctx.getUserByUsername_('sara').userId;
+  const rezaId = env.ctx.getUserByUsername_('reza').userId;
+  env.setEmail(SARA);
+  env.ctx.submitQuiz('acctFile0001', [0, 1, 0, 1]);
+  env.ctx.markViewed('acctFile0002');
+  env.setEmail(REZA);
+  env.ctx.submitQuiz('mlmFile00001', [5, 5, 5, 5]);
+
+  env.setEmail(ADMIN);
+  const wb = env.ctx.exportReports({ teamKey: 'all', range: 'all' });
+  assert.equal(wb.ok, true);
+  assert.match(wb.name, /^گزارش آکادمی ۱۴۰۵-۱۰-[۰-۹]{2}$/);
+  assert.match(wb.url, /^https:\/\/docs\.google\.com\/spreadsheets\/d\//);
+  assert.equal(Array.from(wb.sheets, function (s) { return s.name; }).join('|'), 'خلاصه|تیم‌ها|کارشناسان|وضعیت درس‌ها|آخرین فعالیت‌ها');
+  wb.sheets.forEach(function (sh) {
+    assert.match(sh.csvUrl, /\/export\?format=csv&gid=\d+$/);
+    assert.ok(sh.csv.length > 20);
+  });
+  const ss = env.state.sheets.get(wb.id);
+  assert.ok(ss);
+  assert.ok(ss.getSheetByName('خلاصه'));
+  assert.ok(ss.getSheetByName('کارشناسان').getLastRow() >= 4); // سرستون + کارشناسان
+  assert.match(wb.sheets[2].csv, /سارا/);
+  assert.match(wb.sheets[3].csv, /آزمون معرفی محصول/);
+  assert.match(wb.sheets[4].csv, /قبول|رد/);
+
+  const pw = env.ctx.exportReports({ userId: saraId });
+  assert.equal(pw.scope, 'expert');
+  assert.match(pw.name, /^گزارش کارشناس سارا /);
+  assert.equal(Array.from(pw.sheets, function (s) { return s.name; }).join('|'), 'خلاصه|وضعیت درس‌ها|تلاش‌ها');
+  assert.match(pw.sheets[1].csv, /پاس شده/);
+  assert.match(pw.sheets[2].csv, /قبول/);
+
+  env.setEmail(MANAGER);
+  assert.match(codeOf(function () { env.ctx.exportReports({ teamKey: 'mlm' }); }), /دسترسی ندارید/);
+  assert.match(codeOf(function () { env.ctx.exportReports({ userId: rezaId }); }), /دسترسی ندارید/);
+  const mw = env.ctx.exportReports({ teamKey: 'all', range: '7' });
+  assert.equal(mw.scope, 'system');
+  assert.equal(mw.sheets.length, 5);
+  const teamLines = mw.sheets[1].csv.replace(/^\uFEFF/, '').split('\r\n');
+  assert.equal(teamLines.length, 2); // سرستون + فقط تیم Account
+
+  env.setEmail(SARA);
+  assert.match(codeOf(function () { env.ctx.exportReports({ teamKey: 'all' }); }), /دسترسی لازم/);
+  assert.match(codeOf(function () { env.ctx.exportReports({ userId: saraId }); }), /دسترسی لازم/);
+});
+
+test('بودجه عملکرد گزارش‌ها: ۵۰۰ کاربر و ۲۵۰۰ تلاش در یک تماس سریع است', function () {
+  const env = world();
+  env.setEmail(ADMIN);
+  const usersSheet = env.sheet('Users');
+  const urows = [];
+  const keys = ['account', 'mlm', 'bnpl', 'telesales'];
+  for (let i = 1; i <= 500; i++) {
+    urows.push([
+      'u-rep-' + i, 'کارشناس گزارش ' + i, 'user.rep.' + String(i).padStart(3, '0'),
+      '0'.repeat(64), '0'.repeat(32), 'v1:dummy', 'learner',
+      keys[i % keys.length], i % 20 === 0 ? 'disabled' : 'active', false,
+      '2026-01-01T00:00:00.000Z', '', new Date(Date.now() - (i % 5) * 60000).toISOString()
+    ]);
+  }
+  usersSheet.getRange(usersSheet.getLastRow() + 1, 1, urows.length, 13).setValues(urows);
+  const items = ['acctFile0001', 'mlmFile00001', 'bnplFile00001'];
+  const arows = [];
+  for (let i = 1; i <= 2500; i++) {
+    const idx = i % 500 + 1;
+    const itemId = items[i % items.length];
+    const passed = i % 3 !== 0;
+    arows.push([new Date(Date.now() - (i % 30) * 86400000), 'user.rep.' + String(idx).padStart(3, '0'), itemId, 'آزمون ' + itemId, passed ? 100 : 0, passed, '[]']);
+  }
+  const as = env.sheet('Attempts');
+  as.getRange(as.getLastRow() + 1, 1, arows.length, 7).setValues(arows);
+  env.clearCache();
+  env.setEmail(ADMIN);
+  const t0 = performance.now();
+  const rep = env.ctx.getReports('all', 'all');
+  const t1 = performance.now();
+  const ms = Math.round((t1 - t0) * 10) / 10;
+  assert.equal(rep.overview.experts, 503); // ۵۰۰ کاربر مصنوعی + sara، reza، inactive
+  assert.equal(rep.totalAttempts, 2500);
+  assert.equal(rep.experts.length, 503);
+  assert.ok(rep.teams.length === 4);
+  console.log('# perf reports 500+ users 2500 attempts cold=' + ms + 'ms');
+  assert.ok(ms < 1500, 'getReports took ' + ms + 'ms');
+});
+

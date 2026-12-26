@@ -14,6 +14,9 @@ const AUTH = {
   FAIL_WINDOW_SECONDS: 15 * 60,
   HASH_ITERATIONS: 200,
   SEEN_TOUCH_MS: 2 * 60 * 1000,
+  PRESENCE_PREFIX: 'presence_v1_',
+  PRESENCE_ONLINE_MS: 90 * 1000,
+  PRESENCE_PERSIST_MS: 2 * 60 * 1000,
   USERNAME_RE: /^[a-z0-9.]{3,50}$/,
   PASSWORD_MIN: 8,
   PASSWORD_MAX: 100
@@ -488,12 +491,37 @@ function issueSession_(rec) {
 function touchUserSeen_(rec) {
   const now = Date.now();
   const last = rec.lastSeenAt ? Date.parse(rec.lastSeenAt) : 0;
-  if (last && now - last < AUTH.SEEN_TOUCH_MS) return;
+  if (last && now - last < AUTH.PRESENCE_PERSIST_MS) return;
   rec.lastSeenAt = new Date(now).toISOString();
   try {
     const col = USER_HEADERS.indexOf('lastSeenAt') + 1;
     if (rec.rowIndex > 1) usersSheet_().getRange(rec.rowIndex, col).setValue(rec.lastSeenAt);
   } catch (e) { /* ثبت آخرین بازدید نباید ورود را خراب کند */ }
+}
+
+function presenceForUser_(userId, lastSeenAt) {
+  const now = Date.now();
+  const sheetTs = lastSeenAt ? Date.parse(lastSeenAt) : 0;
+  const base = isFinite(sheetTs) ? sheetTs : 0;
+  let cacheTs = 0;
+  // فقط وقتی آخرین ثبت در شیت تازه است، کش حضور را می‌خوانیم تا برای ۵۰۰ کاربر هزینه نشود.
+  if (!base || now - base <= AUTH.PRESENCE_PERSIST_MS + 45000) {
+    const cached = cacheGet_(AUTH.PRESENCE_PREFIX + userId);
+    if (cached && cached.at) cacheTs = Number(cached.at) || 0;
+  }
+  const latest = Math.max(base, cacheTs);
+  return {
+    online: !!latest && (now - latest) <= AUTH.PRESENCE_ONLINE_MS,
+    lastSeenAt: latest ? new Date(latest).toISOString() : ''
+  };
+}
+
+/* ضربان حضور: هر ۶۰ ثانیه از تب فعال؛ نگه‌داری در کش و ذخیره دوره‌ای در شیت */
+function heartbeat(token) {
+  const user = getUserContext_(token);
+  const now = Date.now();
+  cachePut_(AUTH.PRESENCE_PREFIX + user.userId, { at: now }, 180);
+  return { ok: true, at: new Date(now).toISOString(), serverTime: now };
 }
 
 function requireAuthRecord_(token) {
@@ -695,15 +723,20 @@ function publicUserRecord_(rec) {
 function loadUsers_() {
   const map = {};
   listUserRecords_().forEach(function (rec) {
+    const p = presenceForUser_(rec.userId, rec.lastSeenAt);
     map[rec.username] = {
       userId: rec.userId,
       username: rec.username,
       email: rec.username,
       name: rec.fullName,
+      fullName: rec.fullName,
       role: rec.role,
       teams: rec.teams,
       active: rec.status === 'active',
-      status: rec.status
+      status: rec.status,
+      lastLoginAt: rec.lastLoginAt,
+      lastSeenAt: p.lastSeenAt || rec.lastSeenAt || '',
+      online: p.online
     };
   });
   return map;

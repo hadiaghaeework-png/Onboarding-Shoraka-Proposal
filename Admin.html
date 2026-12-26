@@ -41,84 +41,218 @@ function teamNameByKey_() {
 /* ---------------- گزارش‌ها ---------------- */
 function clearReportsCache() { state.reports = null; }
 
-function loadReports(teamKey) {
+function loadReports(teamKey, rangeKey) {
   clearReportsCache();
+  if (teamKey) state.reportsTeam = teamKey;
+  if (rangeKey) state.reportsRange = rangeKey;
+  var team = state.reportsTeam || 'all';
+  var range = state.reportsRange || 'all';
   $('reportsBody').innerHTML = skGrid(2) + skRows(4);
-  callServer('getReports', teamKey || 'all').then(function (res) {
+  callServer('getReports', team, range).then(function (res) {
     state.reports = res;
     state.reportsTeam = res.selectedTeam;
+    state.reportsRange = res.range || range;
     renderReports(res);
   }).catch(function (e) {
-    $('reportsBody').innerHTML = retryable('reports', function () { loadReports(teamKey || 'all'); }, e.message);
+    $('reportsBody').innerHTML = retryable('reports', function () { loadReports(team, range); }, e.message);
   });
+}
+
+function presenceHtml(online, offlineDate, withPrefix) {
+  if (online) return '<span class="presence"><span class="presence-dot online" aria-hidden="true"></span>آنلاین</span>';
+  return '<span class="presence"><span class="presence-dot" aria-hidden="true"></span>' + (withPrefix === false ? '' : 'آخرین فعالیت: ') + esc(offlineDate ? faDateTime(offlineDate) : '—') + '</span>';
+}
+
+function statusPillHtml(status) {
+  var label = { unseen: 'دیده نشده', viewed: 'دیده شده', taken: 'آزمون داده', passed: 'پاس شده' }[status] || 'دیده نشده';
+  var cls = status === 'passed' ? 'ok' : (status === 'taken' ? 'warn' : (status === 'viewed' ? 'brand' : ''));
+  return '<span class="pill ' + cls + '">' + label + '</span>';
+}
+
+function profileDetailsHtml(p, opts) {
+  opts = opts || {};
+  var s = p.summary;
+  var teamsText = (s.teams || []).map(function (t) { return t.name; }).join('، ') || '—';
+  var html = '<div class="profile-head"><div class="profile-who"><strong>' + esc(s.fullName) + '</strong>' +
+    '<small><span dir="ltr">' + esc(s.username) + '</span> • تیم‌ها: ' + esc(teamsText) + '</small>' +
+    '<div class="profile-presence">' + presenceHtml(s.online, s.lastActivity) + ' • ' + (s.active ? 'حساب فعال' : 'حساب غیرفعال') + '</div></div></div>' +
+    '<div class="stat-grid profile-stats">' +
+      '<div class="stat"><span class="stat-ico">' + ico('chart') + '</span><div><small>درصد پیشرفت</small><strong>' + faPct(s.progress) + '</strong></div></div>' +
+      '<div class="stat"><span class="stat-ico ok">' + ico('check') + '</span><div><small>درس‌های پاس‌شده</small><strong>' + faNum(s.passedLessons) + '</strong></div></div>' +
+      '<div class="stat"><span class="stat-ico teal">' + ico('library') + '</span><div><small>درس‌های انجام‌شده</small><strong>' + faNum(s.doneLessons) + ' از ' + faNum(s.totalLessons) + '</strong></div></div>' +
+      '<div class="stat"><span class="stat-ico warn">' + ico('quiz') + '</span><div><small>تلاش‌های آزمون</small><strong>' + faNum(s.attempts) + '</strong></div></div>' +
+    '</div>' +
+    '<p class="muted profile-last">آخرین فعالیت: ' + esc(faDateTime(s.lastActivity)) + ' • آخرین حضور: ' + esc(faDateTime(s.lastSeenAt)) + '</p>';
+  html += '<div class="profile-lessons">' + (p.lessons.length ? p.lessons.map(function (l) {
+    var ats = (l.attempts || []).map(function (a) {
+      return '<span class="attempt-chip ' + (a.passed ? 'ok' : 'warn') + '">' + faPct(a.score) + '</span>';
+    }).join('');
+    return '<div class="profile-lesson"><div class="profile-lesson-top"><strong>' + esc(l.title) + '</strong>' + statusPillHtml(l.status) + '</div>' +
+      '<div class="user-meta"><span>تیم ' + esc(l.teamName) + '</span><span>آخرین مشاهده: ' + esc(l.lastViewedAt ? faDateTime(l.lastViewedAt) : '—') + '</span>' +
+      '<span>بهترین نمره: ' + (l.attemptsCount ? faPct(l.bestScore) : '—') + '</span><span>تعداد تلاش: ' + faNum(l.attemptsCount) + '</span></div>' +
+      (l.attemptsCount ? '<div class="attempt-row"><small class="muted">نمره هر تلاش:</small><div class="attempt-chips">' + ats + '</div></div>' : '') +
+      '</div>';
+  }).join('') : emptyState('library', 'درسی برای این کارشناس ثبت نشده است')) + '</div>';
+  if (opts.exportUserId) {
+    html += '<div class="form-actions"><button type="button" class="btn btn-primary" data-action="export-expert" data-user-id="' + esc(opts.exportUserId) + '">' + ico('download', 'ico-sm') + 'دریافت اکسل</button></div>';
+  }
+  return html;
 }
 
 function renderReports(res) {
   var isAdmin = state.boot && state.boot.user.role === 'admin';
   $('remindBtn').hidden = !isAdmin;
   $('archiveBtn').hidden = !isAdmin;
+  var o = res.overview || {};
 
+  $('reportRanges').innerHTML = [['7', '۷ روز'], ['30', '۳۰ روز'], ['all', 'کل دوره']].map(function (r) {
+    return '<button type="button" class="chip' + (res.range === r[0] ? ' active' : '') + '" data-action="report-range" data-range="' + r[0] + '">' + r[1] + '</button>';
+  }).join('');
+  var options = res.teamOptions || res.teams || [];
   $('reportTeams').innerHTML = ['<button type="button" class="chip' + (res.selectedTeam === 'all' ? ' active' : '') + '" data-action="report-team" data-team="all">همه تیم‌ها</button>']
-    .concat((res.teams || []).map(function (t) {
+    .concat(options.map(function (t) {
       return '<button type="button" class="chip' + (res.selectedTeam === t.key ? ' active' : '') + '" data-action="report-team" data-team="' + esc(t.key) + '">' + esc(t.name) + '</button>';
     })).join('');
 
   var map = {};
-  (res.teams || []).forEach(function (t) { map[t.key] = t.name; });
+  options.concat(res.teams || []).forEach(function (t) { map[t.key] = t.name; });
   var tName = function (k) { return map[k] || k || '—'; };
 
-  var cards = '<div class="stat-grid" style="margin-bottom:4px">' +
-    '<div class="stat"><span class="stat-ico">' + ico('quiz') + '</span><div><small>کل تلاش‌های ثبت‌شده</small><strong>' + faNum(res.totalAttempts) + '</strong></div></div>' +
-    '<div class="stat"><span class="stat-ico teal">' + ico('users') + '</span><div><small>کاربران فعال در آزمون</small><strong>' + faNum(res.summary.length) + '</strong></div></div>' +
-    '<div class="stat"><span class="stat-ico ok">' + ico('report') + '</span><div><small>آزمون‌های دارای تلاش</small><strong>' + faNum(res.byQuiz.length) + '</strong></div></div>' +
+  var cards = '<div class="stat-grid report-stats">' +
+    '<div class="stat"><span class="stat-ico">' + ico('library') + '</span><div><small>تیم‌ها</small><strong>' + faNum(o.teams) + '</strong></div></div>' +
+    '<div class="stat"><span class="stat-ico teal">' + ico('users') + '</span><div><small>کارشناسان</small><strong>' + faNum(o.experts) + '</strong></div></div>' +
+    '<div class="stat"><span class="stat-ico ok">' + ico('check') + '</span><div><small>درصد کارشناسان فعال</small><strong>' + faPct(o.activePercent) + '</strong></div></div>' +
+    '<div class="stat"><span class="stat-ico ok">' + ico('spark') + '</span><div><small>آنلاین</small><strong>' + faNum(o.online) + '</strong></div></div>' +
+    '<div class="stat"><span class="stat-ico">' + ico('chart') + '</span><div><small>میانگین پیشرفت</small><strong>' + faPct(o.progress) + '</strong></div></div>' +
+    '<div class="stat"><span class="stat-ico ok">' + ico('quiz') + '</span><div><small>آزمون‌های پاس‌شده</small><strong>' + faNum(o.passedQuizzes) + '</strong></div></div>' +
+    '<button type="button" class="stat stat-btn" data-action="show-active-users"><span class="stat-ico teal">' + ico('users') + '</span><div><small>کاربران فعال</small><strong>' + faNum((res.summary || []).length) + '</strong></div></button>' +
+    '<div class="stat"><span class="stat-ico warn">' + ico('spark') + '</span><div><small>نرخ قبولی</small><strong>' + faPct(o.passRate) + '</strong></div></div>' +
     '</div>';
 
-  var summaryRows = (res.summary || []).map(function (s) {
-    return [esc(s.name || '—'), '<span dir="ltr">' + esc(s.email) + '</span>', faNum(s.attempts), faNum(s.passedCount), esc(faDateTime(s.lastAt))];
+  var weakTeams = (res.weakestTeams || []).length ? (res.weakestTeams || []).map(function (t) {
+    return '<div class="dash-lag-row"><span class="pill ' + (t.progress < 50 ? 'danger' : 'warn') + '">' + faPct(t.progress) + '</span>' +
+      '<div class="d-main">تیم ' + esc(t.name) + '<small>' + faNum(t.expertsCount) + ' کارشناس • ' + faNum(t.failedAttempts) + ' رد شدن • ' + faNum(t.attempts) + ' تلاش</small></div></div>';
+  }).join('') : '<p class="muted">تیم دارای کارشناسی برای مقایسه نیست.</p>';
+  var weakLessons = (res.weakestLessons || []).length ? (res.weakestLessons || []).map(function (l) {
+    return '<div class="dash-lag-row"><span class="pill ' + (l.passRate < 70 ? 'danger' : 'warn') + '">' + faNum(l.failed) + ' رد</span>' +
+      '<div class="d-main">' + esc(l.title) + '<small>تیم ' + esc(tName(l.team)) + ' • ' + faNum(l.attempts) + ' تلاش • نرخ قبولی ' + faPct(l.passRate) + '</small></div></div>';
+  }).join('') : '<p class="muted">هنوز آزمونی پاسخ داده نشده است.</p>';
+
+  var teamRows = (res.teams || []).map(function (t) {
+    return [esc(t.name), faNum(t.expertsCount), faPct(t.activePercent), '<span class="pill ' + (t.progress >= 50 ? 'ok' : 'warn') + '">' + faPct(t.progress) + '</span>', faNum(t.passedQuizzes), faNum(t.attempts), faNum(t.online)];
   });
+
+  var teamExpertsHtml = (res.teams || []).map(function (t) {
+    if (!t.experts || !t.experts.length) return '';
+    return '<section class="card report-team-card"><div class="card-head"><h3>کارشناسان تیم ' + esc(t.name) + '</h3><span class="muted">' + faNum(t.experts.length) + ' نفر</span></div>' +
+      '<div class="expert-list">' + t.experts.map(function (e) {
+        return '<button type="button" class="expert-row" data-action="expert-profile" data-user-id="' + esc(e.userId) + '">' +
+          '<span class="expert-main"><strong>' + esc(e.fullName) + '</strong>' + presenceHtml(e.online, e.lastActivity) + '</span>' +
+          '<span class="expert-progress"><span class="pill ' + (e.progress >= 50 ? 'ok' : 'warn') + '">' + faPct(e.progress) + '</span><small class="muted">' + faNum(e.passedLessons) + ' درس پاس • ' + faNum(e.attempts) + ' تلاش</small></span></button>';
+      }).join('') + '</div></section>';
+  }).join('');
+
   var quizRows = (res.byQuiz || []).map(function (q) {
     return [esc(tName(q.team)), esc(q.itemName || '—'), faNum(q.attempts), faNum(q.passed), '<span class="pill ' + (q.passRate >= 70 ? 'ok' : 'warn') + '">' + faPct(q.passRate) + '</span>'];
   });
   var shown = (res.attempts || []).slice(0, 100);
   var attemptRows = shown.map(function (a) {
-    return [esc(faDateTime(a.at)), esc(a.name || '—'), '<span dir="ltr">' + esc(a.email) + '</span>', esc(tName(a.team)), esc(a.itemName || '—'), faPct(a.score),
+    return [esc(faDateTime(a.at)), esc(a.name || 'کاربر حذف‌شده'), '<span dir="ltr">' + esc(a.email) + '</span>', esc(tName(a.team)), esc(a.itemName || '—'), faPct(a.score),
       '<span class="pill ' + (a.passed ? 'ok' : 'warn') + '">' + (a.passed ? 'قبول' : 'رد') + '</span>'];
   });
-  var note = res.attempts.length > 100 ? '<p class="muted" style="margin-bottom:8px">۱۰۰ تلاش آخر نمایش داده شده است. برای دیدن بقیه، فهرست را با فیلتر تیم محدود کنید یا خروجی بگیرید.</p>' : '';
+  var note = (res.attempts || []).length > 100 ? '<p class="muted" style="margin-bottom:8px">۱۰۰ تلاش آخر نمایش داده شده است. برای دیدن بقیه، خروجی اکسل را بگیرید.</p>' : '';
 
   $('reportsBody').innerHTML = cards +
-    '<section class="card"><div class="card-head"><h3>جمع‌بندی کاربران</h3><span class="muted">بر اساس آزمون‌های قبول‌شده</span></div>' +
-      rtable(['کاربر', 'ایمیل', 'تلاش‌ها', 'آزمون قبولی', 'آخرین فعالیت'], summaryRows, 'هنوز تلاشی برای تیم‌های انتخابی ثبت نشده است.') + '</section>' +
+    '<div class="two-col report-cols">' +
+      '<section class="card"><div class="card-head"><h3>ضعیف‌ترین تیم‌ها</h3><span class="muted">' + esc(res.rangeLabel || '') + '</span></div><div class="row-list">' + weakTeams + '</div></section>' +
+      '<section class="card"><div class="card-head"><h3>ضعیف‌ترین درس‌ها</h3><span class="muted">بیشترین رد شدن</span></div><div class="row-list">' + weakLessons + '</div></section>' +
+    '</div>' +
+    '<section class="card"><div class="card-head"><h3>گزارش کلی تیم‌ها</h3><span class="muted">تیم: ' + esc(res.selectedTeamName || 'همه تیم‌ها') + ' • ' + esc(res.rangeLabel || '') + '</span></div>' +
+      rtable(['تیم', 'کارشناسان', 'درصد فعال', 'پیشرفت', 'آزمون‌های پاس‌شده', 'تلاش‌ها', 'آنلاین'], teamRows, 'تیمی برای نمایش نیست.') + '</section>' +
+    teamExpertsHtml +
     '<section class="card"><div class="card-head"><h3>نرخ قبولی آزمون‌ها</h3></div>' +
       rtable(['تیم', 'آزمون', 'تلاش‌ها', 'قبولی‌ها', 'نرخ قبولی'], quizRows, 'هنوز آزمونی پاسخ داده نشده است.') + '</section>' +
     '<section class="card"><div class="card-head"><h3>تلاش‌های اخیر</h3><span class="muted">به‌روزرسانی: ' + esc(faDateTime(res.generatedAt)) + '</span></div>' +
       note + rtable(['زمان', 'کاربر', 'ایمیل', 'تیم', 'آزمون', 'نمره', 'نتیجه'], attemptRows, 'تلاشی ثبت نشده است.') + '</section>';
 }
 
-function exportReportsCsv() {
-  var res = state.reports;
-  if (!res || !res.attempts || !res.attempts.length) { showToast('داده‌ای برای خروجی گرفتن نیست.', true); return; }
-  var map = {};
-  (res.teams || []).forEach(function (t) { map[t.key] = t.name; });
-  var q = function (v) { return '"' + String(v === null || v === undefined ? '' : v).replace(/"/g, '""') + '"'; };
-  var lines = [['زمان', 'کاربر', 'ایمیل', 'تیم', 'آزمون', 'نمره', 'نتیجه'].map(q).join(',')];
-  res.attempts.forEach(function (a) {
-    lines.push([faDateTime(a.at), a.name || '', a.email, map[a.team] || a.team || '', a.itemName || '', a.score, a.passed ? 'قبول' : 'رد'].map(q).join(','));
-  });
-  try {
-    var blob = new Blob(['\uFEFF' + lines.join('\r\n')], { type: 'text/csv;charset=utf-8' });
-    var url = URL.createObjectURL(blob);
-    var a = document.createElement('a');
-    a.href = url;
-    a.download = 'گزارش-یادگیری-' + new Date().toISOString().slice(0, 10) + '.csv';
-    document.body.appendChild(a);
-    a.click();
-    document.body.removeChild(a);
-    setTimeout(function () { URL.revokeObjectURL(url); }, 1500);
-    showToast('فایل خروجی آماده شد.');
-  } catch (e) {
-    showToast('ساخت فایل خروجی ممکن نشد.', true);
+function openSheetModal(overlay) {
+  if (!overlay) return;
+  state.focusBeforeModal = document.activeElement;
+  overlay.classList.add('open');
+  document.body.style.overflow = 'hidden';
+  document.documentElement.style.overflow = 'hidden';
+  setTimeout(function () {
+    var closeBtn = overlay.querySelector('.sheet-head .icon-btn') || overlay.querySelector('button');
+    try { if (closeBtn) closeBtn.focus({ preventScroll: true }); } catch (e) { if (closeBtn) closeBtn.focus(); }
+  }, 30);
+}
+
+function closeSheetModal(overlay) {
+  if (!overlay) return;
+  overlay.classList.remove('open');
+  var anyOpen = document.querySelector('.overlay.open');
+  if (!anyOpen) {
+    document.body.style.overflow = '';
+    document.documentElement.style.overflow = '';
   }
+  if (state.focusBeforeModal && typeof state.focusBeforeModal.focus === 'function') {
+    try { state.focusBeforeModal.focus({ preventScroll: true }); } catch (e) { /* بی‌اثر */ }
+  }
+  state.focusBeforeModal = null;
+}
+
+function openExpertProfile(userId) {
+  state.focusBeforeModal = document.activeElement;
+  $('expertModalTitle').textContent = 'پروفایل کارشناس';
+  $('expertModalBody').innerHTML = skRows(4);
+  openSheetModal($('expertModal'));
+  callServer('getExpertProfile', userId).then(function (p) {
+    state.expertProfile = p;
+    $('expertModalTitle').textContent = 'پروفایل ' + (p.summary.fullName || 'کارشناس');
+    $('expertModalBody').innerHTML = profileDetailsHtml(p, { exportUserId: userId });
+  }).catch(function (e) {
+    $('expertModalBody').innerHTML = '<div class="state state-error">' + ico('alert') + '<h4>پروفایل باز نشد</h4><p>' + esc(e.message) + '</p>' +
+      '<button type="button" class="btn btn-soft" data-action="expert-retry" data-user-id="' + esc(userId) + '">تلاش دوباره</button></div>';
+  });
+}
+
+function openActiveUsersModal() {
+  var res = state.reports;
+  if (!res) return;
+  var list = res.summary || [];
+  var html = list.length ? '<div class="active-user-list">' + list.map(function (s) {
+    return '<div class="active-user-row"><div class="active-user-main"><strong class="active-user-name">' + esc(s.name || 'کاربر حذف‌شده') + '</strong>' +
+      '<small><span dir="ltr">' + esc(s.email) + '</span> • تلاش: ' + faNum(s.attempts) + ' • آزمون قبولی: ' + faNum(s.passedCount) + '</small>' +
+      '<small>' + presenceHtml(s.online, s.lastAt) + '</small></div></div>';
+  }).join('') + '</div>' : emptyState('users', 'هنوز کاربری در آزمون فعال نبوده است');
+  $('activeUsersBody').innerHTML = html;
+  openSheetModal($('activeUsersModal'));
+}
+
+function showExportModal(res) {
+  state.exportData = res;
+  $('exportModalTitle').textContent = 'خروجی اکسل';
+  var links = (res.sheets || []).map(function (sh) {
+    return '<a class="export-link export-csv-link" download="' + esc(sh.name) + '.csv" href="' + esc(sh.csvUrl) + '" target="_blank" rel="noopener"><span>دانلود CSV برگ «' + esc(sh.name) + '»</span><span class="btn btn-soft btn-sm">دریافت CSV</span></a>';
+  }).join('');
+  $('exportModalBody').innerHTML = '<p class="muted">فایل گوگل‌شیت با نام «' + esc(res.name) + '» در درایو ساخته شد. لینک فایل و دانلود CSV هر برگ:</p>' +
+    '<div class="export-links">' +
+      '<a class="export-link export-sheet-link" href="' + esc(res.url) + '" target="_blank" rel="noopener"><span>' + ico('file', 'ico-sm') + ' Google Sheet: ' + esc(res.name) + '</span><span class="btn btn-primary btn-sm">باز کردن فایل</span></a>' +
+      links + '</div>';
+  openSheetModal($('exportModal'));
+}
+
+function onExportExcel(userId) {
+  var btn = userId ? document.querySelector('[data-action="export-expert"]') : $('exportBtn');
+  if (btn) btn.disabled = true;
+  callServer('exportReports', { teamKey: state.reportsTeam || 'all', range: state.reportsRange || 'all', userId: userId || '' }).then(function (res) {
+    if (btn) btn.disabled = false;
+    showExportModal(res);
+  }).catch(function (e) {
+    if (btn) btn.disabled = false;
+    showToast(e.message || 'ساخت خروجی ممکن نشد.', true);
+  });
 }
 
 function onRemind() {
@@ -954,9 +1088,18 @@ function handleAdminAction(action, ds, btn) {
   if (action === 'user-delete') { deleteUser(ds.userId); return true; }
   if (action === 'report-team') {
     state.reportsTeam = ds.team;
-    loadReports(ds.team);
+    loadReports(ds.team, state.reportsRange || 'all');
     return true;
   }
+  if (action === 'report-range') {
+    state.reportsRange = ds.range;
+    loadReports(state.reportsTeam || 'all', ds.range);
+    return true;
+  }
+  if (action === 'expert-profile') { openExpertProfile(ds.userId); return true; }
+  if (action === 'expert-retry') { openExpertProfile(ds.userId); return true; }
+  if (action === 'export-expert') { onExportExcel(ds.userId); return true; }
+  if (action === 'show-active-users') { openActiveUsersModal(); return true; }
   if (action === 'path-up' || action === 'path-down' || action === 'path-required' || action === 'path-remove') {
     var i = Number(ds.index);
     var items = state.pathItems;
@@ -1104,7 +1247,10 @@ function bindEvents() {
   });
   document.addEventListener('keydown', function (e) {
     if (e.key !== 'Escape') return;
-    if ($('userModal').classList.contains('open')) { e.preventDefault(); closeUserModal(); }
+    if ($('exportModal').classList.contains('open')) { e.preventDefault(); closeSheetModal($('exportModal')); }
+    else if ($('activeUsersModal').classList.contains('open')) { e.preventDefault(); closeSheetModal($('activeUsersModal')); }
+    else if ($('expertModal').classList.contains('open')) { e.preventDefault(); closeSheetModal($('expertModal')); }
+    else if ($('userModal').classList.contains('open')) { e.preventDefault(); closeUserModal(); }
     else if ($('importModal').classList.contains('open')) { e.preventDefault(); closeImportModal(); }
   });
   $('importPreviewBtn').addEventListener('click', onImportPreview);
@@ -1119,9 +1265,25 @@ function bindEvents() {
   $('uploadFile').addEventListener('change', onPickFile);
   $('uploadForm').addEventListener('submit', onUploadSubmit);
 
-  $('exportBtn').addEventListener('click', exportReportsCsv);
+  $('exportBtn').addEventListener('click', function () { onExportExcel(''); });
   $('remindBtn').addEventListener('click', onRemind);
   $('archiveBtn').addEventListener('click', onArchive);
+
+  $('expertModalCloseBtn').addEventListener('click', function () { closeSheetModal($('expertModal')); });
+  $('expertModal').addEventListener('click', function (e) { if (e.target === this) closeSheetModal(this); });
+  $('activeUsersCloseBtn').addEventListener('click', function () { closeSheetModal($('activeUsersModal')); });
+  $('activeUsersModal').addEventListener('click', function (e) { if (e.target === this) closeSheetModal(this); });
+  $('exportModalCloseBtn').addEventListener('click', function () { closeSheetModal($('exportModal')); });
+  $('exportModal').addEventListener('click', function (e) { if (e.target === this) closeSheetModal(this); });
+  ['expertModal', 'activeUsersModal', 'exportModal'].forEach(function (id) {
+    $(id).addEventListener('keydown', function (e) {
+      if (e.key === 'Escape') { e.preventDefault(); closeSheetModal(this); }
+      else trapFocusIn(this.querySelector('.sheet'), e);
+    });
+  });
+  document.addEventListener('visibilitychange', function () {
+    if (!document.hidden && readToken() && state.boot) sendHeartbeat();
+  });
 
   /* ورود، خروج و تغییر پسورد */
   $('loginForm').addEventListener('submit', onLoginSubmit);
@@ -1206,6 +1368,8 @@ function enterApp() {
     state.boot = data;
     applyUserChrome(data.user);
     showBanner('');
+    startHeartbeat();
+    sendHeartbeat();
     setView('home');
   }).catch(function (e) {
     if (!readToken()) return;
@@ -1294,9 +1458,15 @@ function logout() {
     state.boot = null; state.home = null; state.progress = null;
     state.admin = null; state.reports = null; state.quiz = null;
     state.users = null; state.userFilters = { search: '', team: '', role: '', status: '' };
+    state.reportsRange = 'all'; state.expertProfile = null; state.exportData = null;
+    stopHeartbeat();
     $('userModal').classList.remove('open');
     $('importModal').classList.remove('open');
+    if ($('expertModal')) $('expertModal').classList.remove('open');
+    if ($('activeUsersModal')) $('activeUsersModal').classList.remove('open');
+    if ($('exportModal')) $('exportModal').classList.remove('open');
     document.body.style.overflow = '';
+    document.documentElement.style.overflow = '';
     $('changePassOverlay').classList.remove('open');
     showLogin('');
   };

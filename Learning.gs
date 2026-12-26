@@ -481,7 +481,7 @@ function getHomeDashboard_(user) {
       participantsByTeam[tk][email] = true;
       if (passed && rec && rec.role === 'learner') passedByTeam[tk][email] = true;
       recent.push({
-        at: toIso_(rows[i][0]), name: rec ? rec.name : '', username: email,
+        at: toIso_(rows[i][0]), name: rec ? rec.name : DELETED_USER_NAME, username: email,
         team: tk, teamName: teamByKey[tk] ? teamByKey[tk].name : tk,
         itemName: cleanText_(rows[i][3], 200), score: score, passed: passed
       });
@@ -575,6 +575,16 @@ function getMyProgress(token) {
   const views = loadUserViews_(user.email);
   const learning = buildLearningState_(user, teams, meta, agg.byQuiz, views);
 
+  // نمای پروفایل کامل (وضعیت هر درس، بهترین نمره، همه تلاش‌ها) با همان منطق گزارش‌ها
+  let profile = null;
+  try {
+    const rec = getUserById_(user.userId) || user;
+    const allTeams = allTeamFolders_();
+    const teamKeys = teams.map(function (t) { return t.key; });
+    profile = buildExpertProfile_(rec, teamKeys, allTeams, meta, loadPathRows_(),
+      readSheetRows_(getConfig_().ATTEMPTS_SHEET), readSheetRows_(getConfig_().VIEWS_SHEET), loadUsers_());
+  } catch (e) { profile = null; }
+
   return {
     email: user.email,
     items: agg.items,
@@ -586,6 +596,7 @@ function getMyProgress(token) {
     pathTotal: learning.total,
     pathDone: learning.done,
     pathPercent: learning.percent,
-    usingDefaultPath: learning.usingDefault
+    usingDefaultPath: learning.usingDefault,
+    profile: profile
   };
 }

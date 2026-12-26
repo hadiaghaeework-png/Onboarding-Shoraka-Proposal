@@ -104,15 +104,32 @@ var USERS = [
 { userId: 'u-mina', username: 'mina', password: 'Learner@123', fullName: 'مینا احمدی', name: 'مینا احمدی', email: 'mina@bimebazar.com', role: 'learner', teams: ['bnpl', 'telesales'], status: 'active', active: true, mustChangePassword: false },
 { userId: 'u-ali', username: 'ali', password: 'Learner@123', fullName: 'علی نوری', name: 'علی نوری', email: 'ali@bimebazar.com', role: 'learner', teams: ['account'], status: 'active', active: true, mustChangePassword: false },
 { userId: 'u-nima', username: 'nima', password: 'Learner@123', fullName: 'نیما صادقی', name: 'نیما صادقی', email: 'nima@bimebazar.com', role: 'learner', teams: ['account', 'telesales'], status: 'active', active: true, mustChangePassword: false },
-{ userId: 'u-parisa', username: 'parisa', password: 'Learner@123', fullName: 'پریسا رستمی', name: 'پریسا رستمی', email: 'parisa@bimebazar.com', role: 'learner', teams: ['telesales'], status: 'disabled', active: false, mustChangePassword: false }
+{ userId: 'u-parisa', username: 'parisa', password: 'Learner@123', fullName: 'پریسا رستمی', name: 'پریسا رستمی', email: 'parisa@bimebazar.com', role: 'learner', teams: ['telesales'], status: 'disabled', active: false, mustChangePassword: false },
+{ userId: 'u-zahra', username: 'zahra', password: 'Learner@123', fullName: 'زهرا کاظمی', name: 'زهرا کاظمی', email: 'zahra@bimebazar.com', role: 'learner', teams: ['account', 'mlm'], status: 'active', active: true, mustChangePassword: false },
+{ userId: 'u-hossein', username: 'hossein', password: 'Learner@123', fullName: 'حسین مرادی', name: 'حسین مرادی', email: 'hossein@bimebazar.com', role: 'learner', teams: ['mlm'], status: 'active', active: true, mustChangePassword: false },
+{ userId: 'u-fatemeh', username: 'fatemeh', password: 'Learner@123', fullName: 'فاطمه قاسمی', name: 'فاطمه قاسمی', email: 'fatemeh@bimebazar.com', role: 'learner', teams: ['bnpl'], status: 'active', active: true, mustChangePassword: false },
+{ userId: 'u-mahdi', username: 'mahdi', password: 'Learner@123', fullName: 'مهدی توکلی', name: 'مهدی توکلی', email: 'mahdi@bimebazar.com', role: 'learner', teams: ['telesales', 'account'], status: 'active', active: true, mustChangePassword: false }
 ];
+
+var PRESENCE = {};
+function nowIso() { return new Date().toISOString(); }
+function presenceFor(u) {
+var now = Date.now();
+var sheetTs = u && u.lastSeenAt ? Date.parse(u.lastSeenAt) : 0;
+var base = isFinite(sheetTs) ? sheetTs : 0;
+var cached = u ? (Number(PRESENCE[u.userId]) || 0) : 0;
+var latest = Math.max(base, cached);
+return { online: !!latest && (now - latest) <= 90000, lastSeenAt: latest ? new Date(latest).toISOString() : '' };
+}
 
 ['u-hadi','u-maryam','u-omid','u-sara','u-reza','u-mina'].forEach(function (id, i) {
 var u = USERS.find(function (x) { return x.userId === id; });
 if (!u) return;
 u.lastLoginAt = new Date(Date.UTC(2026, 11, 25 - (i % 3), 8 + i, 10, 0)).toISOString();
-u.lastSeenAt = new Date(Date.UTC(2026, 11, 25 - (i % 2), 9 + i, 20, 0)).toISOString();
+u.lastSeenAt = new Date(Date.now() - (i % 2 ? 30 : 8) * 3600000).toISOString();
 });
+['u-sara', 'u-reza'].forEach(function (id) { PRESENCE[id] = Date.now(); });
+USERS.forEach(function (u) { if (PRESENCE[u.userId]) u.lastSeenAt = new Date(PRESENCE[u.userId]).toISOString(); });
 var __bulkMatch = (typeof location !== 'undefined') ? /[?&]mockUsers=(\d+)/.exec(location.search || '') : null;
 if (__bulkMatch) {
 var __want = Math.min(2000, parseInt(__bulkMatch[1], 10) || 0);
@@ -134,25 +151,43 @@ lastSeenAt: (__n % 5 === 0) ? '' : new Date(Date.UTC(2026, 11, 21 - (__n % 8))).
 }
 
 var ATTEMPTS = [];
-function seedAttempt(email, itemId, score, passed, daysAgo, hour) {
+function seedAttempt(email, itemId, score, passed, daysAgo, minute) {
 var quiz = QUIZZES[itemId];
-var d = new Date(Date.UTC(2026, 11, 25 - daysAgo, hour || 9, 15, 0));
-ATTEMPTS.push({ at: d.toISOString(), email: email, itemId: itemId, itemName: quiz.itemName, score: score, passed: passed });
+var at = new Date(Date.now() - daysAgo * 86400000 - (minute || 9) * 60000).toISOString();
+ATTEMPTS.push({ at: at, email: email, itemId: itemId, itemName: quiz.itemName, score: score, passed: passed });
 }
+seedAttempt('sara@bimebazar.com', 'i-acc-welcome', 50, false, 40, 15);
 seedAttempt('sara@bimebazar.com', 'i-acc-welcome', 75, true, 6, 10);
 seedAttempt('sara@bimebazar.com', 'i-acc-welcome', 100, true, 2, 11);
 seedAttempt('sara@bimebazar.com', 'i-acc-product', 67, false, 1, 14);
+seedAttempt('reza@bimebazar.com', 'i-mlm-intro', 33, false, 35, 20);
 seedAttempt('reza@bimebazar.com', 'i-mlm-intro', 100, true, 4, 9);
+seedAttempt('mina@bimebazar.com', 'i-bnpl-product', 67, false, 8, 30);
 seedAttempt('mina@bimebazar.com', 'i-bnpl-product', 100, true, 3, 13);
 seedAttempt('ali@bimebazar.com', 'i-acc-welcome', 50, false, 2, 16);
+seedAttempt('ali@bimebazar.com', 'i-acc-product', 33, false, 2, 25);
 seedAttempt('nima@bimebazar.com', 'i-tel-script', 100, true, 1, 10);
 seedAttempt('nima@bimebazar.com', 'i-acc-welcome', 75, true, 5, 12);
+seedAttempt('nima@bimebazar.com', 'i-acc-product', 0, false, 3, 18);
+seedAttempt('nima@bimebazar.com', 'i-acc-product', 100, true, 12, 22);
+seedAttempt('nima@bimebazar.com', 'i-tel-script', 67, false, 18, 35);
 seedAttempt('maryam@bimebazar.com', 'i-acc-welcome', 100, true, 7, 8);
+seedAttempt('zahra@bimebazar.com', 'i-acc-welcome', 100, true, 1, 20);
+seedAttempt('zahra@bimebazar.com', 'i-acc-product', 67, false, 0, 45);
+seedAttempt('zahra@bimebazar.com', 'i-mlm-intro', 67, false, 5, 30);
+seedAttempt('hossein@bimebazar.com', 'i-mlm-intro', 33, false, 15, 25);
+seedAttempt('hossein@bimebazar.com', 'i-mlm-intro', 33, false, 2, 40);
+seedAttempt('hossein@bimebazar.com', 'i-mlm-intro', 67, false, 1, 55);
+seedAttempt('fatemeh@bimebazar.com', 'i-bnpl-product', 0, false, 1, 50);
+seedAttempt('fatemeh@bimebazar.com', 'i-bnpl-product', 100, true, 20, 15);
+seedAttempt('mahdi@bimebazar.com', 'i-tel-script', 67, false, 3, 25);
+seedAttempt('mahdi@bimebazar.com', 'i-tel-script', 100, true, 16, 30);
+seedAttempt('mahdi@bimebazar.com', 'i-acc-welcome', 100, true, 25, 35);
 
 var VIEWS = {};
 function seedView(email, itemId, daysAgo) {
 if (!VIEWS[email]) VIEWS[email] = {};
-VIEWS[email][itemId] = new Date(Date.UTC(2026, 11, 25 - daysAgo, 10, 0, 0)).toISOString();
+VIEWS[email][itemId] = new Date(Date.now() - daysAgo * 86400000).toISOString();
 }
 seedView('sara@bimebazar.com', 'i-acc-welcome', 6);
 seedView('sara@bimebazar.com', 'i-acc-video', 3);
@@ -163,6 +198,13 @@ seedView('reza@bimebazar.com', 'i-mlm-video', 2);
 seedView('mina@bimebazar.com', 'i-bnpl-product', 3);
 seedView('nima@bimebazar.com', 'i-tel-script', 1);
 seedView('nima@bimebazar.com', 'i-acc-welcome', 5);
+seedView('zahra@bimebazar.com', 'i-acc-welcome', 1);
+seedView('zahra@bimebazar.com', 'i-acc-product', 0);
+seedView('hossein@bimebazar.com', 'i-mlm-intro', 1);
+seedView('hossein@bimebazar.com', 'i-mlm-video', 2);
+seedView('fatemeh@bimebazar.com', 'i-bnpl-product', 1);
+seedView('mahdi@bimebazar.com', 'i-tel-script', 1);
+seedView('mahdi@bimebazar.com', 'i-acc-welcome', 2);
 
 var PATHS = {
 account: [
@@ -177,6 +219,21 @@ mlm: [
 ]
 };
 
+/* رکوردهای آزمایشی اضافی برای سنجش سرعت گزارش‌ها با چند هزار تلاش */
+var __recMatch = (typeof location !== 'undefined') ? /[?&]mockRecords=(\d+)/.exec(location.search || '') : null;
+if (__recMatch) {
+var __wantRec = Math.min(8000, parseInt(__recMatch[1], 10) || 0);
+var __quizIds = Object.keys(QUIZZES);
+var __learners = USERS.filter(function (u) { return u.role === 'learner' && u.status !== 'disabled' && u.userId.indexOf('u-bulk-') !== 0; });
+for (var __ri = 0; __ri < __wantRec && __learners.length && __quizIds.length; __ri++) {
+var __ru = __learners[__ri % __learners.length];
+var __qid = __quizIds[(__ri * 7 + __ru.username.length) % __quizIds.length];
+var __z = QUIZZES[__qid];
+var __score = [0, 33, 50, 67, 75, 100][__ri % 6];
+ATTEMPTS.push({ at: new Date(Date.now() - (__ri % 45) * 86400000 - (__ri % 200) * 60000).toISOString(), email: __ru.email, itemId: __qid, itemName: __z.itemName, score: __score, passed: __score >= __z.passScore });
+}
+}
+
 /* ---------------- کمک‌ها ---------------- */
 function err(msg) { throw new Error(msg); }
 function isAdmin() { if (ME.role !== 'admin') err('شما دسترسی لازم برای این عملیات را ندارید.'); }
@@ -186,7 +243,7 @@ return TEAMS.filter(function (t) { return ME.role === 'admin' || ME.teams.indexO
 }
 function pubTeam(t) { return { key: t.key, name: t.name, color: t.color, icon: t.icon, id: t.id }; }
 function pubUser() { return { userId: ME.userId, username: ME.username, fullName: ME.fullName || ME.name, name: ME.name, role: ME.role, teams: ME.role === 'admin' ? TEAMS.map(function (t) { return t.key; }) : ME.teams.slice(), status: ME.status || 'active', mustChangePassword: false }; }
-function pubUserRecord(u) { return { userId: u.userId, username: u.username, fullName: u.fullName || u.name, name: u.name, role: u.role, teams: u.role === 'admin' ? TEAMS.map(function (t) { return t.key; }) : (u.teams || []).slice(), status: u.status || 'active', active: u.status !== 'disabled', mustChangePassword: !!u.mustChangePassword, createdAt: u.createdAt || '', lastLoginAt: u.lastLoginAt || '', lastSeenAt: u.lastSeenAt || '' }; }
+function pubUserRecord(u) { var pr = presenceFor(u); return { userId: u.userId, username: u.username, fullName: u.fullName || u.name, name: u.name, role: u.role, teams: u.role === 'admin' ? TEAMS.map(function (t) { return t.key; }) : (u.teams || []).slice(), status: u.status || 'active', active: u.status !== 'disabled', online: pr.online, mustChangePassword: !!u.mustChangePassword, createdAt: u.createdAt || '', lastLoginAt: u.lastLoginAt || '', lastSeenAt: pr.lastSeenAt || u.lastSeenAt || '' }; }
 function sessionMenus(role) { var m = ['home', 'library', 'progress']; if (role === 'admin' || role === 'team_manager') m.push('reports'); if (role === 'admin') m.push('admin'); return m; }
 function itemById(id) { return ITEMS.find(function (x) { return x.id === id; }) || null; }
 function teamByKey(k) { return TEAMS.find(function (t) { return t.key === k; }) || null; }
@@ -388,7 +445,8 @@ path: L.items, nextTasks: L.nextTasks, quizzes: L.quizzes, recent: L.agg.recent
 
 API.getMyProgress = function () {
 var L = learningState();
-return { email: ME.email, items: L.agg.items, attempted: L.agg.items.length, passed: L.agg.passedCount, attempts: myAttempts().length, quizzes: L.quizzes, path: L.items, pathTotal: L.total, pathDone: L.done, pathPercent: L.percent, usingDefaultPath: false };
+var me = userById(ME.userId) || ME;
+return { email: ME.email, items: L.agg.items, attempted: L.agg.items.length, passed: L.agg.passedCount, attempts: myAttempts().length, quizzes: L.quizzes, path: L.items, pathTotal: L.total, pathDone: L.done, pathPercent: L.percent, usingDefaultPath: false, profile: buildMockProfile(me, myTeams().map(function (t) { return t.key; })) };
 };
 
 API.getLibraryPage = function (folderId, pageToken, searchText, typeFilter, teamKey) {
@@ -786,8 +844,55 @@ if (!teamByKey(teamKey)) err('تیم معتبر نیست.');
 err('ارسال یادآور ایمیلی با ورود یوزر و پسورد غیرفعال است؛ شیت Users ستون ایمیل ندارد. این قابلیت در مرحله بعد بازطراحی می‌شود.');
 };
 
-API.getReports = function (teamKey) {
-canReport();
+/* ---------------- کمک‌های گزارش، پروفایل و خروجی ---------------- */
+var MOCK_DELETED_NAME = 'کاربر حذف‌شده';
+function userKey(email) { return String(email || '').trim().toLowerCase().split('@')[0]; }
+function resolveUserName(email) {
+var u = userByUsername(userKey(email));
+return u ? (u.fullName || u.name || MOCK_DELETED_NAME) : MOCK_DELETED_NAME;
+}
+function itemTeamOf(itemId) { var it = itemById(itemId); return it ? it.teamKey : ''; }
+function mockJalaliLabel() {
+var d = new Date(Date.now() + 3.5 * 3600000);
+var gy = d.getUTCFullYear(), gm = d.getUTCMonth() + 1, gd = d.getUTCDate();
+var gdm = [0, 31, 59, 90, 120, 151, 181, 212, 243, 273, 304, 334];
+var gy2 = gm > 2 ? gy + 1 : gy;
+var days = 355666 + 365 * gy + Math.floor((gy2 + 3) / 4) - Math.floor((gy2 + 99) / 100) + Math.floor((gy2 + 399) / 400) + gd + gdm[gm - 1];
+var jy = -1595 + 33 * Math.floor(days / 12053); days %= 12053;
+jy += 4 * Math.floor(days / 1461); days %= 1461;
+if (days > 365) { jy += Math.floor((days - 1) / 365); days = (days - 1) % 365; }
+var jm = days < 186 ? 1 + Math.floor(days / 31) : 7 + Math.floor((days - 186) / 30);
+var jd = 1 + (days < 186 ? days % 31 : (days - 186) % 30);
+return [jy, jm < 10 ? '0' + jm : jm, jd < 10 ? '0' + jd : jd].join('-').replace(/\d/g, function (x) { return '۰۱۲۳۴۵۶۷۸۹'[x]; });
+}
+function csvCell(v) {
+var s = String(v === null || v === undefined ? '' : v);
+return /[",\r\n]/.test(s) ? '"' + s.replace(/"/g, '""') + '"' : s;
+}
+function csvText(rows) { return '\uFEFF' + rows.map(function (r) { return r.map(csvCell).join(','); }).join('\r\n'); }
+function mockLessons(teamKeys) {
+var out = [];
+var seen = {};
+teamKeys.forEach(function (tk) {
+var team = teamByKey(tk);
+var rows = (PATHS[tk] || []);
+rows.forEach(function (p, i) {
+if (seen[tk + '|' + p.itemId]) return;
+seen[tk + '|' + p.itemId] = true;
+var z = QUIZZES[p.itemId]; var it = itemById(p.itemId);
+out.push({ team: tk, teamName: team ? team.name : tk, itemId: p.itemId, title: p.title || (z && z.itemName) || (it && it.name) || 'محتوای آموزشی', hasQuiz: !!(z && z.active), passScore: z ? z.passScore : 0, order: i });
+});
+Object.keys(QUIZZES).forEach(function (id, i) {
+var z = QUIZZES[id]; var it = itemById(id);
+if (!z.active || !it || it.teamKey !== tk || seen[tk + '|' + id]) return;
+seen[tk + '|' + id] = true;
+out.push({ team: tk, teamName: team ? team.name : tk, itemId: id, title: z.itemName, hasQuiz: true, passScore: z.passScore, order: 1000 + i });
+});
+});
+out.sort(function (a, b) { return (teamKeys.indexOf(a.team) - teamKeys.indexOf(b.team)) || (a.order - b.order); });
+return out;
+}
+function mockReportScope(teamKey) {
 var allowed = myTeams();
 if (!allowed.length) err('به هیچ تیمی دسترسی ندارید.');
 var selected = null;
@@ -795,35 +900,217 @@ if (teamKey && teamKey !== 'all') {
 selected = allowed.find(function (t) { return t.key === teamKey; });
 if (!selected) err('به این تیم دسترسی ندارید.');
 }
-var keys = selected ? [selected.key] : allowed.map(function (t) { return t.key; });
-var nameOf = {};
-USERS.forEach(function (u) { nameOf[u.email] = u.name; });
-var teamOfItem = {};
-ITEMS.forEach(function (it) { teamOfItem[it.id] = it.teamKey; });
-var list = ATTEMPTS.filter(function (a) { return keys.indexOf(teamOfItem[a.itemId] || '') !== -1; }).slice();
-var summaryMap = {}, quizMap = {};
-list.forEach(function (a) {
-var s = summaryMap[a.email] || (summaryMap[a.email] = { email: a.email, name: nameOf[a.email] || '', attempts: 0, passedItems: {}, lastAt: '' });
-s.attempts++; if (a.passed) s.passedItems[a.itemId] = true; if (!s.lastAt || a.at > s.lastAt) s.lastAt = a.at;
-var qm = quizMap[a.itemId] || (quizMap[a.itemId] = { itemId: a.itemId, itemName: a.itemName, team: teamOfItem[a.itemId] || '', attempts: 0, passed: 0 });
-qm.attempts++; if (a.passed) qm.passed++;
+return { allowed: allowed, selected: selected, scope: selected ? [selected] : allowed };
+}
+function buildMockReport(teamKey, rangeInput) {
+var sc = mockReportScope(teamKey);
+var allowed = sc.allowed, selected = sc.selected, scope = sc.scope;
+var keys = scope.map(function (t) { return t.key; });
+var scopeSet = {}; keys.forEach(function (k) { scopeSet[k] = true; });
+var teamNames = {}; allowed.forEach(function (t) { teamNames[t.key] = t.name; });
+var range = ['7', '30', 'all'].indexOf(rangeInput) !== -1 ? rangeInput : 'all';
+var days = range === '7' ? 7 : (range === '30' ? 30 : 0);
+var cutoff = days ? Date.now() - days * 86400000 : 0;
+var rangeLabel = range === '7' ? '۷ روز اخیر' : (range === '30' ? '۳۰ روز اخیر' : 'کل دوره');
+var lessons = mockLessons(keys);
+var lessonKeys = {};
+lessons.forEach(function (l) { lessonKeys[l.team + '|' + l.itemId] = true; });
+var allAttempts = [], summaryMap = {}, attemptsByUser = {}, teamAgg = {};
+keys.forEach(function (tk) { teamAgg[tk] = { attempts: 0, passed: 0, failed: 0 }; });
+ATTEMPTS.forEach(function (a) {
+var tk = itemTeamOf(a.itemId);
+if (!scopeSet[tk]) return;
+if (cutoff && Date.parse(a.at) < cutoff) return;
+var email = userKey(a.email);
+var item = { at: a.at, email: email, name: resolveUserName(a.email), itemId: a.itemId, itemName: a.itemName, score: a.score || 0, passed: !!a.passed, team: tk, teamName: teamNames[tk] || tk };
+allAttempts.push(item);
+var s = summaryMap[email];
+if (!s) s = summaryMap[email] = { email: email, attempts: 0, passedItems: {}, failed: 0, lastAt: '' };
+s.attempts++; if (item.passed) s.passedItems[item.itemId] = true; else s.failed++;
+if (!s.lastAt || item.at > s.lastAt) s.lastAt = item.at;
+if (!attemptsByUser[email]) attemptsByUser[email] = {};
+var au = attemptsByUser[email][item.itemId];
+if (!au) au = attemptsByUser[email][item.itemId] = { attempts: 0, passed: false, best: 0, lastAt: '' };
+au.attempts++; if (item.passed) au.passed = true; if (item.score > au.best) au.best = item.score;
+if (!au.lastAt || item.at > au.lastAt) au.lastAt = item.at;
+teamAgg[tk].attempts++; if (item.passed) teamAgg[tk].passed++; else teamAgg[tk].failed++;
 });
-list.sort(function (a, b) { return String(b.at).localeCompare(String(a.at)); });
+allAttempts.sort(function (a, b) { return String(b.at).localeCompare(String(a.at)); });
+var viewsByUser = {};
+Object.keys(VIEWS).forEach(function (raw) {
+var email = userKey(raw);
+Object.keys(VIEWS[raw] || {}).forEach(function (itemId) {
+if (!scopeSet[itemTeamOf(itemId)]) return;
+var at = VIEWS[raw][itemId];
+if (cutoff && Date.parse(at) < cutoff) return;
+if (!viewsByUser[email]) viewsByUser[email] = {};
+if (!viewsByUser[email][itemId] || at > viewsByUser[email][itemId]) viewsByUser[email][itemId] = at;
+});
+});
+function metricsFor(u, tKeys) {
+var ls = [];
+tKeys.forEach(function (tk) { lessons.forEach(function (l) { if (l.team === tk) ls.push(l); }); });
+var done = 0, passedLessons = 0, attemptsCount = 0, last = '';
+var ua = attemptsByUser[u.username] || {}; var uv = viewsByUser[u.username] || {};
+ls.forEach(function (l) {
+var au = ua[l.itemId]; var viewedAt = uv[l.itemId] || '';
+if (l.hasQuiz) { if (au && au.passed) { done++; passedLessons++; } } else if (viewedAt) done++;
+if (au) { attemptsCount += au.attempts; if (au.lastAt > last) last = au.lastAt; }
+if (viewedAt > last) last = viewedAt;
+});
+if (!last && u.lastSeenAt) last = u.lastSeenAt;
+return { progress: ls.length ? Math.round(done / ls.length * 100) : 0, passedLessons: passedLessons, done: done, attempts: attemptsCount, lastActivity: last };
+}
+var learners = USERS.filter(function (u) { return u.role === 'learner'; });
+var uniqueExperts = [];
+learners.forEach(function (u) {
+var mine = (u.teams || []).filter(function (k) { return scopeSet[k]; });
+if (!mine.length) return;
+var m = metricsFor(u, mine); var pr = presenceFor(u);
+uniqueExperts.push({ userId: u.userId, fullName: u.fullName || u.name || MOCK_DELETED_NAME, username: u.username, teams: mine, teamNames: mine.map(function (k) { return teamNames[k] || k; }), active: u.status !== 'disabled', online: pr.online, lastSeenAt: pr.lastSeenAt || u.lastSeenAt || '', progress: m.progress, passedLessons: m.passedLessons, doneLessons: m.done, attempts: m.attempts, lastActivity: m.lastActivity || u.lastSeenAt || '' });
+});
+uniqueExperts.sort(function (a, b) { return (a.progress - b.progress) || String(a.fullName).localeCompare(String(b.fullName), 'fa'); });
+var teamsOut = scope.map(function (t) {
+var tk = t.key;
+var members = USERS.filter(function (u) { return u.role !== 'admin' && (u.teams || []).indexOf(tk) !== -1; });
+var ls = members.filter(function (u) { return u.role === 'learner'; });
+var experts = ls.map(function (u) {
+var m = metricsFor(u, [tk]); var pr = presenceFor(u);
+return { userId: u.userId, fullName: u.fullName || u.name || MOCK_DELETED_NAME, username: u.username, teams: (u.teams || []).filter(function (k) { return scopeSet[k]; }), active: u.status !== 'disabled', online: pr.online, lastSeenAt: pr.lastSeenAt || u.lastSeenAt || '', progress: m.progress, passedLessons: m.passedLessons, doneLessons: m.done, attempts: m.attempts, lastActivity: m.lastActivity || u.lastSeenAt || '' };
+}).sort(function (a, b) { return (a.progress - b.progress) || String(a.fullName).localeCompare(String(b.fullName), 'fa'); });
+var active = ls.filter(function (u) { return u.status !== 'disabled'; }).length;
+var online = ls.filter(function (u) { return presenceFor(u).online; }).length;
+var sumProgress = 0, passedQuizzes = 0;
+experts.forEach(function (e) { sumProgress += e.progress; passedQuizzes += e.passedLessons; });
+var agg = teamAgg[tk] || { attempts: 0, passed: 0, failed: 0 };
+return { key: tk, name: t.name, members: members.length, expertsCount: ls.length, experts: experts, active: active, activePercent: ls.length ? Math.round(active / ls.length * 100) : 0, online: online, progress: ls.length ? Math.round(sumProgress / ls.length) : 0, passedQuizzes: passedQuizzes, attempts: agg.attempts, passedAttempts: agg.passed, failedAttempts: agg.failed, passRate: agg.attempts ? Math.round(agg.passed / agg.attempts * 100) : 0 };
+});
+var statMap = {};
+lessons.forEach(function (l) { statMap[l.team + '|' + l.itemId] = { itemId: l.itemId, title: l.title, team: l.team, teamName: l.teamName, hasQuiz: l.hasQuiz, passScore: l.passScore, attempts: 0, passed: 0, failed: 0, passedLearners: {} }; });
+allAttempts.forEach(function (a) {
+var st = statMap[a.team + '|' + a.itemId]; if (!st) return;
+st.attempts++; if (a.passed) { st.passed++; st.passedLearners[a.email] = true; } else st.failed++;
+});
+var lessonStats = Object.keys(statMap).map(function (k) {
+var st = statMap[k];
+return { itemId: st.itemId, title: st.title, team: st.team, teamName: st.teamName, hasQuiz: st.hasQuiz, passScore: st.passScore, attempts: st.attempts, passed: st.passed, failed: st.failed, passedLearners: Object.keys(st.passedLearners).length, passRate: st.attempts ? Math.round(st.passed / st.attempts * 100) : 0 };
+});
 var summary = Object.keys(summaryMap).map(function (k) {
-var s = summaryMap[k];
-return { email: s.email, name: s.name, attempts: s.attempts, passedCount: Object.keys(s.passedItems).length, lastAt: s.lastAt };
+var s = summaryMap[k]; var u = userByUsername(k); var pr = u ? presenceFor(u) : { online: false, lastSeenAt: '' };
+return { userId: u ? u.userId : '', email: k, username: k, name: resolveUserName(k), teams: u ? (u.teams || []).filter(function (t) { return scopeSet[t]; }) : [], active: u ? u.status !== 'disabled' : false, online: pr.online, lastSeenAt: pr.lastSeenAt || (u && u.lastSeenAt) || '', attempts: s.attempts, passedCount: Object.keys(s.passedItems).length, failedCount: s.failed, lastAt: s.lastAt };
 }).sort(function (a, b) { return (b.passedCount - a.passedCount) || a.email.localeCompare(b.email); });
-var byQuiz = Object.keys(quizMap).map(function (k) {
-var z = quizMap[k];
-return { itemId: z.itemId, itemName: z.itemName, team: z.team, attempts: z.attempts, passed: z.passed, passRate: z.attempts ? Math.round((z.passed / z.attempts) * 100) : 0 };
-}).sort(function (a, b) { return a.team.localeCompare(b.team) || (b.attempts - a.attempts); });
+var byQuiz = lessonStats.filter(function (l) { return l.hasQuiz && l.attempts > 0; }).map(function (l) { return { itemId: l.itemId, itemName: l.title, team: l.team, attempts: l.attempts, passed: l.passed, passRate: l.passRate }; }).sort(function (a, b) { return a.team.localeCompare(b.team) || (b.attempts - a.attempts); });
+var weakestTeams = teamsOut.filter(function (t) { return t.expertsCount > 0; }).slice().sort(function (a, b) { return (a.progress - b.progress) || (b.attempts - a.attempts); }).slice(0, 3);
+var weakestLessons = lessonStats.filter(function (l) { return l.hasQuiz && l.attempts > 0; }).slice().sort(function (a, b) { return (b.failed - a.failed) || (a.passRate - b.passRate) || (b.attempts - a.attempts); }).slice(0, 5);
+var activeExperts = uniqueExperts.filter(function (e) { return e.active; }).length;
+var onlineExperts = uniqueExperts.filter(function (e) { return e.online; }).length;
+var sumP = 0, passedQ = 0;
+uniqueExperts.forEach(function (e) { sumP += e.progress; passedQ += e.passedLessons; });
+var totalPassed = keys.reduce(function (n, k) { return n + ((teamAgg[k] && teamAgg[k].passed) || 0); }, 0);
+var totalFailed = keys.reduce(function (n, k) { return n + ((teamAgg[k] && teamAgg[k].failed) || 0); }, 0);
 return {
-selectedTeam: selected ? selected.key : 'all',
-teams: allowed.map(function (t) { return { key: t.key, name: t.name }; }),
-generatedAt: new Date().toISOString(), totalAttempts: list.length,
-attempts: list.map(function (a) { return { at: a.at, email: a.email, name: nameOf[a.email] || '', itemId: a.itemId, itemName: a.itemName, score: a.score, passed: a.passed, team: teamOfItem[a.itemId] || '' }; }),
-summary: summary, byQuiz: byQuiz
+selectedTeam: selected ? selected.key : 'all', selectedTeamName: selected ? selected.name : 'همه تیم‌ها', range: range, rangeLabel: rangeLabel,
+from: days ? new Date(Date.now() - days * 86400000).toISOString() : '', to: new Date().toISOString(),
+teamOptions: allowed.map(function (t) { return { key: t.key, name: t.name }; }), teams: teamsOut,
+generatedAt: new Date().toISOString(), totalAttempts: allAttempts.length, attempts: allAttempts, summary: summary, byQuiz: byQuiz,
+experts: uniqueExperts, lessons: lessonStats, weakestTeams: weakestTeams, weakestLessons: weakestLessons,
+overview: { teams: scope.length, experts: uniqueExperts.length, active: activeExperts, activePercent: uniqueExperts.length ? Math.round(activeExperts / uniqueExperts.length * 100) : 0, online: onlineExperts, progress: uniqueExperts.length ? Math.round(sumP / uniqueExperts.length) : 0, attempts: allAttempts.length, passedQuizzes: passedQ, passedAttempts: totalPassed, failedAttempts: totalFailed, passRate: allAttempts.length ? Math.round(totalPassed / allAttempts.length * 100) : 0 }
 };
+}
+function buildMockProfile(u, teamKeys) {
+var all = mockLessons(teamKeys);
+var lessonMap = {}; all.forEach(function (l) { lessonMap[l.itemId] = l; });
+var byItem = {}; var lastAt = {};
+ATTEMPTS.forEach(function (a) {
+if (userKey(a.email) !== u.username) return;
+if (!lessonMap[a.itemId]) return;
+if (!byItem[a.itemId]) byItem[a.itemId] = [];
+byItem[a.itemId].push({ at: a.at, score: a.score || 0, passed: !!a.passed });
+if (!lastAt[a.itemId] || a.at > lastAt[a.itemId]) lastAt[a.itemId] = a.at;
+});
+var views = {};
+Object.keys(VIEWS).forEach(function (raw) {
+if (userKey(raw) !== u.username) return;
+Object.keys(VIEWS[raw] || {}).forEach(function (itemId) { if (!lessonMap[itemId]) return; var at = VIEWS[raw][itemId]; if (!views[itemId] || at > views[itemId]) views[itemId] = at; });
+});
+var lastActivity = u.lastSeenAt || '', passedLessons = 0, doneLessons = 0, attemptsTotal = 0;
+var lessonsOut = all.map(function (l) {
+var ats = (byItem[l.itemId] || []).slice().sort(function (a, b) { return String(b.at).localeCompare(String(a.at)); });
+var viewedAt = views[l.itemId] || '';
+var passed = ats.some(function (x) { return x.passed; });
+var best = 0; ats.forEach(function (x) { if (x.score > best) best = x.score; });
+var status = l.hasQuiz ? (passed ? 'passed' : (ats.length ? 'taken' : (viewedAt ? 'viewed' : 'unseen'))) : (viewedAt ? 'viewed' : 'unseen');
+var done = l.hasQuiz ? passed : !!viewedAt;
+if (done) doneLessons++; if (l.hasQuiz && passed) passedLessons++;
+attemptsTotal += ats.length;
+if ((lastAt[l.itemId] || '') > lastActivity) lastActivity = lastAt[l.itemId];
+if (viewedAt > lastActivity) lastActivity = viewedAt;
+return { itemId: l.itemId, team: l.team, teamName: l.teamName, title: l.title, hasQuiz: l.hasQuiz, passScore: l.passScore, status: status, viewed: !!viewedAt, lastViewedAt: viewedAt, passed: passed, bestScore: best, attemptsCount: ats.length, attempts: ats };
+});
+var pr = presenceFor(u);
+var count = function (s) { return lessonsOut.filter(function (l) { return l.status === s; }).length; };
+return { summary: { userId: u.userId, fullName: u.fullName || u.name || MOCK_DELETED_NAME, username: u.username, role: u.role, active: u.status !== 'disabled', online: pr.online, lastSeenAt: pr.lastSeenAt || u.lastSeenAt || '', teams: teamKeys.map(function (k) { var t = teamByKey(k); return { key: k, name: t ? t.name : k }; }), progress: lessonsOut.length ? Math.round(doneLessons / lessonsOut.length * 100) : 0, passedLessons: passedLessons, doneLessons: doneLessons, totalLessons: lessonsOut.length, passedCount: count('passed'), takenCount: count('taken'), viewedCount: count('viewed'), unseenCount: count('unseen'), attempts: attemptsTotal, lastActivity: lastActivity }, lessons: lessonsOut };
+}
+function expertProfileFor(userId) {
+canReport();
+var u = userById(userId);
+if (!u || u.role !== 'learner') err('کارشناس پیدا نشد.');
+var allowed = myTeams(); var keys = allowed.map(function (t) { return t.key; });
+var targetTeams = (u.teams || []).filter(function (k) { return keys.indexOf(k) !== -1; });
+if (ME.role !== 'admin' && !targetTeams.length) err('به این کارشناس دسترسی ندارید.');
+if (!targetTeams.length) err('این کارشناس به تیمی متصل نیست.');
+return buildMockProfile(u, targetTeams);
+}
+function mockStatusLabel(s) { return { unseen: 'دیده نشده', viewed: 'دیده شده', taken: 'آزمون داده', passed: 'پاس شده' }[s] || 'دیده نشده'; }
+function mockDateText(iso) { return iso ? String(iso).replace('T', ' ').slice(0, 16) : ''; }
+function mockWorkbook(name, sheets) {
+var id = 'mock-report-' + Date.now();
+return { ok: true, name: name, id: id, url: 'https://docs.google.com/spreadsheets/d/' + id + '/edit', generatedAt: new Date().toISOString(), sheets: sheets.map(function (sh) { return { name: sh.name, rowCount: Math.max(0, sh.rows.length - 1), csvUrl: 'data:text/csv;charset=utf-8,' + encodeURIComponent(csvText(sh.rows)), csv: csvText(sh.rows) }; }) };
+}
+API.heartbeat = function () {
+var now = Date.now();
+PRESENCE[ME.userId] = now;
+if (!ME.lastSeenAt || now - Date.parse(ME.lastSeenAt) > 120000) ME.lastSeenAt = new Date(now).toISOString();
+return { ok: true, at: new Date(now).toISOString(), serverTime: now };
+};
+API.getExpertProfile = function (userId) { return expertProfileFor(userId); };
+API.getReports = function (teamKey, rangeKey) {
+canReport();
+var d = buildMockReport(teamKey, rangeKey);
+d.attempts = d.attempts.slice(0, 1000); d.summary = d.summary.slice(0, 500); d.byQuiz = d.byQuiz.slice(0, 300); d.weakestLessons = d.weakestLessons.slice(0, 5);
+return d;
+};
+API.exportReports = function (options) {
+canReport();
+var opts = options && typeof options === 'object' ? options : {};
+var dateLabel = mockJalaliLabel();
+if (opts.userId) {
+var profile = expertProfileFor(opts.userId); var s = profile.summary;
+var base = ('گزارش کارشناس ' + s.fullName + ' ' + dateLabel).replace(/[\\/:*?"<>|]/g, '-').slice(0, 180);
+var summaryRows = [['گزارش کارشناس آکادمی بیمه‌بازار'], ['نام', s.fullName], ['یوزرنیم', s.username], ['تیم‌ها', s.teams.map(function (t) { return t.name; }).join('، ')], ['وضعیت حساب', s.active ? 'فعال' : 'غیرفعال'], ['آنلاین', s.online ? 'آنلاین' : 'آفلاین'], ['آخرین حضور', mockDateText(s.lastSeenAt)], ['پیشرفت', s.progress + '٪'], ['درس‌های پاس‌شده', s.passedLessons], ['درس‌های انجام‌شده', s.doneLessons + ' از ' + s.totalLessons], ['تعداد تلاش‌ها', s.attempts]];
+var lessonRows = [['تیم', 'درس', 'وضعیت', 'آخرین مشاهده', 'بهترین نمره', 'تعداد تلاش', 'آخرین تلاش']];
+var attemptRows = [['تیم', 'درس', 'زمان', 'نمره', 'نتیجه']];
+profile.lessons.forEach(function (l) {
+lessonRows.push([l.teamName, l.title, mockStatusLabel(l.status), mockDateText(l.lastViewedAt), l.attemptsCount ? l.bestScore + '٪' : '—', l.attemptsCount, l.attempts.length ? mockDateText(l.attempts[0].at) : '']);
+l.attempts.slice().reverse().forEach(function (a) { attemptRows.push([l.teamName, l.title, mockDateText(a.at), a.score + '٪', a.passed ? 'قبول' : 'رد']); });
+});
+var wb = mockWorkbook(base, [{ name: 'خلاصه', rows: summaryRows }, { name: 'وضعیت درس‌ها', rows: lessonRows }, { name: 'تلاش‌ها', rows: attemptRows }]);
+wb.scope = 'expert'; wb.userId = s.userId; return wb;
+}
+var data = buildMockReport(opts.teamKey || 'all', opts.range);
+var o = data.overview;
+var fileName = 'گزارش آکادمی ' + dateLabel;
+var summaryRows = [['گزارش آکادمی یادگیری بیمه‌بازار'], ['نام گزارش', fileName], ['تاریخ گزارش', dateLabel], ['بازه زمانی', data.rangeLabel], ['تیم', data.selectedTeamName], [], ['شاخص', 'مقدار'], ['تعداد تیم‌ها', o.teams], ['تعداد کارشناسان', o.experts], ['کارشناسان فعال', o.active], ['درصد کارشناسان فعال', o.activePercent + '٪'], ['کارشناسان آنلاین', o.online], ['میانگین پیشرفت', o.progress + '٪'], ['کل تلاش‌ها', o.attempts], ['آزمون‌های پاس‌شده', o.passedQuizzes], ['نرخ قبولی', o.passRate + '٪'], ['ضعیف‌ترین تیم‌ها', data.weakestTeams.map(function (t) { return t.name + ' (' + t.progress + '٪)'; }).join('، ')], ['ضعیف‌ترین درس‌ها', data.weakestLessons.map(function (l) { return l.title + ' (' + l.failed + ' رد)'; }).join('، ')]];
+var teamRows = [['تیم', 'اعضا', 'کارشناسان', 'فعال', 'درصد فعال', 'آنلاین', 'پیشرفت', 'آزمون‌های پاس‌شده', 'تلاش‌ها', 'رد شدن', 'نرخ قبولی']];
+data.teams.forEach(function (t) { teamRows.push([t.name, t.members, t.expertsCount, t.active, t.activePercent + '٪', t.online, t.progress + '٪', t.passedQuizzes, t.attempts, t.failedAttempts, t.passRate + '٪']); });
+var expertRows = [['نام', 'یوزرنیم', 'تیم‌ها', 'وضعیت حساب', 'آنلاین', 'آخرین حضور', 'پیشرفت', 'درس‌های پاس‌شده', 'تلاش‌ها', 'آخرین فعالیت']];
+data.experts.forEach(function (e) { expertRows.push([e.fullName, e.username, e.teamNames.join('، '), e.active ? 'فعال' : 'غیرفعال', e.online ? 'آنلاین' : 'آفلاین', mockDateText(e.lastSeenAt), e.progress + '٪', e.passedLessons, e.attempts, mockDateText(e.lastActivity)]); });
+var lessonRows = [['تیم', 'درس', 'آزمون دارد', 'تلاش‌ها', 'قبولی', 'رد شدن', 'نرخ قبولی', 'کارشناسان پاس‌شده']];
+data.lessons.forEach(function (l) { lessonRows.push([l.teamName, l.title, l.hasQuiz ? 'بله' : 'خیر', l.attempts, l.passed, l.failed, l.passRate + '٪', l.passedLearners]); });
+var activityRows = [['زمان', 'کاربر', 'یوزرنیم', 'تیم', 'آزمون', 'نمره', 'نتیجه']];
+data.attempts.slice(0, 5000).forEach(function (a) { activityRows.push([mockDateText(a.at), a.name, a.email, a.teamName, a.itemName, a.score + '٪', a.passed ? 'قبول' : 'رد']); });
+var wb = mockWorkbook(fileName, [{ name: 'خلاصه', rows: summaryRows }, { name: 'تیم‌ها', rows: teamRows }, { name: 'کارشناسان', rows: expertRows }, { name: 'وضعیت درس‌ها', rows: lessonRows }, { name: 'آخرین فعالیت‌ها', rows: activityRows }]);
+wb.scope = 'system'; wb.teamKey = data.selectedTeam; wb.range = data.range; wb.summary = data.overview; wb.attemptsCount = data.attempts.length; return wb;
 };
 
 /* ---------------- احراز هویت پیش‌نمایش ---------------- */
@@ -835,7 +1122,7 @@ if (u.status !== 'active') err('حساب شما غیرفعال شده است. ب
 var token = 'preview-' + (++TOKEN_SEQ) + '-' + Date.now() + '-' + Math.floor(Math.random() * 1e9);
 SESSIONS[token] = { userId: u.userId, username: u.username };
 var nowIso = new Date().toISOString();
-u.lastLoginAt = nowIso; u.lastSeenAt = nowIso;
+u.lastLoginAt = nowIso; u.lastSeenAt = nowIso; PRESENCE[u.userId] = Date.now();
 ME = u;
 return { ok: true, token: token, user: pubUser(), mustChangePassword: !!u.mustChangePassword };
 };
