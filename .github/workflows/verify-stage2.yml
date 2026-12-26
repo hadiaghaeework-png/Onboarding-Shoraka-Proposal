@@ -21,7 +21,7 @@ jobs:
           node-version: 20
       - name: اعمال تغییرات
         run: |
-          cat .stage2/f3.* | xz -dc > /tmp/fix.patch
+          cat .stage2/f4.* | xz -dc > /tmp/fix.patch
           git apply --whitespace=nowarn /tmp/fix.patch
           rm -rf .stage2
       - name: ساخت پیش‌نمایش
@@ -38,7 +38,7 @@ jobs:
           if git diff --cached --quiet; then
             echo "no change"
           else
-            git commit -m "مرحله ۲: اصلاح قفل اسکرول مودال، عنوان‌ها و بررسی متن در تست مرورگر"
+            git commit -m "مرحله ۲: اصلاح تست موقعیت اسکرول مودال"
             for i in 1 2 3; do
               git pull --rebase origin main && git push && break
               sleep 3
@@ -54,7 +54,7 @@ jobs:
         if: always()
         uses: actions/upload-artifact@v4
         with:
-          name: stage2-ui-v4
+          name: stage2-ui-v5
           path: artifacts
           if-no-files-found: warn
           retention-days: 14
