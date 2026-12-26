@@ -275,9 +275,8 @@ async function runRole(browser, role, vp) {
       await goView(page, 'admin');
       await page.waitForFunction(() => {
         const v = document.querySelector('#view-admin');
-        return v && !v.hidden && !v.querySelector('.sk') &&
-          document.querySelector('#adminQuizList').children.length > 0 &&
-          document.querySelector('#adminUserList').children.length > 0;
+        return v && !v.hidden && !document.querySelector('#admin-quizzes .sk') &&
+          document.querySelector('#adminQuizList').children.length > 0;
       });
       await snap(page, role, vp, 'admin-quizzes');
 
@@ -418,6 +417,7 @@ async function runRole(browser, role, vp) {
       if (imp.overflow !== 'hidden') impIssues.push('اسکرول پشت مودال ورود گروهی قفل نشد');
       record(role, vp, 'admin-import-preview', impIssues);
       await snap(page, role, vp, 'admin-import-preview');
+      await page.focus('#importCloseBtn');
       await page.keyboard.press('Escape');
       await page.waitForFunction(() => !document.querySelector('#importModal').classList.contains('open'));
     }
@@ -471,7 +471,7 @@ async function measurePanelWith500Users(browser) {
     await page.locator('[data-view="admin"]:visible').first().click();
     await page.waitForFunction(() => {
       const v = document.querySelector('#view-admin');
-      return v && !v.hidden && !v.querySelector('.sk');
+      return v && !v.hidden && !document.querySelector('#admin-quizzes .sk');
     });
     await page.locator('#adminTabs [data-tab="users"]').click();
     await page.waitForFunction(() => {

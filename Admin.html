@@ -1099,6 +1099,11 @@ function bindEvents() {
     if (e.key === 'Escape') { e.preventDefault(); closeImportModal(); }
     else trapFocusIn($('importModal').querySelector('.sheet'), e);
   });
+  document.addEventListener('keydown', function (e) {
+    if (e.key !== 'Escape') return;
+    if ($('userModal').classList.contains('open')) { e.preventDefault(); closeUserModal(); }
+    else if ($('importModal').classList.contains('open')) { e.preventDefault(); closeImportModal(); }
+  });
   $('importPreviewBtn').addEventListener('click', onImportPreview);
   $('importCommitBtn').addEventListener('click', onImportCommit);
   $('importResetBtn').addEventListener('click', function () { resetImportModal(); $('importCsvText').focus(); });
