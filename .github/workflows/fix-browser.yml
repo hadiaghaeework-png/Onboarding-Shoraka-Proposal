@@ -21,7 +21,8 @@ jobs:
           node-version: 20
       - name: اعمال اصلاح
         run: |
-          xz -d .stage2/fix.b64 | git apply --whitespace=nowarn
+          xz -dc .stage2/fix.b64 > /tmp/fix.patch
+          git apply --whitespace=nowarn /tmp/fix.patch
           rm -rf .stage2
       - name: ساخت پیش‌نمایش
         run: node tools/build-preview.mjs
