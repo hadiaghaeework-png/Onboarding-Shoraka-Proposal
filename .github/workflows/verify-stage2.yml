@@ -21,10 +21,9 @@ jobs:
           node-version: 20
       - name: اعمال تغییرات
         run: |
-          cat .stage2/f2.* | xz -dc > /tmp/fix.patch
+          cat .stage2/f3.* | xz -dc > /tmp/fix.patch
           git apply --whitespace=nowarn /tmp/fix.patch
           rm -rf .stage2
-          sed -i "s/recent\[0\]\.team, 'mlm'/recent.some(function (r) { return r.team === 'mlm'; }), true/" tests/server.test.js
       - name: ساخت پیش‌نمایش
         run: node tools/build-preview.mjs
       - name: بررسی ایستا
@@ -39,7 +38,7 @@ jobs:
           if git diff --cached --quiet; then
             echo "no change"
           else
-            git commit -m "مرحله ۲: داشبورد خانه مدیر و مدیر تیم، رفع دایره درصد و اصلاح تست‌ها"
+            git commit -m "مرحله ۲: اصلاح قفل اسکرول مودال، عنوان‌ها و بررسی متن در تست مرورگر"
             for i in 1 2 3; do
               git pull --rebase origin main && git push && break
               sleep 3
@@ -55,7 +54,7 @@ jobs:
         if: always()
         uses: actions/upload-artifact@v4
         with:
-          name: stage2-ui-v3
+          name: stage2-ui-v4
           path: artifacts
           if-no-files-found: warn
           retention-days: 14
