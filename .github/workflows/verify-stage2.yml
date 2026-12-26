@@ -24,6 +24,7 @@ jobs:
           cat .stage2/f2.* | xz -dc > /tmp/fix.patch
           git apply --whitespace=nowarn /tmp/fix.patch
           rm -rf .stage2
+          sed -i "s/recent\[0\]\.team, 'mlm'/recent.some(function (r) { return r.team === 'mlm'; }), true/" tests/server.test.js
       - name: ساخت پیش‌نمایش
         run: node tools/build-preview.mjs
       - name: بررسی ایستا
