@@ -297,6 +297,129 @@ async function runRole(browser, role, vp) {
         await page.waitForTimeout(100);
         await snap(page, role, vp, 'admin-' + tab);
       }
+
+      /* ---------- مرحله ۲: مودال ویرایش، جست‌وجو، فیلتر تیم و پیش‌نمایش ورود گروهی ---------- */
+      await page.locator('#adminTabs [data-tab="users"]').click();
+      await page.waitForFunction(() => document.querySelectorAll('#adminUserList [data-user-row]').length > 0);
+      await page.waitForTimeout(100);
+      const initialRows = await page.evaluate(() => document.querySelectorAll('#adminUserList [data-user-row]').length);
+      await page.evaluate(() => window.scrollTo(0, document.body.scrollHeight));
+      await page.waitForTimeout(80);
+      const beforeScroll = await page.evaluate(() => window.scrollY);
+      const editBtn = page.locator('#adminUserList [data-action="user-edit"]').first();
+      await editBtn.click();
+      await page.waitForFunction(() => document.querySelector('#userModal').classList.contains('open'));
+      await page.waitForTimeout(160);
+      const m = await page.evaluate(() => {
+        const modal = document.querySelector('#userModal');
+        const sheet = modal.querySelector('.user-sheet');
+        const body = sheet.querySelector('.user-modal-body');
+        const r = sheet.getBoundingClientRect();
+        return {
+          overflow: document.body.style.overflow,
+          scrollY: window.scrollY,
+          top: r.top, bottom: r.bottom, left: r.left, right: r.right, w: r.width, h: r.height,
+          vw: document.documentElement.clientWidth, vh: window.innerHeight,
+          focusIn: modal.contains(document.activeElement),
+          bodyScrollable: body.scrollHeight > body.clientHeight
+        };
+      });
+      const mIssues = [];
+      if (m.overflow !== 'hidden') mIssues.push('اسکرول صفحه پشت مودال قفل نشد (body.overflow=' + m.overflow + ')');
+      if (Math.abs(m.scrollY - beforeScroll) > 2) mIssues.push('باز شدن مودال صفحه را جابه‌جا کرد: ' + beforeScroll + ' → ' + m.scrollY);
+      if (!m.focusIn) mIssues.push('فوکوس اولیه داخل مودال نیست');
+      if (m.top < -1 || m.bottom > m.vh + 1 || m.left < -1 || m.right > m.vw + 1) {
+        mIssues.push('مودال بیرون از کادر صفحه است');
+      }
+      if (vp.width <= 480) {
+        if (m.left > 1 || m.right < m.vw - 1) mIssues.push('مودال در موبایل تمام‌صفحه نیست (' + Math.round(m.w) + ' از ' + m.vw + ')');
+      } else {
+        if (m.w > 580) mIssues.push('عرض مودال در دسکتاپ محدود نیست (' + Math.round(m.w) + ')');
+        if (m.top < 8 || m.bottom > m.vh - 8) mIssues.push('مودال در دسکتاپ وسط صفحه با فاصله نیست');
+      }
+      record(role, vp, 'admin-user-modal-open', mIssues);
+      await snap(page, role, vp, 'admin-user-modal');
+
+      let escaped = false;
+      for (let i = 0; i < 24; i++) {
+        await page.keyboard.press('Tab');
+        const inside = await page.evaluate(() => document.querySelector('#userModal').contains(document.activeElement));
+        if (!inside) { escaped = true; break; }
+      }
+      record(role, vp, 'admin-user-modal-focus-trap', escaped ? ['فوکوس با Tab از مودال بیرون رفت'] : []);
+
+      const genIssues = [];
+      await page.click('#umGenPassBtn');
+      await page.waitForFunction(() => document.querySelector('#umPassword').value.length > 0);
+      const genPass = await page.inputValue('#umPassword');
+      if (!/^[a-z]{6}-[0-9]{4}$/.test(genPass)) genIssues.push('پسورد ساخته‌شده قابل خواندن نیست: ' + genPass);
+      if ((await page.getAttribute('#umPassword', 'type')) !== 'text') genIssues.push('پسورد ساخته‌شده نمایش داده نشد');
+      record(role, vp, 'admin-user-modal-generate-password', genIssues);
+
+      await page.keyboard.press('Escape');
+      await page.waitForFunction(() => !document.querySelector('#userModal').classList.contains('open'));
+      const closed = await page.evaluate(() => ({ overflow: document.body.style.overflow, scrollY: window.scrollY }));
+      const closeIssues = [];
+      if (closed.overflow !== '') closeIssues.push('قفل اسکرول بعد از بستن مودال برداشته نشد');
+      record(role, vp, 'admin-user-modal-escape-close', closeIssues);
+
+      await page.evaluate(() => window.scrollTo(0, 0));
+      await page.fill('#userSearch', 'sara');
+      await page.waitForFunction(() => {
+        const rows = document.querySelectorAll('#adminUserList [data-user-row]');
+        return rows.length === 1 && /sara/.test(rows[0].textContent || '');
+      });
+      const searchInfo = await page.evaluate(() => ({
+        count: document.querySelector('#userCount').textContent || '',
+        rows: document.querySelectorAll('#adminUserList [data-user-row]').length
+      }));
+      const searchIssues = [];
+      if (!/کاربر یافت شد/.test(searchInfo.count)) searchIssues.push('شمارش نتیجه جست‌وجو نمایش داده نشد');
+      record(role, vp, 'admin-user-search', searchIssues);
+      await page.fill('#userSearch', '');
+      await page.waitForFunction((n) => document.querySelectorAll('#adminUserList [data-user-row]').length >= n, initialRows);
+
+      await page.selectOption('#userFilterTeam', 'mlm');
+      await page.waitForFunction((n) => {
+        const rows = Array.from(document.querySelectorAll('#adminUserList [data-user-row]'));
+        if (!rows.length || rows.length >= n) return false;
+        return rows.every((r) => {
+          const meta = (r.querySelector('.user-meta') || {}).textContent || '';
+          return /MLM|همه تیم‌ها/.test(meta);
+        });
+      }, initialRows);
+      const filterInfo = await page.evaluate(() => ({
+        rows: document.querySelectorAll('#adminUserList [data-user-row]').length,
+        count: document.querySelector('#userCount').textContent || ''
+      }));
+      record(role, vp, 'admin-user-filter-team', filterInfo.rows < initialRows ? [] : ['فیلتر تیم تعداد ردیف‌ها را کم نکرد']);
+      await page.selectOption('#userFilterTeam', '');
+      await page.waitForFunction((n) => document.querySelectorAll('#adminUserList [data-user-row]').length >= n, initialRows);
+
+      await page.click('#importUsersBtn');
+      await page.waitForFunction(() => document.querySelector('#importModal').classList.contains('open'));
+      await page.fill('#importCsvText', 'نام کامل,یوزرنیم,پسورد,نقش,تیم‌ها\nنرگس تست,narges.pw,,کارشناس,account\nتکراری,sara,Learner@123,کارشناس,account');
+      await page.click('#importPreviewBtn');
+      await page.waitForFunction(() => {
+        const a = document.querySelector('#importPreviewArea');
+        return a && !a.hidden && document.querySelectorAll('#importPreviewTable tbody tr').length >= 2;
+      });
+      const imp = await page.evaluate(() => ({
+        summary: document.querySelector('#importSummary').textContent || '',
+        table: document.querySelector('#importPreviewTable').textContent || '',
+        commitDisabled: document.querySelector('#importCommitBtn').disabled,
+        overflow: document.body.style.overflow
+      }));
+      const impIssues = [];
+      if (!/۱ ردیف معتبر/.test(imp.summary) || !/۱ ردیف خطادار/.test(imp.summary)) impIssues.push('شمارش پیش‌نمایش درست نیست: ' + imp.summary.trim());
+      if (!/معتبر/.test(imp.table) || !/قبلاً در سامانه/.test(imp.table)) impIssues.push('وضعیت ردیف‌ها در جدول پیش‌نمایش نیست');
+      if (!/خودکار ساخته می‌شود/.test(imp.table)) impIssues.push('پسورد خودکار در پیش‌نمایش نشان داده نشد');
+      if (imp.commitDisabled) impIssues.push('دکمه ساخت با وجود ردیف معتبر غیرفعال است');
+      if (imp.overflow !== 'hidden') impIssues.push('اسکرول پشت مودال ورود گروهی قفل نشد');
+      record(role, vp, 'admin-import-preview', impIssues);
+      await snap(page, role, vp, 'admin-import-preview');
+      await page.keyboard.press('Escape');
+      await page.waitForFunction(() => !document.querySelector('#importModal').classList.contains('open'));
     }
   } catch (e) {
     record(role, vp, 'اجرای سناریو', ['سناریو کامل نشد: ' + e.message.split('\n')[0]]);
@@ -312,6 +435,70 @@ async function runRole(browser, role, vp) {
   await context.close();
 }
 
+async function measurePanelWith500Users(browser) {
+  const vp = { width: 1280, height: 900 };
+  const context = await browser.newContext({
+    viewport: { width: vp.width, height: vp.height },
+    deviceScaleFactor: 1,
+    reducedMotion: 'reduce',
+    locale: 'fa-IR'
+  });
+  await context.route('https://fonts.googleapis.com/**', (route) =>
+    route.fulfill({ status: 200, contentType: 'text/css', body: '' }));
+  await context.route('https://fonts.gstatic.com/**', (route) => route.abort());
+  const page = await context.newPage();
+  page.setDefaultTimeout(20000);
+  const errors = [];
+  page.on('console', (m) => { if (m.type() === 'error') errors.push('خطای کنسول: ' + m.text()); });
+  page.on('pageerror', (e) => errors.push('خطای اسکریپت: ' + e.message));
+  const issues = [];
+  try {
+    await page.goto(PREVIEW_URL + '?mockUsers=500', { waitUntil: 'load' });
+    await page.waitForSelector('#loginForm', { state: 'visible' });
+    await page.fill('#loginUsername', 'hadi');
+    await page.fill('#loginPassword', 'Admin@123');
+    await page.click('#loginBtn');
+    await page.waitForFunction(() => {
+      const s = document.querySelector('#loginScreen');
+      const a = document.querySelector('#appShell');
+      return s && s.hidden && a && !a.hidden;
+    });
+    await page.waitForFunction(() => {
+      const g = document.querySelector('#homeGreet');
+      return g && /سلام،/.test(g.textContent || '') && !document.querySelector('#nextTasks .sk');
+    });
+    const t0 = performance.now();
+    await page.locator('[data-view="admin"]:visible').first().click();
+    await page.waitForFunction(() => {
+      const v = document.querySelector('#view-admin');
+      return v && !v.hidden && !v.querySelector('.sk');
+    });
+    await page.locator('#adminTabs [data-tab="users"]').click();
+    await page.waitForFunction(() => {
+      const rows = document.querySelectorAll('#adminUserList [data-user-row]');
+      const count = document.querySelector('#userCount');
+      return rows.length > 0 && count && /کاربر یافت شد/.test(count.textContent || '');
+    });
+    const elapsed = Math.round(performance.now() - t0);
+    const info = await page.evaluate(() => ({
+      rows: document.querySelectorAll('#adminUserList [data-user-row]').length,
+      total: document.querySelector('#userCount').textContent || '',
+      summary: document.querySelector('#userSummary').textContent || '',
+      pager: document.querySelector('#userPageInfo').textContent || ''
+    }));
+    if (info.rows !== 50) issues.push('به‌جای ۵۰ ردیف صفحه، ' + info.rows + ' ردیف رندر شد');
+    if (!/۵۰۰/.test(info.summary) || !/۵۰۰/.test(info.total)) issues.push('شمارش ۵۰۰ کاربر در خلاصه/نتایج نیست: ' + info.summary.trim() + ' | ' + info.total.trim());
+    if (!/صفحه ۱ از ۱۰/.test(info.pager)) issues.push('صفحه‌بندی ۵۰۰ کاربر درست نیست: ' + info.pager.trim());
+    if (elapsed > 5000) issues.push('باز شدن پنل با ۵۰۰ کاربر بیش از ۵ ثانیه طول کشید: ' + elapsed + 'ms');
+    say('⏱ زمان باز شدن پنل کاربران با ۵۰۰ کاربر (رندر ۵۰ ردیف): ' + elapsed + 'ms؛ ' + info.rows + ' ردیف؛ ' + info.total.trim() + '؛ ' + info.pager.trim());
+  } catch (e) {
+    issues.push('سناریوی ۵۰۰ کاربر کامل نشد: ' + e.message.split('\n')[0]);
+  }
+  if (errors.length) issues.push(...Array.from(new Set(errors)));
+  record('admin', vp, 'admin-panel-500-users', issues);
+  await context.close();
+}
+
 const browser = await chromium.launch();
 try {
   for (const vp of VIEWPORTS) {
@@ -319,6 +506,7 @@ try {
       await runRole(browser, role, vp);
     }
   }
+  await measurePanelWith500Users(browser);
 } finally {
   await browser.close();
 }

@@ -107,6 +107,32 @@ var USERS = [
 { userId: 'u-parisa', username: 'parisa', password: 'Learner@123', fullName: 'پریسا رستمی', name: 'پریسا رستمی', email: 'parisa@bimebazar.com', role: 'learner', teams: ['telesales'], status: 'disabled', active: false, mustChangePassword: false }
 ];
 
+['u-hadi','u-maryam','u-omid','u-sara','u-reza','u-mina'].forEach(function (id, i) {
+var u = USERS.find(function (x) { return x.userId === id; });
+if (!u) return;
+u.lastLoginAt = new Date(Date.UTC(2026, 11, 25 - (i % 3), 8 + i, 10, 0)).toISOString();
+u.lastSeenAt = new Date(Date.UTC(2026, 11, 25 - (i % 2), 9 + i, 20, 0)).toISOString();
+});
+var __bulkMatch = (typeof location !== 'undefined') ? /[?&]mockUsers=(\d+)/.exec(location.search || '') : null;
+if (__bulkMatch) {
+var __want = Math.min(2000, parseInt(__bulkMatch[1], 10) || 0);
+for (var __bi = USERS.length; __bi < __want; __bi++) {
+var __n = __bi + 1;
+var __role = (__n % 40 === 0) ? 'team_manager' : 'learner';
+var __teams = TEAMS.filter(function (t, ti) { return ((__n + ti) % 3) !== 0; }).map(function (t) { return t.key; });
+if (!__teams.length) __teams = [TEAMS[__n % TEAMS.length].key];
+USERS.push({
+userId: 'u-bulk-' + __n, username: 'user.' + String(__n).padStart(3, '0'), password: 'Learner@123',
+fullName: 'کاربر آزمایشی ' + __n, name: 'کاربر آزمایشی ' + __n, email: 'user.' + __n + '@bimebazar.com',
+role: __role, teams: __role === 'admin' ? TEAMS.map(function (t) { return t.key; }) : __teams,
+status: (__n % 25 === 0) ? 'disabled' : 'active', active: (__n % 25 !== 0), mustChangePassword: false,
+createdAt: new Date(Date.UTC(2026, 10, 1 + (__n % 25))).toISOString(),
+lastLoginAt: (__n % 4 === 0) ? '' : new Date(Date.UTC(2026, 11, 20 - (__n % 10))).toISOString(),
+lastSeenAt: (__n % 5 === 0) ? '' : new Date(Date.UTC(2026, 11, 21 - (__n % 8))).toISOString()
+});
+}
+}
+
 var ATTEMPTS = [];
 function seedAttempt(email, itemId, score, passed, daysAgo, hour) {
 var quiz = QUIZZES[itemId];
@@ -160,7 +186,7 @@ return TEAMS.filter(function (t) { return ME.role === 'admin' || ME.teams.indexO
 }
 function pubTeam(t) { return { key: t.key, name: t.name, color: t.color, icon: t.icon, id: t.id }; }
 function pubUser() { return { userId: ME.userId, username: ME.username, fullName: ME.fullName || ME.name, name: ME.name, role: ME.role, teams: ME.role === 'admin' ? TEAMS.map(function (t) { return t.key; }) : ME.teams.slice(), status: ME.status || 'active', mustChangePassword: false }; }
-function pubUserRecord(u) { return { userId: u.userId, username: u.username, fullName: u.fullName || u.name, name: u.name, role: u.role, teams: u.role === 'admin' ? TEAMS.map(function (t) { return t.key; }) : (u.teams || []).slice(), status: u.status || 'active', active: u.status !== 'disabled', mustChangePassword: !!u.mustChangePassword, createdAt: u.createdAt || '', lastLoginAt: '', lastSeenAt: '' }; }
+function pubUserRecord(u) { return { userId: u.userId, username: u.username, fullName: u.fullName || u.name, name: u.name, role: u.role, teams: u.role === 'admin' ? TEAMS.map(function (t) { return t.key; }) : (u.teams || []).slice(), status: u.status || 'active', active: u.status !== 'disabled', mustChangePassword: !!u.mustChangePassword, createdAt: u.createdAt || '', lastLoginAt: u.lastLoginAt || '', lastSeenAt: u.lastSeenAt || '' }; }
 function sessionMenus(role) { var m = ['home', 'library', 'progress']; if (role === 'admin' || role === 'team_manager') m.push('reports'); if (role === 'admin') m.push('admin'); return m; }
 function itemById(id) { return ITEMS.find(function (x) { return x.id === id; }) || null; }
 function teamByKey(k) { return TEAMS.find(function (t) { return t.key === k; }) || null; }
@@ -392,14 +418,171 @@ review: z.questions.map(function (x, i) { return { q: x.q, options: x.options.sl
 };
 };
 
+function buildUserPage(options) {
+options = options || {};
+var summary = { total: USERS.length, admin: 0, team_manager: 0, learner: 0, active: 0, disabled: 0 };
+USERS.forEach(function (u) { if (summary[u.role] !== undefined) summary[u.role]++; if (u.status === 'disabled') summary.disabled++; else summary.active++; });
+var search = String(options.search || '').trim().toLowerCase();
+var role = String(options.role || '').trim();
+var team = String(options.team || '').trim();
+var status = String(options.status || '').trim();
+if (status !== 'active' && status !== 'disabled') status = '';
+var allKeys = TEAMS.map(function (t) { return t.key; });
+var list = USERS.filter(function (u) {
+if (search && u.username.indexOf(search) === -1 && String(u.fullName || u.name || '').toLowerCase().indexOf(search) === -1) return false;
+if (role && ['admin', 'team_manager', 'learner'].indexOf(role) !== -1 && u.role !== role) return false;
+if (team && allKeys.indexOf(team) !== -1) {
+var ut = u.role === 'admin' ? allKeys : (u.teams || []);
+if (ut.indexOf(team) === -1) return false;
+}
+if (status && (u.status === 'disabled' ? 'disabled' : 'active') !== status) return false;
+return true;
+});
+list.sort(function (a, b) { return a.username.localeCompare(b.username); });
+var pageSize = 50;
+var totalPages = Math.max(1, Math.ceil(list.length / pageSize));
+var page = Math.max(1, Math.min(totalPages, parseInt(options.page, 10) || 1));
+var start = (page - 1) * pageSize;
+return { users: list.slice(start, start + pageSize).map(pubUserRecord), page: page, pageSize: pageSize, total: list.length, totalPages: totalPages, summary: summary };
+}
+
 API.getAdminData = function () {
 isAdmin();
+var page = buildUserPage({});
 return {
-users: USERS.map(pubUserRecord),
+users: page.users, userSummary: page.summary, usersPage: { page: page.page, pageSize: page.pageSize, total: page.total, totalPages: page.totalPages },
 quizzes: listQuizzesRaw(), paths: flatPaths(),
 teams: TEAMS.map(function (t) { return { key: t.key, name: t.name, icon: t.icon }; }),
 roles: ['admin', 'team_manager', 'learner'], me: ME.userId
 };
+};
+
+API.listUsers = function (options) {
+isAdmin();
+return buildUserPage(options);
+};
+
+function mockPassword() {
+var c = 'bcdfghjkmnpqrstvwxyz', v = 'aeiou', w = '';
+for (var i = 0; i < 3; i++) w += c.charAt(Math.floor(Math.random() * c.length)) + v.charAt(Math.floor(Math.random() * v.length));
+var d = String(1000 + Math.floor(Math.random() * 9000));
+return w + '-' + d;
+}
+API.generatePassword = function () {
+isAdmin();
+return { password: mockPassword() };
+};
+
+function mockNormalizeToken(v) {
+return String(v === null || v === undefined ? '' : v).trim().toLowerCase()
+.replace(/[\u200c\u200d\u200e\u200f]/g, '').replace(/ي/g, 'ی').replace(/ك/g, 'ک').replace(/[\s_\-]+/g, '');
+}
+var MOCK_HEADERS = {
+fullName: ['نامکامل', 'نام', 'نامونامخانوادگی', 'fullname', 'name'],
+username: ['یوزرنیم', 'یوزر', 'نامکاربری', 'username', 'user'],
+password: ['پسورد', 'رمز', 'رمزعبور', 'کلمهعبور', 'password', 'pass'],
+role: ['نقش', 'نقشکاربر', 'role'],
+teams: ['تیمها', 'تیم', 'teams', 'team']
+};
+function mockParseCsv(text) {
+var s = String(text || '').replace(/^\uFEFF/, '');
+var first = (s.split(/\r?\n/).find(function (l) { return l.trim(); }) || '');
+var sep = (first.split(';').length - 1 > first.split(',').length - 1) ? ';' : ',';
+var rows = [], row = [], cell = '', q = false;
+for (var i = 0; i < s.length; i++) {
+var ch = s.charAt(i);
+if (q) {
+if (ch === '"') { if (s.charAt(i + 1) === '"') { cell += '"'; i++; } else q = false; }
+else cell += ch;
+} else if (ch === '"') q = true;
+else if (ch === sep) { row.push(cell); cell = ''; }
+else if (ch === '\r' || ch === '\n') { if (ch === '\r' && s.charAt(i + 1) === '\n') i++; row.push(cell); cell = ''; rows.push(row); row = []; }
+else cell += ch;
+}
+if (cell !== '' || row.length) { row.push(cell); rows.push(row); }
+return rows;
+}
+function mockResolveTeam(tok) {
+var n = String(tok || '').trim().toLowerCase();
+var extra = { 'اکانت': 'account', 'تلهسلز': 'telesales' };
+if (extra[n] && TEAMS.some(function (t) { return t.key === extra[n]; })) return extra[n];
+var t = TEAMS.find(function (x) { return x.key === n || String(x.name).toLowerCase() === n; });
+return t ? t.key : '';
+}
+function mockBuildImport(input) {
+input = input || {};
+var csv = String(input.csvText || '').trim();
+if (!csv) {
+if (String(input.driveUrl || input.driveFileId || '').trim()) err('در پیش‌نمایش فقط متن CSV پشتیبانی می‌شود؛ خواندن فایل درایو در Apps Script واقعی انجام می‌شود.');
+err('متن CSV یا لینک فایل درایو را وارد کنید.');
+}
+var rows = mockParseCsv(csv);
+var empty = function (r) { return !r.some(function (c) { return String(c === null || c === undefined ? '' : c).trim() !== ''; }); };
+var hi = rows.findIndex(function (r) { return !empty(r); });
+if (hi === -1) err('فایل خالی است.');
+var cols = { fullName: -1, username: -1, password: -1, role: -1, teams: -1 };
+rows[hi].forEach(function (cell, i) {
+var k = mockNormalizeToken(cell);
+if (!k) return;
+Object.keys(MOCK_HEADERS).forEach(function (f) { if (cols[f] === -1 && MOCK_HEADERS[f].indexOf(k) !== -1) cols[f] = i; });
+});
+var labels = { fullName: 'نام کامل', username: 'یوزرنیم', password: 'پسورد', role: 'نقش', teams: 'تیم‌ها' };
+var missing = Object.keys(cols).filter(function (f) { return cols[f] === -1; }).map(function (f) { return labels[f]; });
+if (missing.length) err('ستون‌های لازم در فایل وجود ندارد: ' + missing.join('، ') + '.');
+var seen = {};
+var out = [];
+for (var ri = hi + 1; ri < rows.length; ri++) {
+if (empty(rows[ri])) continue;
+var cells = rows[ri];
+var cell = function (idx) { var v = cells[idx]; return v === null || v === undefined ? '' : String(v); };
+var fullName = clean(cell(cols.fullName), 120);
+var username = cell(cols.username).trim().toLowerCase();
+var rawPassword = cell(cols.password).trim();
+var rawRole = cell(cols.role).trim();
+var rawTeams = cell(cols.teams).trim();
+var errors = [];
+if (!fullName) errors.push('نام کامل خالی است.');
+if (!username) errors.push('یوزرنیم خالی است.');
+else if (!/^[a-z0-9.]{3,50}$/.test(username)) errors.push('یوزرنیم بد است: یوزرنیم باید ۳ تا ۵۰ کاراکتر و فقط حروف کوچک انگلیسی، عدد و نقطه باشد.');
+if (username) {
+if (seen[username]) errors.push('یوزرنیم تکراری در فایل است.');
+seen[username] = true;
+if (userByUsername(username)) errors.push('این یوزرنیم قبلاً در سامانه ثبت شده است.');
+}
+if (rawPassword && (rawPassword.length < 8 || rawPassword.length > 100 || !/[A-Za-z]/.test(rawPassword) || !/[0-9]/.test(rawPassword))) errors.push('پسورد باید بین ۸ تا ۱۰۰ کاراکتر و شامل حرف و عدد باشد.');
+var rtok = mockNormalizeToken(rawRole);
+var role2 = !rtok ? 'learner' : (['learner', 'کارشناس', 'کاربر'].indexOf(rtok) !== -1 ? 'learner' : (['team_manager', 'teammanager', 'manager', 'مدیرتیم'].indexOf(rtok) !== -1 ? 'team_manager' : (['admin', 'مدیرسامانه', 'مدیر'].indexOf(rtok) !== -1 ? 'admin' : '')));
+if (!role2) errors.push('نقش نامعتبر است: ' + rawRole);
+var unknown = [], teams = [];
+rawTeams.split(/[,;|،\/\n]+/).map(function (x) { return x.trim(); }).filter(Boolean).forEach(function (tok) {
+var k = mockResolveTeam(tok);
+if (!k) unknown.push(tok); else if (teams.indexOf(k) === -1) teams.push(k);
+});
+if (unknown.length) errors.push('تیم ناشناخته: ' + unknown.join('، '));
+if (role2 === 'admin' && !unknown.length) teams = TEAMS.map(function (t) { return t.key; });
+if (role2 && role2 !== 'admin' && !unknown.length && !teams.length) errors.push('حداقل یک تیم انتخاب کنید.');
+out.push({ rowNumber: ri + 1, fullName: fullName, username: username, password: rawPassword, passwordAuto: !rawPassword, role: role2 || rawRole, teams: teams, status: errors.length ? 'error' : 'valid', action: errors.length ? 'skip' : 'create', errors: errors });
+}
+if (!out.length) err('فایل هیچ ردیف داده‌ای ندارد.');
+return out;
+}
+API.previewUserImport = function (input) {
+isAdmin();
+var rows = mockBuildImport(input);
+return { ok: true, totalRows: rows.length, validCount: rows.filter(function (r) { return r.status === 'valid'; }).length, errorCount: rows.filter(function (r) { return r.status === 'error'; }).length, rows: rows };
+};
+API.importUsers = function (input) {
+isAdmin();
+var rows = mockBuildImport(input);
+var created = [], skipped = [];
+rows.forEach(function (r) {
+if (r.status !== 'valid') { skipped.push(r); return; }
+var pw = r.password || mockPassword();
+var uid = 'u-imp-' + (++TOKEN_SEQ) + '-' + Date.now();
+USERS.push({ userId: uid, username: r.username, password: pw, fullName: r.fullName, name: r.fullName, email: r.username + '@bimebazar.com', role: r.role, teams: r.teams.slice(), status: 'active', active: true, mustChangePassword: true, createdAt: new Date().toISOString(), lastLoginAt: '', lastSeenAt: '' });
+created.push({ rowNumber: r.rowNumber, userId: uid, fullName: r.fullName, username: r.username, password: pw, role: r.role, teams: r.role === 'admin' ? TEAMS.map(function (t) { return t.key; }) : r.teams.slice(), status: 'active' });
+});
+return { ok: true, created: created, skipped: skipped, createdCount: created.length, skippedCount: skipped.length, aborted: false, abortError: '' };
 };
 
 API.getTeamContent = function (teamKey) {
@@ -474,11 +657,11 @@ existing.username = username; existing.fullName = fullName; existing.name = full
 if (pw) existing.password = pw;
 } else {
 var uid = 'u-' + (++TOKEN_SEQ) + '-' + Date.now();
-USERS.push({ userId: uid, username: username, password: pw, fullName: fullName, name: fullName, email: username, role: role2, teams: teams, status: status, active: active, mustChangePassword: true });
+USERS.push({ userId: uid, username: username, password: pw, fullName: fullName, name: fullName, email: username, role: role2, teams: teams, status: status, active: active, mustChangePassword: true, createdAt: new Date().toISOString(), lastLoginAt: '', lastSeenAt: '' });
 existing = USERS[USERS.length - 1];
 }
 if (existing.userId === ME.userId) { ME.fullName = fullName; ME.name = fullName; ME.role = role2; ME.teams = teams; }
-return { ok: true, userId: existing.userId, username: username };
+return { ok: true, userId: existing.userId, username: username, user: pubUserRecord(existing) };
 };
 
 API.deleteUser = function (userId) {
@@ -599,6 +782,8 @@ if (!u || String(u.password) !== String(password || '')) err('یوزر یا پس
 if (u.status !== 'active') err('حساب شما غیرفعال شده است. با مدیر سامانه تماس بگیرید.');
 var token = 'preview-' + (++TOKEN_SEQ) + '-' + Date.now() + '-' + Math.floor(Math.random() * 1e9);
 SESSIONS[token] = { userId: u.userId, username: u.username };
+var nowIso = new Date().toISOString();
+u.lastLoginAt = nowIso; u.lastSeenAt = nowIso;
 ME = u;
 return { ok: true, token: token, user: pubUser(), mustChangePassword: !!u.mustChangePassword };
 };
@@ -625,7 +810,7 @@ var me = requireToken(token); if (me.role !== 'admin') err('شما دسترسی 
 var u = userById(userId); if (!u) err('کاربر پیدا نشود.');
 if (!newPassword || String(newPassword).length < 8 || !/[A-Za-z]/.test(newPassword) || !/[0-9]/.test(newPassword)) err('پسورد باید بین ۸ تا ۱۰۰ کاراکتر و شامل حرف و عدد باشد.');
 u.password = String(newPassword); u.mustChangePassword = true;
-return { ok: true };
+return { ok: true, user: pubUserRecord(u) };
 };
 
 var RAW_API = {};

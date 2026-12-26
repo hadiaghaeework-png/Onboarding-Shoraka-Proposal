@@ -664,7 +664,7 @@ function setUserPassword(token, userId, newPassword) {
   rec.passwordEnc = encryptPassword_(next);
   rec.mustChangePassword = true;
   saveUserRecord_(rec);
-  return { ok: true };
+  return { ok: true, user: publicUserRecord_(rec) };
 }
 
 /* ---------------- کاربران (برای پنل مدیریت و گزارش) ---------------- */

@@ -19,6 +19,10 @@ class FakeRange {
     this.sheet = sheet; this.row = row; this.col = col; this.numRows = numRows; this.numCols = numCols;
   }
   setValues(values) {
+    if (this.sheet.writeFail) {
+      if (this.sheet.writeFail.remaining <= 0) throw new Error('simulated write failure');
+      this.sheet.writeFail.remaining--;
+    }
     for (let r = 0; r < this.numRows; r++) {
       while (this.sheet.data.length < this.row + r) this.sheet.data.push([]);
       const line = this.sheet.data[this.row + r - 1];
@@ -74,6 +78,8 @@ function makeDriveItem(drive, opts) {
     parents: opts.parents || [],
     updated: new Date('2026-12-01T10:00:00Z'),
     size: opts.size || 0,
+    content: opts.content || '',
+    trashed: false,
     fileCount: 0,
     getId: function () { return this.id; },
     getName: function () { return this.name; },
@@ -81,6 +87,14 @@ function makeDriveItem(drive, opts) {
     getParents: function () { return new FakeIterator(this.parents.map(function (p) { return drive.getFileById(p); })); },
     getLastUpdated: function () { return new Date(this.updated.getTime()); },
     getSize: function () { return this.size; },
+    getBlob: function () {
+      const content = String(item.content || '');
+      return {
+        name: item.name, mimeType: item.mimeType, bytes: Array.from(Buffer.from(content, 'utf8')),
+        getDataAsString: function () { return content; }
+      };
+    },
+    setTrashed: function (v) { this.trashed = !!v; return this; },
     getUrl: function () { return 'https://drive.google.com/open?id=' + this.id; }
   };
   if (opts.mimeType === 'application/vnd.google-apps.folder') {
@@ -120,6 +134,13 @@ class FakeDrive {
   addFile(name, mimeType, parentId, forcedId, size) {
     const id = forcedId || this.nextId('file');
     const item = makeDriveItem(this, { id: id, name: name, mimeType: mimeType, parents: parentId ? [parentId] : [], size: size || 1024 });
+    this.items.set(id, item);
+    return item;
+  }
+  addTextFile(name, text, mimeType, parentId, forcedId) {
+    const id = forcedId || this.nextId('file');
+    const content = String(text || '');
+    const item = makeDriveItem(this, { id: id, name: name, mimeType: mimeType || 'text/csv', parents: parentId ? [parentId] : [], size: Buffer.byteLength(content, 'utf8'), content: content });
     this.items.set(id, item);
     return item;
   }
@@ -198,7 +219,29 @@ function createEnv() {
     },
     base64Decode: function (s) { return Array.from(Buffer.from(String(s || ''), 'base64')); },
     newBlob: function (bytes, mime, name) { return { bytes: bytes, mimeType: mime, name: name }; },
-    formatDate: function (date) { return date.toISOString().slice(0, 10); }
+    formatDate: function (date) { return date.toISOString().slice(0, 10); },
+    parseCsv: function (text, delimiter) {
+      const sep = delimiter || ',';
+      const s = String(text || '');
+      const rows = [];
+      let row = [], cell = '', inQuotes = false;
+      for (let i = 0; i < s.length; i++) {
+        const ch = s.charAt(i);
+        if (inQuotes) {
+          if (ch === '"') {
+            if (s.charAt(i + 1) === '"') { cell += '"'; i++; }
+            else inQuotes = false;
+          } else cell += ch;
+        } else if (ch === '"') inQuotes = true;
+        else if (ch === sep) { row.push(cell); cell = ''; }
+        else if (ch === '\r' || ch === '\n') {
+          if (ch === '\r' && s.charAt(i + 1) === '\n') i++;
+          row.push(cell); cell = ''; rows.push(row); row = [];
+        } else cell += ch;
+      }
+      if (cell !== '' || row.length) { row.push(cell); rows.push(row); }
+      return rows;
+    }
   };
 
   const mailApp = {
@@ -222,7 +265,7 @@ function createEnv() {
   };
 
   const ctx = vm.createContext(sandbox);
-  const source = ['Code.gs', 'Auth.gs', 'Learning.gs', 'Admin.gs']
+  const source = ['Code.gs', 'Auth.gs', 'Learning.gs', 'Admin.gs', 'Users.gs']
     .map(function (f) { return fs.readFileSync(path.join(ROOT, f), 'utf8'); })
     .join('\n');
   vm.runInContext(source, ctx, { filename: 'server-bundle.js' });
@@ -231,7 +274,8 @@ function createEnv() {
   const TOKEN_FUNCS = ['getBootstrap', 'getHome', 'getLibraryPage', 'markViewed', 'getQuiz', 'submitQuiz',
     'getMyProgress', 'getAdminData', 'getTeamContent', 'getQuizAdmin', 'saveQuiz', 'deleteQuiz', 'saveUser',
     'deleteUser', 'getTeamPath', 'savePath', 'uploadContent', 'archiveAttempts', 'sendReminderEmails',
-    'getReports', 'getSession', 'doLogout', 'changePassword', 'getUserPassword', 'setUserPassword'];
+    'getReports', 'getSession', 'doLogout', 'changePassword', 'getUserPassword', 'setUserPassword',
+    'listUsers', 'generatePassword', 'previewUserImport', 'importUsers'];
   TOKEN_FUNCS.forEach(function (name) {
     if (typeof ctx[name] !== 'function') return;
     raw[name] = ctx[name];

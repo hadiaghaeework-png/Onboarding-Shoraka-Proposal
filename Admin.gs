@@ -8,10 +8,12 @@ function getAdminData(token) {
   const user = getUserContext_(token);
   requireAdmin_(user);
 
-  const userList = listUserRecords_().map(publicUserRecord_);
+  const page = queryUsersPage_({});
 
   return {
-    users: userList,
+    users: page.users,
+    userSummary: page.summary,
+    usersPage: { page: page.page, pageSize: page.pageSize, total: page.total, totalPages: page.totalPages },
     quizzes: listQuizzesRaw_(),
     paths: loadPathRows_(),
     teams: TEAM_CONFIG.map(function (t) { return { key: t.key, name: t.name, icon: t.icon }; }),
@@ -174,7 +176,7 @@ function saveUser(token, payload) {
     saved = saveUserRecord_(rec);
   });
 
-  return { ok: true, userId: saved.userId, username: saved.username };
+  return { ok: true, userId: saved.userId, username: saved.username, user: publicUserRecord_(saved) };
 }
 
 function deleteUser(token, userId) {

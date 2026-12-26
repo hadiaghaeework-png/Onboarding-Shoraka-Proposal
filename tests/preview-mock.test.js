@@ -186,6 +186,40 @@ test('پیش‌نمایش: مدیریت آزمون، کاربر، مسیر، ب�
   assert.equal(api.archiveAttempts(12).ok, true);
 });
 
+test('پیش‌نمایش: پنل کاربران، فیلتر، ورود گروهی و پسورد ساخته‌شده', () => {
+  const { api, raw } = loadMock('admin');
+  const page = api.listUsers({ page: 1 });
+  assert.equal(page.pageSize, 50);
+  assert.ok(page.total >= 7);
+  assert.ok(page.users.length <= 50);
+  assert.equal('passwordHash' in page.users[0], false);
+  assert.ok(page.summary.total >= 7);
+  const s = api.listUsers({ search: 'sara' });
+  assert.ok(s.total >= 1);
+  const learnerOnly = api.listUsers({ role: 'learner' });
+  assert.ok(learnerOnly.users.every((u) => u.role === 'learner'));
+  assert.equal(api.listUsers({ team: 'bnpl', role: 'admin' }).total, 1);
+  assert.match(api.generatePassword().password, /^[a-z]{6}-[0-9]{4}$/);
+
+  const csv = 'نام کامل,یوزرنیم,پسورد,نقش,تیم‌ها\nمونا تست,mock.new,,کارشناس,"account, mlm"\nتکراری,sara,Learner@123,کارشناس,account\n';
+  const pv = api.previewUserImport({ csvText: csv });
+  assert.equal(pv.validCount, 1);
+  assert.equal(pv.errorCount, 1);
+  assert.equal(pv.rows[0].passwordAuto, true);
+  const res = api.importUsers({ csvText: csv });
+  assert.equal(res.createdCount, 1);
+  assert.equal(res.skippedCount, 1);
+  const login = raw.doLogin('mock.new', res.created[0].password);
+  assert.equal(raw.getSession(login.token).role, 'learner');
+  assert.equal(api.listUsers({ search: 'مونا' }).total, 1);
+  assert.equal(api.listUsers({ search: 'mock.new' }).total, 1);
+
+  const learner = loadMock('learner');
+  assert.throws(() => learner.api.listUsers({}), /دسترسی/);
+  assert.throws(() => learner.api.previewUserImport({ csvText: csv }), /دسترسی/);
+  assert.throws(() => learner.api.importUsers({ csvText: csv }), /دسترسی/);
+});
+
 test('پیش‌نمایش: ورود با یوزر و پسورد، توکن نامعتبر و کاربر غیرفعال', () => {
   const { raw } = loadMock('admin');
   assert.throws(() => raw.getBootstrap('bad-token'), /AUTH_EXPIRED/);

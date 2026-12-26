@@ -139,7 +139,8 @@ function renderIndex() {
 const ALLOWED = ['doLogin', 'doLogout', 'getSession', 'changePassword', 'getUserPassword', 'setUserPassword',
   'getBootstrap', 'getHome', 'getLibraryPage', 'getQuiz', 'submitQuiz', 'getMyProgress',
   'markViewed', 'getTeamPath', 'getAdminData', 'getTeamContent', 'getQuizAdmin', 'saveQuiz', 'deleteQuiz',
-  'saveUser', 'deleteUser', 'savePath', 'uploadContent', 'archiveAttempts', 'sendReminderEmails', 'getReports'];
+  'saveUser', 'deleteUser', 'savePath', 'uploadContent', 'archiveAttempts', 'sendReminderEmails', 'getReports',
+  'listUsers', 'generatePassword', 'previewUserImport', 'importUsers'];
 
 function callFn(fn, args) {
   if (ALLOWED.indexOf(fn) === -1) throw new Error('تابع مجاز نیست: ' + fn);

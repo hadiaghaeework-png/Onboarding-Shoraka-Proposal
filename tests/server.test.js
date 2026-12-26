@@ -5,7 +5,11 @@
 'use strict';
 const test = require('node:test');
 const assert = require('node:assert/strict');
+const fs = require('node:fs');
+const path = require('node:path');
 const { createEnv } = require('./apps-script-mock');
+const FIXTURES = path.join(__dirname, 'fixtures');
+const fixture = function (name) { return fs.readFileSync(path.join(FIXTURES, name), 'utf8'); };
 
 const ADMIN = 'hadi@bimebazar.com';
 const SARA = 'sara@bimebazar.com';       // learner: account, mlm
@@ -687,6 +691,10 @@ test('همه توابع عمومی برای کاربر ناشناس خطای د�
     function () { env.ctx.deleteQuiz('acctFile0001'); },
     function () { env.ctx.saveUser({}); },
     function () { env.ctx.deleteUser('x@y.com'); },
+    function () { env.ctx.listUsers({}); },
+    function () { env.ctx.generatePassword(); },
+    function () { env.ctx.previewUserImport({ csvText: fixture('valid.csv') }); },
+    function () { env.ctx.importUsers({ csvText: fixture('valid.csv') }); },
     function () { env.ctx.savePath({}); },
     function () { env.ctx.uploadContent({}); },
     function () { env.ctx.archiveAttempts(12); },
@@ -711,4 +719,204 @@ test('مدیریت آزمون خراب: خواندن جدول آزمون‌ها 
   // آیتم خراب جلوی دیدن کتابخانه را نمی‌گیرد
   const page = env.ctx.getLibraryPage('', '', '', 'all', 'account');
   assert.equal(page.items.length >= 1, true);
+});
+
+/* ---------------- پنل کاربران: فهرست، فیلتر و اجرای گروهی ---------------- */
+
+test('listUsers: صفحه‌بندی ۵۰تایی، جست‌وجوی نام/یوزرنیم، فیلتر تیم/نقش/وضعیت و شمارش نقش‌ها', function () {
+  const env = world();
+  env.setEmail(ADMIN);
+  const all = env.ctx.listUsers({});
+  assert.equal(all.pageSize, 50);
+  assert.equal(all.total, 5);
+  assert.equal(all.users.length, 5);
+  assert.equal(all.summary.total, 5);
+  assert.equal(all.summary.admin, 1);
+  assert.equal(all.summary.team_manager, 1);
+  assert.equal(all.summary.learner, 3);
+  assert.equal(all.summary.disabled, 1);
+  assert.equal('passwordHash' in all.users[0], false);
+  assert.ok('lastLoginAt' in all.users[0] && 'lastSeenAt' in all.users[0]);
+
+  assert.equal(env.ctx.listUsers({ search: 'سارا' }).total, 1);
+  assert.equal(env.ctx.listUsers({ search: 'REZA' }).total, 1);
+  assert.equal(env.ctx.listUsers({ role: 'team_manager' }).total, 1);
+  assert.equal(env.ctx.listUsers({ status: 'disabled' }).total, 1);
+  assert.equal(env.ctx.listUsers({ team: 'account' }).total, 4); // مدیر همه تیم‌ها + سارا + مدیر تیم + غیرفعال
+  assert.equal(env.ctx.listUsers({ team: 'mlm', role: 'learner' }).total, 2);
+  assert.equal(env.ctx.listUsers({ search: 'هیچ‌کس' }).total, 0);
+});
+
+test('پیش‌نمایش ورود گروهی: ردیف‌های معتبر، تکراری، یوزرنیم بد، تیم ناشناخته، نقش نامعتبر و ستون ناقص', function () {
+  const env = world();
+  env.setEmail(ADMIN);
+  const ok = env.ctx.previewUserImport({ csvText: fixture('valid.csv') });
+  assert.equal(ok.totalRows, 3);
+  assert.equal(ok.validCount, 3);
+  assert.equal(ok.errorCount, 0);
+  const z = ok.rows[0];
+  assert.equal(z.username, 'zahra.k');
+  assert.equal(z.role, 'learner');
+  assert.equal(z.passwordAuto, false);
+  assert.deepEqual(Array.from(z.teams), ['account', 'mlm']);
+  assert.equal(ok.rows[1].passwordAuto, true);
+  assert.equal(ok.rows[2].role, 'learner'); // نقش خالی
+  assert.equal(env.sheet('Users').getLastRow(), 6); // پیش‌نمایش چیزی نمی‌سازد
+
+  const bad = env.ctx.previewUserImport({ csvText: fixture('invalid-rows.csv') });
+  assert.equal(bad.validCount, 1);
+  assert.equal(bad.errorCount, 4);
+  const reasons = bad.rows.map(function (r) { return r.errors.join(' '); }).join(' | ');
+  assert.match(reasons, /یوزرنیم بد/);
+  assert.match(reasons, /تیم ناشناخته: تیم‌ناموجود/);
+  assert.match(reasons, /نقش نامعتبر/);
+  assert.match(reasons, /پسورد باید/);
+
+  const dup = env.ctx.previewUserImport({ csvText: fixture('duplicate.csv') });
+  assert.equal(dup.validCount, 1);
+  assert.equal(dup.errorCount, 2);
+  assert.match(dup.rows[1].errors.join(' '), /تکراری در فایل/);
+  assert.match(dup.rows[2].errors.join(' '), /قبلاً در سامانه/);
+
+  assert.throws(function () { env.ctx.previewUserImport({ csvText: fixture('missing-columns.csv') }); }, /ستون.*تیم‌ها/);
+  assert.throws(function () { env.ctx.previewUserImport({ csvText: '' }); }, /متن CSV یا لینک/);
+  assert.throws(function () { env.ctx.previewUserImport({ csvText: 'نام کامل,یوزرنیم,پسورد,نقش,تیم‌ها\n' }); }, /هیچ ردیف/);
+
+  // سرستون انگلیسی
+  const en = env.ctx.previewUserImport({ csvText: 'fullName,username,password,role,teams\nکاربر تست,test.user,,Team Manager,MLM\n' });
+  assert.equal(en.validCount, 1);
+  assert.equal(en.rows[0].role, 'team_manager');
+  assert.deepEqual(Array.from(en.rows[0].teams), ['mlm']);
+});
+
+test('ورود گروهی از فایل CSV درایو با لینک یا شناسه', function () {
+  const env = world();
+  env.setEmail(ADMIN);
+  env.drive.addTextFile('users-import.csv', fixture('valid.csv'), 'text/csv', null, 'csvFile0001');
+  const res = env.ctx.previewUserImport({ driveUrl: 'https://drive.google.com/file/d/csvFile0001/view?usp=sharing' });
+  assert.equal(res.validCount, 3);
+  assert.equal(env.ctx.previewUserImport({ driveFileId: 'csvFile0001' }).validCount, 3);
+  assert.throws(function () { env.ctx.previewUserImport({ driveUrl: 'https://drive.google.com/file/d/noSuchFile99/view' }); }, /پیدا نشد|دسترسی/);
+  assert.throws(function () { env.ctx.previewUserImport({ driveUrl: 'not a link' }); }, /لینک یا شناسه/);
+});
+
+test('importUsers: ساخت کاربران معتبر، پسورد ساخته‌شده قابل ورود، رد تکراری و خطادار، یوزرنیم کوچک', function () {
+  const env = world();
+  env.setEmail(ADMIN);
+  const res = env.ctx.importUsers({ csvText: fixture('valid.csv') });
+  assert.equal(res.createdCount, 3);
+  assert.equal(res.skippedCount, 0);
+  assert.equal(res.aborted, false);
+  assert.equal(env.sheet('Users').getLastRow(), 9); // ۵ کاربر + ۳ کاربر جدید + سرستون
+
+  const ali = res.created.find(function (c) { return c.username === 'ali.m'; });
+  assert.equal(ali.role, 'team_manager');
+  assert.match(ali.password, /^[a-z]{6}-[0-9]{4}$/);
+  const maryam = res.created.find(function (c) { return c.username === 'maryam.new'; });
+  assert.equal(maryam.role, 'learner');
+  assert.deepEqual(Array.from(maryam.teams), ['bnpl']);
+  assert.match(maryam.password, /^[a-z]{6}-[0-9]{4}$/);
+
+  // پسورد ساخته‌شده ذخیره شده و کاربر می‌تواند وارد شود
+  const login = env.raw.doLogin('ali.m', ali.password);
+  assert.equal(login.user.username, 'ali.m');
+  assert.equal(login.mustChangePassword, true);
+  assert.equal(env.raw.doLogin('maryam.new', maryam.password).user.role, 'learner');
+  assert.equal(env.raw.doLogin('zahra.k', 'Kiwi-4821').user.username, 'zahra.k');
+
+  // دوباره همان فایل: همه یوزرنیم‌ها تکراری‌اند و چیزی ساخته نمی‌شود
+  env.setEmail(ADMIN);
+  const again = env.ctx.importUsers({ csvText: fixture('valid.csv') });
+  assert.equal(again.createdCount, 0);
+  assert.equal(again.skippedCount, 3);
+  assert.match(again.skipped[0].errors.join(' '), /قبلاً در سامانه/);
+
+  // ردیف‌های خطادار ساخته نمی‌شوند و دلیل کنار ردیف می‌ماند
+  const bad = env.ctx.importUsers({ csvText: fixture('invalid-rows.csv') });
+  assert.equal(bad.createdCount, 1);
+  assert.equal(bad.skippedCount, 4);
+  assert.match(bad.skipped.map(function (s) { return s.errors.join(' '); }).join(' | '), /تیم ناشناخته/);
+});
+
+test('importUsers: خطای وسط ذخیره‌سازی متوقف می‌شود و ردیف‌های ساخته‌شده گزارش می‌شوند', function () {
+  const env = world();
+  env.setEmail(ADMIN);
+  const lines = ['نام کامل,یوزرنیم,پسورد,نقش,تیم‌ها'];
+  for (let i = 1; i <= 30; i++) lines.push('کاربر ' + i + ',user.imp.' + i + ',,کارشناس,account');
+  env.sheet('Users').writeFail = { remaining: 2 }; // یک ثبت lastSeenAt، دسته اول (۲۵ نفر) نوشته می‌شود، دسته دوم خطا می‌دهد
+  const res = env.ctx.importUsers({ csvText: lines.join('\n') });
+  delete env.sheet('Users').writeFail;
+  assert.equal(res.aborted, true);
+  assert.equal(res.createdCount, 25);
+  assert.equal(res.skippedCount, 5);
+  assert.ok(res.abortError);
+  assert.equal(res.skipped.every(function (s) { return /خطای ذخیره‌سازی/.test(s.errors.join(' ')); }), true);
+  assert.equal(env.raw.doLogin('user.imp.1', res.created[0].password).user.username, 'user.imp.1');
+  assert.throws(function () { env.raw.doLogin('user.imp.26', 'whatever1'); }, /یوزر یا پسورد اشتباه/);
+  // ۵ ردیف باقی‌مانده هنوز ساخته نشده‌اند و در پیش‌نمایش بعدی معتبرند
+  env.setEmail(ADMIN);
+  const next = env.ctx.previewUserImport({ csvText: lines.join('\n') });
+  assert.equal(next.validCount, 5);
+  assert.equal(next.errorCount, 25);
+});
+
+test('دسترسی غیرمدیر به توابع پنل کاربران و ورود گروهی رد می‌شود', function () {
+  const env = world();
+  env.setEmail(MANAGER);
+  assert.match(codeOf(function () { env.ctx.listUsers({}); }), /دسترسی لازم/);
+  assert.match(codeOf(function () { env.ctx.generatePassword(); }), /دسترسی لازم/);
+  assert.match(codeOf(function () { env.ctx.previewUserImport({ csvText: fixture('valid.csv') }); }), /دسترسی لازم/);
+  assert.match(codeOf(function () { env.ctx.importUsers({ csvText: fixture('valid.csv') }); }), /دسترسی لازم/);
+  env.setEmail(SARA);
+  assert.match(codeOf(function () { env.ctx.listUsers({}); }), /دسترسی لازم/);
+
+  env.setEmail(ADMIN);
+  const gen = env.ctx.generatePassword();
+  assert.match(gen.password, /^[a-z]{6}-[0-9]{4}$/);
+});
+
+test('بودجه عملکرد: فهرست و فیلتر با ۵۰۰ کاربر مصنوعی سریع است و فقط ۵۰ ردیف برمی‌گرداند', function () {
+  const env = world();
+  env.setEmail(ADMIN);
+  const sheet = env.sheet('Users');
+  const rows = [];
+  const roles = ['learner', 'learner', 'learner', 'team_manager', 'admin'];
+  const keys = ['account', 'mlm', 'bnpl', 'telesales'];
+  for (let i = 1; i <= 500; i++) {
+    rows.push([
+      'u-perf-' + i, 'کاربر آزمایشی ' + i, 'user.perf.' + String(i).padStart(3, '0'),
+      '0'.repeat(64), '0'.repeat(32), 'v1:dummy', roles[i % roles.length],
+      keys[i % keys.length], i % 20 === 0 ? 'disabled' : 'active', false,
+      '2026-01-01T00:00:00.000Z', '', ''
+    ]);
+  }
+  sheet.getRange(sheet.getLastRow() + 1, 1, rows.length, 13).setValues(rows);
+  env.clearCache();
+  env.setEmail(ADMIN);
+
+  const t0 = performance.now();
+  const cold = env.ctx.listUsers({ page: 1 });
+  const t1 = performance.now();
+  const cached = env.ctx.listUsers({ page: 2, role: 'learner', team: 'account' });
+  const t2 = performance.now();
+  const t3 = performance.now();
+  const adminData = env.ctx.getAdminData();
+  const t4 = performance.now();
+
+  assert.equal(cold.total, 505);
+  assert.equal(cold.users.length, 50);
+  assert.equal(cold.totalPages, 11);
+  assert.equal(cold.summary.total, 505);
+  assert.equal(cold.summary.admin + cold.summary.team_manager + cold.summary.learner, 505);
+  assert.ok(cached.users.length > 0 && cached.users.length <= 50);
+  assert.ok(cached.total > 50 && cached.total < 505);
+  assert.equal(cached.page, 2);
+  assert.ok(cached.users.every(function (u) { return u.role === 'learner' && u.teams.indexOf('account') !== -1; }));
+  assert.equal(adminData.users.length, 50);
+  const coldMs = Math.round((t1 - t0) * 10) / 10;
+  const cachedMs = Math.round((t2 - t1) * 10) / 10;
+  const adminMs = Math.round((t4 - t3) * 10) / 10;
+  console.log('# perf listUsers cold=' + coldMs + 'ms cached+filter=' + cachedMs + 'ms getAdminData=' + adminMs + 'ms');
+  assert.ok(coldMs < 1000, 'listUsers cold took ' + coldMs + 'ms');
+  assert.ok(cachedMs < 300, 'listUsers cached took ' + cachedMs + 'ms');
 });
