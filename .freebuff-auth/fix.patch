@@ -1,12 +1,13 @@
 diff --git a/Styles.html b/Styles.html
-index f4d3b1b..b65b5a0 100644
+index f4d3b1b..48cb358 100644
 --- a/Styles.html
 +++ b/Styles.html
-@@ -422,8 +422,10 @@
+@@ -422,8 +422,11 @@
      .tu-text strong{font-size:12px;font-weight:800;color:var(--c-text);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;max-width:130px}
      .tu-text small{font-size:10.5px;color:var(--c-muted);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;max-width:130px}
      @media (max-width:560px){
 +      .topbar{gap:8px}
++      .topbar-title p{font-size:10.5px}
 +      .tu-avatar{display:none}
        .tu-text small{display:none}
 -      .tu-text strong{max-width:72px}
