@@ -532,7 +532,7 @@ function renderItems(items) {
 
 function markViewed(id) {
   callServer('markViewed', id).then(function () {
-    if (state.home) {
+    if (state.home && Array.isArray(state.home.path)) {
       var item = state.home.path.find(function (x) { return x.itemId === id; });
       if (item && item.status === 'todo') {
         item.status = 'progress';
