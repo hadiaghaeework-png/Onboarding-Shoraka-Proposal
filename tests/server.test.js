@@ -589,6 +589,48 @@ test('گزارش‌ها: جمع‌بندی، فیلتر تیم و محدودیت
   assert.match(codeOf(function () { env.ctx.getReports('all'); }), /دسترسی لازم/);
 });
 
+test('خانه مدیر و مدیر تیم: داشبورد تیمی بدون مسیر و آزمون شخصی', function () {
+  const env = world();
+  env.setEmail(SARA);
+  env.ctx.submitQuiz('acctFile0001', [0, 1, 0, 1]); // قبول در account
+  env.setEmail(REZA);
+  env.ctx.submitQuiz('mlmFile00001', [0, 0, 0, 0]); // رد در mlm
+
+  env.setEmail(SARA);
+  const learner = env.ctx.getHome();
+  assert.equal(learner.dashboard, undefined);
+  assert.ok(learner.path.length >= 1);
+
+  env.setEmail(ADMIN);
+  const admin = env.ctx.getHome();
+  assert.equal(admin.dashboard.scope, 'admin');
+  assert.equal(admin.path, undefined);
+  assert.equal(admin.nextTasks, undefined);
+  assert.equal(admin.dashboard.teams.length, 4);
+  assert.equal(admin.dashboard.totals.experts, 3);
+  assert.equal(admin.dashboard.totals.active, 2);
+  assert.equal(admin.dashboard.totals.activePercent, 67);
+  assert.equal(admin.dashboard.totals.attempts, 2);
+  const account = admin.dashboard.teams.find(function (t) { return t.key === 'account'; });
+  assert.equal(account.experts, 2);
+  assert.equal(account.activePercent, 50);
+  assert.equal(account.progress, 50);
+  assert.equal(account.passed, 1);
+  assert.equal(admin.dashboard.lagging.length >= 1, true);
+  assert.equal(admin.dashboard.lagging[0].progress <= admin.dashboard.lagging[admin.dashboard.lagging.length - 1].progress, true);
+  assert.equal(admin.dashboard.recent.length, 2);
+  assert.equal(admin.dashboard.recent.some(function (r) { return r.team === 'mlm'; }), true);
+
+  env.setEmail(MANAGER);
+  const mgr = env.ctx.getHome();
+  assert.equal(mgr.dashboard.scope, 'team_manager');
+  assert.equal(mgr.path, undefined);
+  assert.deepEqual(Array.from(mgr.dashboard.teams.map(function (t) { return t.key; })), ['account']);
+  assert.equal(mgr.dashboard.totals.teams, 1);
+  assert.equal(mgr.dashboard.totals.attempts, 1);
+  assert.equal(mgr.dashboard.teams[0].progress, 50);
+});
+
 test('getAdminData و getTeamContent: فقط نقش‌های مجاز', function () {
   const env = world();
   env.setEmail(SARA);

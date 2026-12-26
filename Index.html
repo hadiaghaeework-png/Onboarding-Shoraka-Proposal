@@ -131,27 +131,39 @@
         <div class="hero-card" id="homeHero">
           <div class="hero-main">
             <p class="eyebrow" id="homeGreet">سلام</p>
-            <h2>مسیر یادگیری شما</h2>
+            <h2 id="homeHeroTitle">مسیر یادگیری شما</h2>
             <p id="homeHeroText">در حال آماده‌سازی...</p>
             <button type="button" class="btn btn-light" id="continueBtn">شروع یادگیری</button>
           </div>
           <div class="ring" id="homeRing">
             <svg viewBox="0 0 100 100" aria-hidden="true"><circle class="track" cx="50" cy="50" r="42"/><circle class="bar" id="homeRingBar" cx="50" cy="50" r="42" stroke-dasharray="263.9" stroke-dashoffset="263.9"/></svg>
-            <div class="ring-text"><span id="homeRingText">۰٪</span><small>تکمیل مسیر</small></div>
+            <div class="ring-text"><span id="homeRingText">۰٪</span><small id="homeRingLabel">تکمیل مسیر</small></div>
           </div>
         </div>
         <div class="stat-grid" id="homeStats"></div>
-        <section class="card">
+        <section class="card" id="homeNextCard">
           <div class="card-head"><h3>کارهای بعدی</h3><span class="pill brand" id="nextCount">—</span></div>
           <div id="nextTasks" class="row-list"></div>
         </section>
-        <section class="card">
+        <section class="card" id="homeTeamsCard">
           <div class="card-head"><h3>تیم‌های من</h3><button type="button" class="link" data-view="library">همه تیم‌ها<svg class="ico ico-sm"><use href="#i-left"/></svg></button></div>
           <div id="homeTeams" class="team-grid"></div>
         </section>
-        <section class="card">
+        <section class="card" id="homeRecentCard">
           <div class="card-head"><h3>فعالیت اخیر</h3></div>
           <div id="homeRecent"></div>
+        </section>
+        <section class="card" id="dashTeamsCard" hidden>
+          <div class="card-head"><h3>وضعیت تیم‌ها</h3><span class="muted">درصد پیشرفت بر اساس کارشناسانی که دست‌کم یک آزمون تیم را قبول شده‌اند</span></div>
+          <div id="dashTeams" class="row-list"></div>
+        </section>
+        <section class="card" id="dashLaggingCard" hidden>
+          <div class="card-head"><h3>تیم‌های عقب‌تر</h3><span class="muted">کمترین پیشرفت یادگیری</span></div>
+          <div id="dashLagging" class="row-list"></div>
+        </section>
+        <section class="card" id="dashRecentCard" hidden>
+          <div class="card-head"><h3>آخرین فعالیت‌ها</h3></div>
+          <div id="dashRecent"></div>
         </section>
       </section>
 

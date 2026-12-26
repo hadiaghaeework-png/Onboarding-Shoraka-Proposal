@@ -149,8 +149,9 @@
     .ring circle{fill:none;stroke-width:9;stroke-linecap:round}
     .ring .track{stroke:rgba(255,255,255,.22)}
     .ring .bar{stroke:#fff;transition:stroke-dashoffset .6s var(--ease)}
-    .ring .ring-text{position:absolute;inset:0;display:grid;place-items:center;font-weight:800;font-size:17px;text-align:center;line-height:1.2}
-    .ring .ring-text small{display:block;font-size:9.5px;font-weight:500;color:#dfe3ff}
+    .ring .ring-text{position:absolute;inset:15px;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:1px;font-weight:800;font-size:16px;text-align:center;line-height:1;overflow:hidden}
+    .ring .ring-text span{display:block;max-width:100%;white-space:nowrap;font-variant-numeric:tabular-nums}
+    .ring .ring-text small{display:block;max-width:100%;white-space:nowrap;font-size:9px;font-weight:500;line-height:1.1;color:#dfe3ff}
     .ring.dark .track{stroke:var(--c-surface-3)}
     .ring.dark .bar{stroke:var(--c-primary)}
     .stat-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px}
@@ -184,6 +185,13 @@
     .activity-row:last-child{border-bottom:0}
     .activity-row .a-main{flex:1;min-width:140px;overflow-wrap:anywhere}
     .activity-row small{color:var(--c-muted);font-size:11px;display:block}
+    .dash-team{border:1px solid var(--c-border);border-radius:var(--r-md);padding:12px;background:var(--c-surface-2);display:grid;gap:8px}
+    .dash-team-top{display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap}
+    .dash-team-top strong{font-size:13.5px;overflow-wrap:anywhere}
+    .dash-team .user-meta{margin-top:0}
+    .dash-lag-row{display:flex;align-items:center;gap:10px;padding:10px 12px;border:1px solid var(--c-border);border-radius:var(--r-md);background:var(--c-surface-2);flex-wrap:wrap}
+    .dash-lag-row .d-main{flex:1;min-width:140px;font-size:13px;font-weight:700;overflow-wrap:anywhere}
+    .dash-lag-row small{display:block;color:var(--c-muted);font-size:11.5px;font-weight:400}
 
     /* ---------- کتابخانه ---------- */
     .toolbar{display:flex;align-items:center;gap:10px;flex-wrap:wrap}
@@ -246,7 +254,7 @@
     .ring-score .track{stroke:var(--c-surface-3)}
     .ring-score .bar.ok{stroke:var(--c-ok)}
     .ring-score .bar.bad{stroke:var(--c-danger)}
-    .ring-score .val{position:absolute;inset:0;display:grid;place-items:center;font-size:26px;font-weight:800}
+    .ring-score .val{position:absolute;inset:18px;display:flex;align-items:center;justify-content:center;font-size:25px;font-weight:800;line-height:1;overflow:hidden;white-space:nowrap;font-variant-numeric:tabular-nums}
     .review-list{display:grid;gap:10px;width:100%;text-align:right}
     .review-item{border:1px solid var(--c-border);border-radius:var(--r-md);padding:12px;background:var(--c-surface-2)}
     .review-item .rq{font-size:13px;font-weight:700;line-height:1.9;margin-bottom:8px;display:flex;gap:8px;align-items:flex-start}

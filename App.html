@@ -261,7 +261,18 @@ function loadHome() {
 }
 
 function renderHome(data) {
+  if (data.dashboard) { renderHomeDashboard(data); return; }
   var s = data.stats;
+  $('homeHeroTitle').textContent = 'مسیر یادگیری شما';
+  $('homeRingLabel').textContent = 'تکمیل مسیر';
+  $('continueBtn').hidden = false;
+  $('homeNextCard').hidden = false;
+  $('homeTeamsCard').hidden = false;
+  $('homeRecentCard').hidden = false;
+  $('dashTeamsCard').hidden = true;
+  $('dashLaggingCard').hidden = true;
+  $('dashRecentCard').hidden = true;
+  if ($('pageSub')) $('pageSub').textContent = 'خلاصه مسیر یادگیری شما';
   $('homeGreet').textContent = 'سلام، ' + (data.user.name || 'دوست من') + ' 👋';
   var pct = s.pathPercent || 0;
   var r = ringSvg(pct, null, 42);
@@ -298,6 +309,66 @@ function renderHome(data) {
           '<div class="a-main">' + esc(a.itemName || 'آزمون') + '<small>' + faNum(a.score) + '٪ • ' + esc(faDateTime(a.at)) + '</small></div></div>';
       }).join('')
     : '<p class="muted">هنوز در آزمونی شرکت نکرده‌اید. از کتابخانه یک آزمون شروع کنید.</p>';
+}
+
+function renderHomeDashboard(data) {
+  var d = data.dashboard;
+  var t = d.totals || {};
+  var isAdmin = d.scope === 'admin';
+  $('homeGreet').textContent = 'سلام، ' + (data.user.name || 'مدیر') + ' 👋';
+  $('homeHeroTitle').textContent = isAdmin ? 'داشبورد مدیریتی' : 'وضعیت تیم من';
+  $('homeRingLabel').textContent = isAdmin ? 'پیشرفت تیم‌ها' : 'پیشرفت تیم';
+  $('homeHeroText').textContent = isAdmin
+    ? (faNum(t.experts) + ' کارشناس در ' + faNum(t.teams) + ' تیم؛ ' + faPct(t.activePercent) + ' کارشناسان فعال هستند.')
+    : (faNum(t.experts) + ' کارشناس در ' + faNum(t.teams) + ' تیم شما؛ ' + faPct(t.activePercent) + ' کارشناسان فعال هستند.');
+  $('continueBtn').hidden = true;
+  var pct = t.progress || 0;
+  var r = ringSvg(pct, null, 42);
+  var bar = $('homeRingBar');
+  if (bar) { bar.setAttribute('stroke-dasharray', r.c.toFixed(1)); bar.setAttribute('stroke-dashoffset', r.offset.toFixed(1)); }
+  $('homeRingText').textContent = faPct(pct);
+  if ($('pageSub')) $('pageSub').textContent = isAdmin ? 'خلاصه وضعیت تیم‌ها و کارشناسان' : 'پیشرفت یادگیری تیم‌های شما';
+
+  $('homeStats').innerHTML =
+    '<div class="stat"><span class="stat-ico">' + ico('users') + '</span><div><small>' + (isAdmin ? 'تیم‌ها' : 'تیم‌های من') + '</small><strong>' + faNum(t.teams) + '</strong></div></div>' +
+    '<div class="stat"><span class="stat-ico teal">' + ico('users') + '</span><div><small>کارشناسان</small><strong>' + faNum(t.experts) + '</strong></div></div>' +
+    '<div class="stat"><span class="stat-ico ok">' + ico('check') + '</span><div><small>کارشناسان فعال</small><strong>' + faPct(t.activePercent) + '</strong></div></div>' +
+    '<div class="stat"><span class="stat-ico warn">' + ico('quiz') + '</span><div><small>تلاش‌های ثبت‌شده</small><strong>' + faNum(t.attempts) + '</strong></div></div>';
+
+  $('homeNextCard').hidden = true;
+  $('homeTeamsCard').hidden = true;
+  $('homeRecentCard').hidden = true;
+  $('nextTasks').innerHTML = '';
+  $('homeRecent').innerHTML = '';
+  $('homeTeams').innerHTML = '';
+  $('dashTeamsCard').hidden = false;
+  $('dashLaggingCard').hidden = false;
+  $('dashRecentCard').hidden = false;
+
+  $('dashTeams').innerHTML = d.teams.length
+    ? d.teams.map(function (team) {
+        return '<div class="dash-team"><div class="dash-team-top"><strong>تیم ' + esc(team.name) + '</strong>' +
+          '<span class="pill ' + (team.progress >= 50 ? 'ok' : 'warn') + '">پیشرفت ' + faPct(team.progress) + '</span></div>' +
+          '<div class="score-track" aria-hidden="true"><span style="width:' + Math.max(0, Math.min(100, team.progress)) + '%"></span></div>' +
+          '<div class="user-meta"><span>اعضا: ' + faNum(team.members) + '</span><span>کارشناس: ' + faNum(team.experts) + '</span>' +
+          '<span>فعال: ' + faPct(team.activePercent) + '</span><span>شرکت‌کننده در آزمون: ' + faNum(team.participants) + '</span><span>تلاش: ' + faNum(team.attempts) + '</span></div></div>';
+      }).join('')
+    : emptyState('users', 'تیمی برای نمایش نیست');
+
+  $('dashLagging').innerHTML = d.lagging.length
+    ? d.lagging.map(function (team) {
+        return '<div class="dash-lag-row"><span class="pill ' + (team.progress < 50 ? 'danger' : 'warn') + '">' + faPct(team.progress) + '</span>' +
+          '<div class="d-main">تیم ' + esc(team.name) + '<small>' + faNum(team.experts) + ' کارشناس • ' + faNum(team.passed) + ' نفر دست‌کم یک آزمون قبول شده • ' + faNum(team.attempts) + ' تلاش</small></div></div>';
+      }).join('')
+    : '<p class="muted">تیم دارای کارشناسی برای مقایسه نیست.</p>';
+
+  $('dashRecent').innerHTML = d.recent.length
+    ? d.recent.map(function (a) {
+        return '<div class="activity-row"><span class="pill ' + (a.passed ? 'ok' : 'warn') + '">' + (a.passed ? 'قبول' : 'رد') + '</span>' +
+          '<div class="a-main">' + esc(a.name || a.username || 'کاربر') + ' • تیم ' + esc(a.teamName || a.team) + ' • ' + esc(a.itemName || 'آزمون') +
+          '<small>' + faNum(a.score) + '٪ • ' + esc(faDateTime(a.at)) + '</small></div></div>';
+      }).join('')
+    : '<p class="muted">هنوز تلاشی ثبت نشده است.</p>';
 }
 
 function taskRowHtml(t) {

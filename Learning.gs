@@ -424,8 +424,122 @@ function buildLearningState_(user, teams, meta, byQuiz, views) {
   return { items: items, quizzes: quizzes, total: total, done: done, percent: percent, nextTasks: nextTasks, usingDefault: usingDefault };
 }
 
+function getHomeDashboard_(user) {
+  const cfg = getConfig_();
+  const allTeams = allTeamFolders_();
+  const allowed = user.role === 'admin' ? allTeams : allTeams.filter(function (t) { return user.teams.indexOf(t.key) !== -1; });
+  const allowedKeys = allowed.map(function (t) { return t.key; });
+  const teamByKey = {};
+  const membersByTeam = {};
+  const passedByTeam = {};
+  const participantsByTeam = {};
+  const attemptsByTeam = {};
+  allowed.forEach(function (t) {
+    teamByKey[t.key] = t;
+    membersByTeam[t.key] = [];
+    passedByTeam[t.key] = {};
+    participantsByTeam[t.key] = {};
+    attemptsByTeam[t.key] = 0;
+  });
+
+  const users = loadUsers_();
+  let expertsTotal = 0;
+  let activeTotal = 0;
+  Object.keys(users).forEach(function (k) {
+    const u = users[k];
+    if (u.role === 'admin') return;
+    const mine = (u.teams || []).filter(function (tk) { return allowedKeys.indexOf(tk) !== -1; });
+    mine.forEach(function (tk) { membersByTeam[tk].push(u); });
+    if (u.role === 'learner' && mine.length) {
+      expertsTotal++;
+      if (u.active) activeTotal++;
+    }
+  });
+
+  const teamByItem = {};
+  const recent = [];
+  let totalAttempts = 0;
+  const sheet = getSpreadsheet_().getSheetByName(cfg.ATTEMPTS_SHEET);
+  if (sheet && sheet.getLastRow() > 1) {
+    const rows = sheet.getDataRange().getValues();
+    for (let i = 1; i < rows.length; i++) {
+      const itemId = String(rows[i][2] || '').trim();
+      if (!itemId) continue;
+      let tk = teamByItem[itemId];
+      if (tk === undefined) {
+        const t = findTeamOfItem_(itemId, allTeams);
+        tk = t ? t.key : '';
+        teamByItem[itemId] = tk;
+      }
+      if (allowedKeys.indexOf(tk) === -1) continue;
+      const email = String(rows[i][1] || '').trim().toLowerCase();
+      const score = Number(rows[i][4]) || 0;
+      const passed = toBoolCell_(rows[i][5], false);
+      const rec = users[email];
+      totalAttempts++;
+      attemptsByTeam[tk]++;
+      participantsByTeam[tk][email] = true;
+      if (passed && rec && rec.role === 'learner') passedByTeam[tk][email] = true;
+      recent.push({
+        at: toIso_(rows[i][0]), name: rec ? rec.name : '', username: email,
+        team: tk, teamName: teamByKey[tk] ? teamByKey[tk].name : tk,
+        itemName: cleanText_(rows[i][3], 200), score: score, passed: passed
+      });
+    }
+  }
+  recent.sort(function (a, b) { return String(b.at).localeCompare(String(a.at)); });
+
+  let membersTotal = 0;
+  const passedTotal = {};
+  allowed.forEach(function (t) {
+    Object.keys(passedByTeam[t.key] || {}).forEach(function (k) { passedTotal[k] = true; });
+  });
+  const teams = allowed.map(function (t) {
+    const members = membersByTeam[t.key] || [];
+    const learners = members.filter(function (u) { return u.role === 'learner'; });
+    const experts = learners.length;
+    const active = learners.filter(function (u) { return u.active; }).length;
+    const passed = Object.keys(passedByTeam[t.key] || {}).length;
+    const participants = Object.keys(participantsByTeam[t.key] || {}).length;
+    membersTotal += members.length;
+    return {
+      key: t.key, name: t.name, members: members.length, experts: experts, active: active,
+      activePercent: experts ? Math.round((active / experts) * 100) : 0,
+      participants: participants, passed: passed,
+      progress: experts ? Math.round((passed / experts) * 100) : 0,
+      attempts: attemptsByTeam[t.key] || 0
+    };
+  });
+
+  const lagging = teams.filter(function (t) { return t.experts > 0; })
+    .slice()
+    .sort(function (a, b) { return (a.progress - b.progress) || (b.attempts - a.attempts); })
+    .slice(0, 3);
+
+  return {
+    scope: user.role,
+    generatedAt: new Date().toISOString(),
+    totals: {
+      teams: teams.length, members: membersTotal, experts: expertsTotal, active: activeTotal,
+      activePercent: expertsTotal ? Math.round((activeTotal / expertsTotal) * 100) : 0,
+      progress: expertsTotal ? Math.round((Object.keys(passedTotal).length / expertsTotal) * 100) : 0,
+      attempts: totalAttempts
+    },
+    teams: teams,
+    lagging: lagging,
+    recent: recent.slice(0, 8)
+  };
+}
+
 function getHome(token) {
   const user = getUserContext_(token);
+  if (user.role === 'admin' || user.role === 'team_manager') {
+    return {
+      user: publicUser_(user),
+      teams: findTeamFolders_(user),
+      dashboard: getHomeDashboard_(user)
+    };
+  }
   const teams = findTeamFolders_(user);
   const meta = loadQuizMeta_();
   const rows = loadUserAttempts_(user.email);

@@ -151,7 +151,6 @@ function loadAdmin() {
   if (state.admin) renderAdmin();
   if (!state.admin) {
     $('adminQuizList').innerHTML = skRows(3);
-    $('adminUserList').innerHTML = skRows(3);
   }
   callServer('getAdminData').then(function (res) {
     state.admin = res;

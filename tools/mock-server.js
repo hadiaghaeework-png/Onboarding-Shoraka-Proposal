@@ -325,7 +325,59 @@ isAdmin: ME.role === 'admin', canReport: ME.role === 'admin' || ME.role === 'tea
 };
 };
 
+function buildHomeDashboard(user) {
+var isAdmin = user.role === 'admin';
+var allowed = TEAMS.filter(function (t) { return isAdmin || (user.teams || []).indexOf(t.key) !== -1; });
+var allowedKeys = allowed.map(function (t) { return t.key; });
+var itemTeam = {};
+ITEMS.forEach(function (it) { itemTeam[it.id] = it.teamKey; });
+var membersByTeam = {}, passedByTeam = {}, participantsByTeam = {}, attemptsByTeam = {}, teamByKey = {};
+allowed.forEach(function (t) { teamByKey[t.key] = t; membersByTeam[t.key] = []; passedByTeam[t.key] = {}; participantsByTeam[t.key] = {}; attemptsByTeam[t.key] = 0; });
+var expertsTotal = 0, activeTotal = 0;
+USERS.forEach(function (u) {
+if (u.role === 'admin') return;
+var mine = (u.teams || []).filter(function (tk) { return allowedKeys.indexOf(tk) !== -1; });
+mine.forEach(function (tk) { if (membersByTeam[tk]) membersByTeam[tk].push(u); });
+if (u.role === 'learner' && mine.length) { expertsTotal++; if (u.status !== 'disabled') activeTotal++; }
+});
+var recent = [];
+var totalAttempts = 0;
+ATTEMPTS.forEach(function (a) {
+var tk = itemTeam[a.itemId];
+if (allowedKeys.indexOf(tk) === -1) return;
+var u = userByUsername(String(a.email || '').split('@')[0]);
+var uname = u ? u.username : String(a.email || '').split('@')[0];
+totalAttempts++;
+attemptsByTeam[tk]++;
+participantsByTeam[tk][uname] = true;
+if (a.passed && u && u.role === 'learner') passedByTeam[tk][uname] = true;
+recent.push({ at: a.at, name: u ? (u.fullName || u.name || '') : '', username: uname, team: tk, teamName: teamByKey[tk] ? teamByKey[tk].name : tk, itemName: a.itemName || '', score: a.score || 0, passed: !!a.passed });
+});
+recent.sort(function (a, b) { return String(b.at).localeCompare(String(a.at)); });
+var membersTotal = 0;
+var passedTotal = {};
+allowed.forEach(function (t) { Object.keys(passedByTeam[t.key] || {}).forEach(function (k) { passedTotal[k] = true; }); });
+var teams = allowed.map(function (t) {
+var members = membersByTeam[t.key] || [];
+var learners = members.filter(function (u) { return u.role === 'learner'; });
+var experts = learners.length;
+var active = learners.filter(function (u) { return u.status !== 'disabled'; }).length;
+var passed = Object.keys(passedByTeam[t.key] || {}).length;
+membersTotal += members.length;
+return { key: t.key, name: t.name, members: members.length, experts: experts, active: active, activePercent: experts ? Math.round(active / experts * 100) : 0, participants: Object.keys(participantsByTeam[t.key] || {}).length, passed: passed, progress: experts ? Math.round(passed / experts * 100) : 0, attempts: attemptsByTeam[t.key] || 0 };
+});
+var lagging = teams.filter(function (t) { return t.experts > 0; }).slice().sort(function (a, b) { return (a.progress - b.progress) || (b.attempts - a.attempts); }).slice(0, 3);
+return {
+scope: user.role, generatedAt: new Date().toISOString(),
+totals: { teams: teams.length, members: membersTotal, experts: expertsTotal, active: activeTotal, activePercent: expertsTotal ? Math.round(activeTotal / expertsTotal * 100) : 0, progress: expertsTotal ? Math.round(Object.keys(passedTotal).length / expertsTotal * 100) : 0, attempts: totalAttempts },
+teams: teams, lagging: lagging, recent: recent.slice(0, 8)
+};
+}
+
 API.getHome = function () {
+if (ME.role === 'admin' || ME.role === 'team_manager') {
+return { user: pubUser(), teams: myTeams().map(pubTeam), dashboard: buildHomeDashboard(ME) };
+}
 var L = learningState();
 return {
 user: pubUser(), teams: myTeams().map(pubTeam),

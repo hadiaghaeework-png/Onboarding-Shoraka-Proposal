@@ -135,6 +135,47 @@ function auditPage() {
     }
   });
 
+  // دایره درصد: اندازه ثابت در هر دو عرض و ماندن عدد و برچسب داخل کادر دایره
+  document.querySelectorAll('.ring, .ring-score').forEach((ring) => {
+    if (!visible(ring)) return;
+    const isScore = ring.classList.contains('ring-score');
+    const expected = isScore ? 118 : 92;
+    const r = ring.getBoundingClientRect();
+    if (Math.abs(r.width - expected) > 0.6 || Math.abs(r.height - expected) > 0.6) {
+      issues.push(`اندازه دایره درصد یکدست نیست: ${describe(ring)} (${r.width.toFixed(1)}×${r.height.toFixed(1)} به‌جای ${expected}×${expected})`);
+    }
+    const inset = isScore ? 12 : 10;
+    const inner = { left: r.left + inset, right: r.right - inset, top: r.top + inset, bottom: r.bottom - inset };
+    ring.querySelectorAll('.ring-text span, .ring-text small, .val').forEach((txt) => {
+      if (!visible(txt)) return;
+      const t = txt.getBoundingClientRect();
+      if (t.left < inner.left - 0.6 || t.right > inner.right + 0.6 || t.top < inner.top - 0.6 || t.bottom > inner.bottom + 0.6) {
+        issues.push(`متن «${(txt.textContent || '').trim()}» از کادر دایره بیرون زده: ${describe(txt)} (${Math.round(t.left)}..${Math.round(t.right)} × ${Math.round(t.top)}..${Math.round(t.bottom)} داخل ${Math.round(inner.left)}..${Math.round(inner.right)} × ${Math.round(inner.top)}..${Math.round(inner.bottom)})`);
+      }
+      if (txt.scrollWidth > txt.clientWidth + 1) {
+        issues.push(`متن دایره بریده شده: ${describe(txt)} «${(txt.textContent || '').trim()}»`);
+      }
+    });
+  });
+
+  // هیچ متن برگ‌ای نباید از کادر والد خودش بیرون بزند
+  for (const el of all) {
+    if (!visible(el)) continue;
+    if (el.children.length > 0) continue;
+    if (!(el.textContent || '').trim()) continue;
+    const parent = el.parentElement;
+    if (!parent || !visible(parent)) continue;
+    const cs = getComputedStyle(el);
+    if (cs.position === 'absolute' || cs.position === 'fixed') continue;
+    const pcs = getComputedStyle(parent);
+    if (pcs.position === 'absolute' || pcs.position === 'fixed') continue;
+    const r = el.getBoundingClientRect();
+    const p = parent.getBoundingClientRect();
+    if (r.left < p.left - 1.5 || r.right > p.right + 1.5 || r.top < p.top - 1.5 || r.bottom > p.bottom + 1.5) {
+      issues.push(`متن از کادر والد بیرون زده: ${describe(el)} «${(el.textContent || '').trim().slice(0, 32)}» در ${describe(parent)}`);
+    }
+  }
+
   return issues;
 }
 
