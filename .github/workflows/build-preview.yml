@@ -9,6 +9,7 @@ on:
       - 'App.html'
       - 'Admin.html'
       - 'Code.gs'
+      - 'Auth.gs'
       - 'Learning.gs'
       - 'Admin.gs'
       - 'tools/**'
@@ -47,8 +48,11 @@ jobs:
           if git diff --cached --quiet; then
             echo "پیش‌نمایش تغییری ندارد"
           else
-            git commit -m "مرحله ۲: ساخت دوباره پیش‌نمایش رابط"
-            git push
+            git commit -m "مرحله ۳: ساخت دوباره پیش‌نمایش رابط"
+            for i in 1 2 3; do
+              git pull --rebase origin main && git push && break
+              sleep 3
+            done
           fi
       - name: نصب وابستگی‌های تست مرورگر
         run: npm ci --no-audit --no-fund
