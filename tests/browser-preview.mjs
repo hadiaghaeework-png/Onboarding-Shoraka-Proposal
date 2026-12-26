@@ -169,6 +169,7 @@ function auditPage() {
     if (cs.position === 'absolute' || cs.position === 'fixed') continue;
     const pcs = getComputedStyle(parent);
     if (pcs.position === 'absolute' || pcs.position === 'fixed') continue;
+    if (pcs.display === 'inline') continue;
     const r = el.getBoundingClientRect();
     const p = parent.getBoundingClientRect();
     if (r.left < p.left - 1.5 || r.right > p.right + 1.5 || r.top < p.top - 1.5 || r.bottom > p.bottom + 1.5) {

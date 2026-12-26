@@ -376,15 +376,19 @@ function onSaveQuiz(e) {
 function openModal(id) {
   state.focusBeforeModal = document.activeElement;
   $(id).classList.add('open');
+  document.documentElement.style.overflow = 'hidden';
   document.body.style.overflow = 'hidden';
 }
 
 function closeModal(id) {
   $(id).classList.remove('open');
   var anyOpen = document.querySelector('.overlay.open');
-  if (!anyOpen) document.body.style.overflow = '';
+  if (!anyOpen) {
+    document.documentElement.style.overflow = '';
+    document.body.style.overflow = '';
+  }
   if (state.focusBeforeModal && typeof state.focusBeforeModal.focus === 'function') {
-    try { state.focusBeforeModal.focus(); } catch (e) { /* بی‌اثر */ }
+    try { state.focusBeforeModal.focus({ preventScroll: true }); } catch (e) { /* بی‌اثر */ }
   }
   state.focusBeforeModal = null;
 }
@@ -532,7 +536,7 @@ function openUserModal(user) {
   $('umError').hidden = true;
   $('umError').textContent = '';
   openModal('userModal');
-  setTimeout(function () { try { $('umFullName').focus(); } catch (e) { /* بی‌اثر */ } }, 30);
+  setTimeout(function () { try { $('umFullName').focus({ preventScroll: true }); } catch (e) { /* بی‌اثر */ } }, 30);
 }
 
 function closeUserModal() {
@@ -679,7 +683,7 @@ function resetImportModal() {
 function openImportModal() {
   resetImportModal();
   openModal('importModal');
-  setTimeout(function () { try { $('importCsvText').focus(); } catch (e) { /* بی‌اثر */ } }, 30);
+  setTimeout(function () { try { $('importCsvText').focus({ preventScroll: true }); } catch (e) { /* بی‌اثر */ } }, 30);
 }
 
 function closeImportModal() {

@@ -327,7 +327,7 @@ function renderHomeDashboard(data) {
   var bar = $('homeRingBar');
   if (bar) { bar.setAttribute('stroke-dasharray', r.c.toFixed(1)); bar.setAttribute('stroke-dashoffset', r.offset.toFixed(1)); }
   $('homeRingText').textContent = faPct(pct);
-  if ($('pageSub')) $('pageSub').textContent = isAdmin ? 'خلاصه وضعیت تیم‌ها و کارشناسان' : 'پیشرفت یادگیری تیم‌های شما';
+  if ($('pageSub')) $('pageSub').textContent = isAdmin ? 'وضعیت تیم‌ها و کارشناسان' : 'پیشرفت تیم‌های شما';
 
   $('homeStats').innerHTML =
     '<div class="stat"><span class="stat-ico">' + ico('users') + '</span><div><small>' + (isAdmin ? 'تیم‌ها' : 'تیم‌های من') + '</small><strong>' + faNum(t.teams) + '</strong></div></div>' +
