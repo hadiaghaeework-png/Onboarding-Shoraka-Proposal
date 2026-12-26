@@ -18,6 +18,7 @@ jobs:
         run: |
           cat .stage3/c* | xz -dc > /tmp/stage3.patch
           git apply /tmp/stage3.patch
+          xz -dc .stage3/fix2 | git apply
       - name: ساخت پیش‌نمایش
         run: node tools/build-preview.mjs
       - name: بررسی ایستا
