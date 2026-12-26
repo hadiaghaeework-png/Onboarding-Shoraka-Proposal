@@ -344,10 +344,11 @@ async function runRole(browser, role, vp) {
       await page.waitForFunction(() => document.querySelectorAll('#adminUserList [data-user-row]').length > 0);
       await page.waitForTimeout(100);
       const initialRows = await page.evaluate(() => document.querySelectorAll('#adminUserList [data-user-row]').length);
-      await page.evaluate(() => window.scrollTo(0, document.body.scrollHeight));
+      const editBtn = page.locator('#adminUserList [data-action="user-edit"]').first();
+      // ابتدا دکمه را در دید قرار می‌دهیم تا خود کلیک آزمایشی صفحه را جابه‌جا نکند؛ سپس اثر باز شدن مودال را می‌سنجیم.
+      await editBtn.scrollIntoViewIfNeeded();
       await page.waitForTimeout(80);
       const beforeScroll = await page.evaluate(() => window.scrollY);
-      const editBtn = page.locator('#adminUserList [data-action="user-edit"]').first();
       await editBtn.click();
       await page.waitForFunction(() => document.querySelector('#userModal').classList.contains('open'));
       await page.waitForTimeout(160);
