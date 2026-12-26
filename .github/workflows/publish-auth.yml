@@ -21,6 +21,7 @@ jobs:
           echo "c70df4ebf418606a33cfbd22e0a65999918380ba9cf790133fcc772f97f184ab  /tmp/auth.b64" | sha256sum -c -
           base64 -d /tmp/auth.b64 | xz -d > /tmp/auth.patch
           git apply --binary /tmp/auth.patch
+          git apply --binary .freebuff-auth/fix.patch
           rm -rf .freebuff-auth .github/workflows/publish-auth.yml
       - uses: actions/setup-node@v4
         with:
@@ -36,7 +37,8 @@ jobs:
       - name: نصب Chromium برای Playwright
         run: npx playwright install --with-deps chromium
       - name: تست مرورگر پیش‌نمایش
-        run: node tests/browser-preview.mjs
+        run: |
+          node tests/browser-preview.mjs || { tail -n 80 artifacts/report.txt; exit 1; }
       - name: ثبت تغییرات
         run: |
           git config user.name "github-actions[bot]"
