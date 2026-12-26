@@ -5,7 +5,7 @@
  * جای‌گذاری متن فایل انجام می‌دهد (بدون حذف یا اضافه کردن تگ script).
  *
  * اجرا: node tools/dev-server.js  (پورت‌های ۸۰۰۰ و ۳۰۰۰)
- * نقش‌ها: ?as=hadi@bimebazar.com (مدیر) | maryam@bimebazar.com (مدیر تیم) | sara@bimebazar.com (کارشناس)
+ * ورود نمونه: hadi / Admin@12345 (مدیر) | maryam / Manager@123 (مدیر تیم) | sara / Learner@123 (کارشناس)
  */
 'use strict';
 const http = require('http');
@@ -61,14 +61,18 @@ file('اسکریپت تماس فروش.pdf', PDF, T, 'teleFile00001', 716800);
 file('ویدیو نمونه تماس موفق.mp4', MP4, T, 'i-tel-video', 31457280);
 file('شاخص‌های عملکرد.xlsx', XLS, T, 'i-tel-kpi', 256000);
 
-const SARA = 'sara@bimebazar.com';
-const MARYAM = 'maryam@bimebazar.com';
-const REZA = 'reza@bimebazar.com';
-const HADI = 'hadi@bimebazar.com';
+const SARA = 'sara';
+const MARYAM = 'maryam';
+const REZA = 'reza';
+const OMID = 'omid';
+const MINA = 'mina';
+const HADI = 'hadi';
 
-env.addUser(SARA, 'سارا محمدی', 'learner', ['account', 'mlm']);
-env.addUser(REZA, 'رضا کریمی', 'learner', ['account', 'mlm', 'bnpl']);
-env.addUser(MARYAM, 'مریم رضایی', 'team_manager', ['account', 'mlm', 'bnpl', 'telesales']);
+env.addUser(SARA, 'سارا محمدی', 'learner', ['account', 'mlm'], true, 'Learner@123');
+env.addUser(REZA, 'رضا کریمی', 'learner', ['account', 'mlm', 'bnpl'], true, 'Learner@123');
+env.addUser(MINA, 'مینا احمدی', 'learner', ['bnpl', 'telesales'], true, 'Learner@123');
+env.addUser(MARYAM, 'مریم رضایی', 'team_manager', ['account', 'mlm'], true, 'Manager@123');
+env.addUser(OMID, 'امید رحیمی', 'team_manager', ['bnpl', 'telesales'], true, 'Manager@123');
 
 const Q = [
   { q: 'اولین قدم در پاسخگویی به مشتری تلفنی چیست؟', options: ['گوش دادن کامل به مشتری', 'قطع کردن تماس', 'فروش فوری محصول', 'ارجاع به همکار'], answer: 0 },
@@ -95,10 +99,6 @@ function includeFile(name) {
 }
 const SHIM = `<script>
 (function () {
-  function currentAs() {
-    var m = /[?&]as=([^&]+)/.exec(location.search);
-    return m ? decodeURIComponent(m[1]) : '';
-  }
   function build(ok, fail) {
     var base = {};
     base.withSuccessHandler = function (s) { return build(s, fail); };
@@ -108,10 +108,9 @@ const SHIM = `<script>
         if (prop in t) return t[prop];
         return function () {
           var args = Array.prototype.slice.call(arguments);
-          var as = currentAs();
           fetch('/api?fn=' + encodeURIComponent(String(prop)), {
             method: 'POST',
-            headers: { 'Content-Type': 'application/json', 'X-Demo-User': as },
+            headers: { 'Content-Type': 'application/json' },
             body: JSON.stringify(args)
           }).then(function (r) { return r.json(); }).then(function (j) {
             if (j && j.ok) { if (ok) ok(j.result); }
@@ -137,15 +136,16 @@ function renderIndex() {
 }
 
 /* ---------------- API ---------------- */
-const ALLOWED = ['getBootstrap', 'getHome', 'getLibraryPage', 'getQuiz', 'submitQuiz', 'getMyProgress',
+const ALLOWED = ['doLogin', 'doLogout', 'getSession', 'changePassword', 'getUserPassword', 'setUserPassword',
+  'getBootstrap', 'getHome', 'getLibraryPage', 'getQuiz', 'submitQuiz', 'getMyProgress',
   'markViewed', 'getTeamPath', 'getAdminData', 'getTeamContent', 'getQuizAdmin', 'saveQuiz', 'deleteQuiz',
   'saveUser', 'deleteUser', 'savePath', 'uploadContent', 'archiveAttempts', 'sendReminderEmails', 'getReports'];
 
-function callFn(fn, args, email) {
+function callFn(fn, args) {
   if (ALLOWED.indexOf(fn) === -1) throw new Error('تابع مجاز نیست: ' + fn);
-  if (typeof env.ctx[fn] !== 'function') throw new Error('تابع پیدا نشد: ' + fn);
-  env.setEmail(email || HADI);
-  return env.ctx[fn].apply(null, args || []);
+  const target = env.raw[fn] || env.ctx[fn];
+  if (typeof target !== 'function') throw new Error('تابع پیدا نشد: ' + fn);
+  return target.apply(null, args || []);
 }
 
 function handle(req, res) {
@@ -171,10 +171,9 @@ function handle(req, res) {
       let args = [];
       try { args = JSON.parse(body || '[]'); } catch (e) { args = []; }
       const fn = u.searchParams.get('fn') || '';
-      const email = req.headers['x-demo-user'] || u.searchParams.get('as') || '';
       let out;
       try {
-        const result = callFn(fn, args, email);
+        const result = callFn(fn, args);
         out = JSON.stringify({ ok: true, result: result === undefined ? null : result });
       } catch (e) {
         out = JSON.stringify({ ok: false, error: (e && e.message) || String(e) });

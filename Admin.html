@@ -372,14 +372,30 @@ function renderUserList() {
   var users = (state.admin && state.admin.users) || [];
   if (!users.length) { el.innerHTML = emptyState('users', 'کاربری تعریف نشده است'); return; }
   var map = teamNameByKey_();
+  var shown = state.shownPasswords || {};
   el.innerHTML = users.map(function (u) {
     var teamsText = u.role === 'admin' ? 'همه تیم‌ها' : (u.teams || []).map(function (k) { return map[k] || k; }).join('، ');
-    var status = u.active ? '<span class="pill ok">فعال</span>' : '<span class="pill">غیرفعال</span>';
-    return '<div class="list-card"><div class="l-info"><strong>' + esc(u.name || '—') + ' ' + status + '</strong>' +
-      '<small dir="ltr">' + esc(u.email) + '</small><br><small>' + esc(roleLabel(u.role)) + ' • ' + esc(teamsText || '—') + '</small></div>' +
-      '<div class="l-actions"><button type="button" class="btn btn-soft btn-sm" data-action="user-edit" data-email="' + esc(u.email) + '">' + ico('edit', 'ico-sm') + 'ویرایش</button>' +
-      '<button type="button" class="btn btn-danger btn-sm" data-action="user-delete" data-email="' + esc(u.email) + '">' + ico('trash', 'ico-sm') + 'حذف</button></div></div>';
+    var status = u.status === 'active' ? '<span class="pill ok">فعال</span>' : '<span class="pill">غیرفعال</span>';
+    var passRow = shown[u.userId] ? '<br><small>پسورد: <code dir="ltr">' + esc(shown[u.userId]) + '</code></small>' : '';
+    return '<div class="list-card"><div class="l-info"><strong>' + esc(u.fullName || '—') + ' ' + status + '</strong>' +
+      '<small dir="ltr">' + esc(u.username) + '</small><br><small>' + esc(roleLabel(u.role)) + ' • ' + esc(teamsText || '—') + '</small>' + passRow + '</div>' +
+      '<div class="l-actions"><button type="button" class="btn btn-soft btn-sm" data-action="user-password" data-user-id="' + esc(u.userId) + '">' + (shown[u.userId] ? 'پنهان کردن' : 'نمایش پسورد') + '</button>' +
+      '<button type="button" class="btn btn-soft btn-sm" data-action="user-edit" data-user-id="' + esc(u.userId) + '">' + ico('edit', 'ico-sm') + 'ویرایش</button>' +
+      '<button type="button" class="btn btn-danger btn-sm" data-action="user-delete" data-user-id="' + esc(u.userId) + '">' + ico('trash', 'ico-sm') + 'حذف</button></div></div>';
   }).join('');
+}
+
+function showUserPassword(userId) {
+  state.shownPasswords = state.shownPasswords || {};
+  if (state.shownPasswords[userId]) {
+    delete state.shownPasswords[userId];
+    renderUserList();
+    return;
+  }
+  callServer('getUserPassword', userId).then(function (res) {
+    state.shownPasswords[userId] = res.password;
+    renderUserList();
+  }).catch(function (e) { showToast(e.message, true); });
 }
 
 function renderUserTeamChecks() {
@@ -399,27 +415,31 @@ function syncRoleTeams() {
 }
 
 function resetUserForm() {
-  state.userEditing = null;
+  state.userEditingId = null;
   $('userFormTitle').textContent = 'افزودن کاربر';
-  $('userEmail').value = '';
-  $('userEmail').readOnly = false;
-  $('userName').value = '';
+  $('userUsername').value = '';
+  $('userUsername').readOnly = false;
+  $('userFullName').value = '';
+  $('userPassword').value = '';
+  $('userPassword').placeholder = 'برای کاربر جدید الزامی است';
   $('userRole').value = 'learner';
-  $('userActive').checked = true;
+  $('userStatus').value = 'active';
   document.querySelectorAll('#userTeams input[type=checkbox]').forEach(function (b) { b.checked = false; b.disabled = false; });
   syncRoleTeams();
 }
 
-function editUser(email) {
-  var user = ((state.admin && state.admin.users) || []).find(function (u) { return u.email === email; });
+function editUser(userId) {
+  var user = ((state.admin && state.admin.users) || []).find(function (u) { return u.userId === userId; });
   if (!user) return;
-  state.userEditing = user.email;
+  state.userEditingId = user.userId;
   $('userFormTitle').textContent = 'ویرایش کاربر';
-  $('userEmail').value = user.email;
-  $('userEmail').readOnly = true;
-  $('userName').value = user.name || '';
+  $('userUsername').value = user.username || '';
+  $('userUsername').readOnly = true;
+  $('userFullName').value = user.fullName || user.name || '';
+  $('userPassword').value = '';
+  $('userPassword').placeholder = 'برای تغییر پسورد وارد کنید (اختیاری)';
   $('userRole').value = user.role;
-  $('userActive').checked = !!user.active;
+  $('userStatus').value = user.status || (user.active ? 'active' : 'disabled');
   document.querySelectorAll('#userTeams input[type=checkbox]').forEach(function (b) {
     b.disabled = false;
     b.checked = user.role === 'admin' || (user.teams || []).indexOf(b.value) !== -1;
@@ -428,11 +448,13 @@ function editUser(email) {
   $('userForm').scrollIntoView({ behavior: reducedMotion() ? 'auto' : 'smooth', block: 'start' });
 }
 
-function deleteUser(email) {
-  if (!window.confirm('کاربر ' + email + ' حذف شود؟')) return;
-  callServer('deleteUser', email).then(function () {
+function deleteUser(userId) {
+  var user = ((state.admin && state.admin.users) || []).find(function (u) { return u.userId === userId; });
+  var label = user ? user.username : userId;
+  if (!window.confirm('کاربر ' + label + ' حذف شود؟')) return;
+  callServer('deleteUser', userId).then(function () {
     showToast('کاربر حذف شد.');
-    if (state.userEditing === email) resetUserForm();
+    if (state.userEditingId === userId) resetUserForm();
     state.admin = null;
     return refreshAdmin();
   }).catch(function (e) { showToast(e.message, true); });
@@ -440,16 +462,23 @@ function deleteUser(email) {
 
 function onSaveUser(e) {
   e.preventDefault();
-  var email = $('userEmail').value.trim();
-  if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) { showToast('ایمیل معتبر نیست.', true); return; }
+  var username = $('userUsername').value.trim().toLowerCase();
+  if (!/^[a-z0-9.]{3,50}$/.test(username)) { showToast('یوزرنیم باید ۳ تا ۵۰ کاراکتر و فقط حروف کوچک انگلیسی، عدد و نقطه باشد.', true); return; }
+  var fullName = $('userFullName').value.trim();
+  if (!fullName) { showToast('نام کامل لازم است.', true); return; }
+  var password = $('userPassword').value;
+  if (!state.userEditingId && !password) { showToast('برای کاربر جدید پسورد لازم است.', true); return; }
+  if (password && (password.length < 8 || !/[A-Za-z]/.test(password) || !/[0-9]/.test(password))) {
+    showToast('پسورد باید حداقل ۸ کاراکتر و شامل حرف و عدد باشد.', true); return;
+  }
   var role = $('userRole').value;
   var teams = Array.prototype.slice.call(document.querySelectorAll('#userTeams input[type=checkbox]:checked')).map(function (b) { return b.value; });
   if (role !== 'admin' && !teams.length) { showToast('برای این نقش حداقل یک تیم انتخاب کنید.', true); return; }
-  var payload = { email: email, name: $('userName').value.trim(), role: role, teams: teams, active: $('userActive').checked };
+  var payload = { userId: state.userEditingId || '', username: username, fullName: fullName, role: role, teams: teams, status: $('userStatus').value, password: password };
   callServer('saveUser', payload).then(function (res) {
     showToast('کاربر ذخیره شد.');
     state.admin = null;
-    return refreshAdmin().then(function () { if (state.userEditing === res.email) resetUserForm(); });
+    return refreshAdmin().then(function () { if (state.userEditingId === res.userId) resetUserForm(); });
   }).catch(function (err) { showToast(err.message, true); });
 }
 
@@ -602,8 +631,9 @@ function clearFolderCache() {
 function handleAdminAction(action, ds, btn) {
   if (action === 'quiz-edit') { editQuiz(ds.id); return true; }
   if (action === 'quiz-delete') { deleteQuiz(ds.id); return true; }
-  if (action === 'user-edit') { editUser(ds.email); return true; }
-  if (action === 'user-delete') { deleteUser(ds.email); return true; }
+  if (action === 'user-edit') { editUser(ds.userId); return true; }
+  if (action === 'user-delete') { deleteUser(ds.userId); return true; }
+  if (action === 'user-password') { showUserPassword(ds.userId); return true; }
   if (action === 'report-team') {
     state.reportsTeam = ds.team;
     loadReports(ds.team);
@@ -728,31 +758,201 @@ function bindEvents() {
   $('exportBtn').addEventListener('click', exportReportsCsv);
   $('remindBtn').addEventListener('click', onRemind);
   $('archiveBtn').addEventListener('click', onArchive);
+
+  /* ورود، خروج و تغییر پسورد */
+  $('loginForm').addEventListener('submit', onLoginSubmit);
+  $('toggleLoginPassword').addEventListener('click', toggleLoginPassword);
+  $('logoutBtn').addEventListener('click', logout);
+  $('changePassForm').addEventListener('submit', onChangePassSubmit);
+  $('cpCancel').addEventListener('click', logout);
+  $('demoAccounts').addEventListener('click', function (e) {
+    var b = e.target.closest('[data-demo-user]');
+    if (!b) return;
+    $('loginUsername').value = b.dataset.demoUser;
+    $('loginPassword').value = b.dataset.demoPass || '';
+    if ($('loginForm').requestSubmit) $('loginForm').requestSubmit(); else onLoginSubmit({ preventDefault: function () {} });
+  });
 }
 
-function initApp() {
+/* ---------------- ورود با یوزر و پسورد ---------------- */
+function setLoginError(msg) {
+  var el = $('loginError');
+  el.textContent = msg || '';
+  el.hidden = !msg;
+}
+
+function setLoginLoading(busy) {
+  var b = $('loginBtn');
+  b.disabled = !!busy;
+  b.textContent = busy ? 'در حال ورود...' : 'ورود';
+}
+
+function toggleLoginPassword() {
+  var input = $('loginPassword');
+  var btn = $('toggleLoginPassword');
+  var show = input.type === 'password';
+  input.type = show ? 'text' : 'password';
+  btn.textContent = show ? 'مخفی کردن' : 'نمایش';
+  btn.setAttribute('aria-label', show ? 'مخفی کردن پسورد' : 'نمایش پسورد');
+}
+
+function renderDemoAccounts() {
+  var box = $('demoAccounts');
+  var accounts = (window.AcademyMock && window.AcademyMock.DEMO_ACCOUNTS) || [];
+  if (!accounts.length) { box.hidden = true; return; }
+  box.hidden = false;
+  box.innerHTML = '<span>حساب‌های نمونه پیش‌نمایش:</span> ' + accounts.map(function (a) {
+    return '<button type="button" data-demo-user="' + esc(a.username) + '" data-demo-pass="' + esc(a.password) + '">' + esc(a.label) + '</button>';
+  }).join('');
+}
+
+function showLogin(msg) {
+  var shell = $('appShell');
+  if (shell) shell.hidden = true;
+  var screen = $('loginScreen');
+  if (screen) screen.hidden = false;
+  $('changePassOverlay').classList.remove('open');
+  setLoginError(msg || '');
+  setLoginLoading(false);
+  $('loginPassword').value = '';
+  renderDemoAccounts();
   updateThemeUi();
+  setTimeout(function () { try { $('loginUsername').focus(); } catch (e) { /* بی‌اثر */ } }, 40);
+}
+
+function applyUserChrome(user) {
+  var label = user.fullName || user.name || user.username || '؟';
+  var initial = (String(label).trim().charAt(0) || '؟').toUpperCase();
+  $('meAvatar').textContent = initial;
+  $('meName').textContent = label;
+  $('meRole').textContent = roleLabel(user.role) + ' • ' + (user.username || '');
+  $('topUserAvatar').textContent = initial;
+  $('topUserName').textContent = label;
+  $('topUserRole').textContent = roleLabel(user.role) + ' • ' + (user.username || '');
+  document.querySelectorAll('[data-roles]').forEach(function (b) {
+    b.hidden = b.dataset.roles.split(',').indexOf(user.role) === -1;
+  });
+}
+
+function enterApp() {
+  $('loginScreen').hidden = true;
+  $('appShell').hidden = false;
+  $('changePassOverlay').classList.remove('open');
   callServer('getBootstrap').then(function (data) {
     state.boot = data;
-    var initial = ((data.user.name || data.user.email || '؟').trim().charAt(0) || '؟').toUpperCase();
-    $('meAvatar').textContent = initial;
-    $('meName').textContent = data.user.name || roleLabel(data.user.role);
-    $('meRole').textContent = roleLabel(data.user.role) + ' • ' + data.user.email;
-    document.querySelectorAll('[data-roles]').forEach(function (b) {
-      b.hidden = b.dataset.roles.split(',').indexOf(data.user.role) === -1;
-    });
-    showBanner(data.demo ? 'حالت نمایشی فعال است؛ فقط محتوای تیم‌ها را می‌بینید و دسترسی مدیریتی ندارید.' : '');
+    applyUserChrome(data.user);
+    showBanner('');
     setView('home');
   }).catch(function (e) {
+    if (!readToken()) return;
     showBanner('اتصال به سامانه ممکن نشد.', true);
     $('homeHeroText').textContent = 'بارگذاری اطلاعات ممکن نشد.';
     $('homeStats').innerHTML = '';
     $('homeRecent').innerHTML = '';
     $('homeTeams').innerHTML = '';
-    $('nextTasks').innerHTML = retryable('boot', initApp, e.message);
+    $('nextTasks').innerHTML = retryable('boot', enterApp, e.message);
+  });
+}
+
+function showForcePasswordChange(hint) {
+  $('loginScreen').hidden = true;
+  $('appShell').hidden = true;
+  $('changePassHint').textContent = hint || 'برای امنیت حساب، پسورد جدید تعیین کنید.';
+  $('cpCurrent').value = $('loginPassword').value;
+  $('cpNew').value = '';
+  $('cpConfirm').value = '';
+  $('cpError').hidden = true;
+  $('changePassOverlay').classList.add('open');
+  setTimeout(function () { try { $('cpNew').focus(); } catch (e) { /* بی‌اثر */ } }, 60);
+}
+
+function afterLogin(result) {
+  storeToken(result.token);
+  state.session = result.user || null;
+  if (result.mustChangePassword) {
+    showForcePasswordChange('پسورد اولیه باید عوض شود.');
+    return;
+  }
+  enterApp();
+}
+
+function onLoginSubmit(e) {
+  if (e && e.preventDefault) e.preventDefault();
+  var username = $('loginUsername').value.trim().toLowerCase();
+  var password = $('loginPassword').value;
+  if (!username || !password) { setLoginError('یوزرنیم و پسورد را وارد کنید.'); return; }
+  setLoginError('');
+  setLoginLoading(true);
+  callServer('doLogin', username, password).then(function (res) {
+    setLoginLoading(false);
+    afterLogin(res);
+  }).catch(function (err) {
+    setLoginLoading(false);
+    setLoginError(cleanServerMessage(err));
+    $('loginPassword').value = '';
+    $('loginPassword').focus();
+  });
+}
+
+function onChangePassSubmit(e) {
+  e.preventDefault();
+  var cur = $('cpCurrent').value;
+  var next = $('cpNew').value;
+  var confirm = $('cpConfirm').value;
+  var err = $('cpError');
+  err.hidden = true;
+  if (!cur || !next) { err.textContent = 'پسورد فعلی و پسورد جدید را وارد کنید.'; err.hidden = false; return; }
+  if (next !== confirm) { err.textContent = 'پسورد جدید و تکرار آن برابر نیستند.'; err.hidden = false; return; }
+  if (next.length < 8 || !/[A-Za-z]/.test(next) || !/[0-9]/.test(next)) {
+    err.textContent = 'پسورد جدید باید حداقل ۸ کاراکتر و شامل حرف و عدد باشد.'; err.hidden = false; return;
+  }
+  var btn = $('cpSubmit');
+  btn.disabled = true;
+  callServer('changePassword', cur, next).then(function () {
+    btn.disabled = false;
+    $('changePassOverlay').classList.remove('open');
+    if (state.session) state.session.mustChangePassword = false;
+    if ($('loginPassword')) $('loginPassword').value = '';
+    showToast('پسورد با موفقیت تغییر کرد.');
+    enterApp();
+  }).catch(function (e2) {
+    btn.disabled = false;
+    err.textContent = cleanServerMessage(e2);
+    err.hidden = false;
+  });
+}
+
+function logout() {
+  var wasLoggedIn = !!readToken();
+  var done = function () {
+    storeToken('');
+    state.session = null;
+    state.boot = null; state.home = null; state.progress = null;
+    state.admin = null; state.reports = null; state.quiz = null;
+    $('changePassOverlay').classList.remove('open');
+    showLogin('');
+  };
+  if (wasLoggedIn) callServer('doLogout').catch(function () {}).then(done);
+  else done();
+}
+
+function bootAuth() {
+  updateThemeUi();
+  var token = readToken();
+  if (!token) { showLogin(''); return; }
+  state.token = token;
+  callServer('getSession').then(function (session) {
+    state.session = session;
+    if (session.mustChangePassword) {
+      showForcePasswordChange('برای ادامه، پسورد خود را عوض کنید.');
+      return;
+    }
+    enterApp();
+  }).catch(function (e) {
+    showLogin(cleanServerMessage(e));
   });
 }
 
 bindEvents();
-initApp();
+bootAuth();
 </script>

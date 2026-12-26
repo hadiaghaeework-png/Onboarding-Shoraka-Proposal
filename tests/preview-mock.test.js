@@ -20,12 +20,18 @@ function unpackPreview() {
   return zlib.gunzipSync(Buffer.from(b64, 'base64')).toString('utf8');
 }
 
+const CREDS = {
+  admin: ['hadi', 'Admin@123'],
+  team_manager: ['maryam', 'Manager@123'],
+  learner: ['sara', 'Learner@123']
+};
+
 function loadMock(role) {
   const unpacked = unpackPreview();
   const scripts = [...unpacked.matchAll(/<script(?![^>]*src=)[^>]*>([\s\S]*?)<\/script>/gi)].map((x) => x[1]);
   const mockSrc = scripts.find((s) => s.includes('AcademyMock = API'));
   assert.ok(mockSrc, 'شبیه‌ساز در پیش‌نمایش نیست');
-  const store = { 'preview-role': role };
+  const store = {};
   const ctx = {
     localStorage: { getItem: (k) => store[k] || null, setItem: (k, v) => { store[k] = v; } },
     document: { getElementById: () => null },
@@ -34,7 +40,19 @@ function loadMock(role) {
   ctx.window = ctx;
   vm.createContext(ctx);
   vm.runInContext(mockSrc, ctx);
-  return { api: ctx.AcademyMock, store, scripts, unpacked };
+  const raw = ctx.AcademyMock;
+  const creds = CREDS[role] || CREDS.admin;
+  const login = raw.doLogin(creds[0], creds[1]);
+  assert.ok(login.token, 'ورود نمونه پیش‌نمایش توکن نداد');
+  const AUTH = ['doLogin'];
+  const api = new Proxy({}, {
+    get(_, prop) {
+      if (AUTH.includes(prop)) return raw[prop];
+      if (typeof raw[prop] !== 'function') return raw[prop];
+      return (...args) => raw[prop](login.token, ...args);
+    }
+  });
+  return { api, raw, token: login.token, login, store, scripts, unpacked };
 }
 
 test('پیش‌نمایش: اسکریپت‌های جاسازی‌شده نحو درست دارند', () => {
@@ -150,18 +168,32 @@ test('پیش‌نمایش: مدیریت آزمون، کاربر، مسیر، ب�
   assert.equal(up.ok, true);
   assert.throws(() => api.uploadContent({ teamKey: 'mlm', name: 'برنامه.exe', dataBase64: 'AAAA' }), /مجاز/);
 
-  assert.equal(api.saveUser({ email: 'new@bimebazar.com', name: 'کاربر جدید', role: 'learner', teams: ['account'], active: true }).ok, true);
-  assert.throws(() => api.saveUser({ email: 'bad', role: 'learner', teams: ['account'] }), /ایمیل/);
-  assert.throws(() => api.saveUser({ email: 'x@y.com', role: 'learner', teams: [] }), /تیم/);
-  assert.equal(api.deleteUser('new@bimebazar.com').ok, true);
-  assert.throws(() => api.deleteUser('hadi@bimebazar.com'), /خودتان|مدیر/);
+  const created = api.saveUser({ username: 'new.user', fullName: 'کاربر جدید', password: 'NewUser@123', role: 'learner', teams: ['account'], status: 'active' });
+  assert.equal(created.ok, true);
+  assert.equal(api.getUserPassword(created.userId).password, 'NewUser@123');
+  assert.throws(() => api.saveUser({ username: 'bad name', fullName: 'x', password: 'NewUser@123', role: 'learner', teams: ['account'] }), /یوزرنیم/);
+  assert.throws(() => api.saveUser({ username: 'x.y', fullName: 'x', password: 'NewUser@123', role: 'learner', teams: [] }), /تیم/);
+  assert.throws(() => api.saveUser({ username: 'x.y', fullName: 'x', password: 'weak', role: 'learner', teams: ['account'] }), /پسورد/);
+  assert.equal(api.deleteUser(created.userId).ok, true);
+  assert.throws(() => api.deleteUser('u-hadi'), /خودتان|مدیر/);
 
   assert.equal(api.deleteQuiz('i-acc-policy').ok, true);
   const rep = api.getReports('all');
   assert.ok(rep.totalAttempts >= 9);
   assert.ok(rep.summary.length >= 5);
   assert.ok(rep.attempts[0].at >= rep.attempts[rep.attempts.length - 1].at);
-  const remind = api.sendReminderEmails('account');
-  assert.ok(remind.sent >= 1);
+  assert.throws(() => api.sendReminderEmails('account'), /غیرفعال/);
   assert.equal(api.archiveAttempts(12).ok, true);
+});
+
+test('پیش‌نمایش: ورود با یوزر و پسورد، توکن نامعتبر و کاربر غیرفعال', () => {
+  const { raw } = loadMock('admin');
+  assert.throws(() => raw.getBootstrap('bad-token'), /AUTH_EXPIRED/);
+  assert.throws(() => raw.doLogin('hadi', 'wrong-pass'), /یوزر یا پسورد اشتباه/);
+  assert.throws(() => raw.doLogin('parisa', 'Learner@123'), /غیرفعال/);
+  const login = raw.doLogin('sara', 'Learner@123');
+  assert.equal(raw.getSession(login.token).username, 'sara');
+  assert.throws(() => raw.saveQuiz(login.token, {}), /دسترسی لازم/);
+  assert.equal(raw.doLogout(login.token).ok, true);
+  assert.throws(() => raw.getBootstrap(login.token), /AUTH_EXPIRED/);
 });

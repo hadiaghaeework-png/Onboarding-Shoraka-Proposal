@@ -35,6 +35,7 @@ const admin = read('Admin.html');
 const styles = read('Styles.html');
 const mock = read('tools/mock-server.js');
 
+const favLinks = (index.match(/<link rel="(?:icon|apple-touch-icon)"[^>]*>/g) || []).join('\n  ');
 index = index.replace(/<base[^>]*>\s*/i, '');
 // include مثل Apps Script: فقط متن فایل جای scriptlet را می‌گیرد؛ تگ <script> خود App و Admin می‌ماند.
 const SCRIPTLET = /<\?!?=\s*include\(['"]([A-Za-z0-9_]+)['"]\);?\s*\?>/g;
@@ -99,8 +100,8 @@ const pvBar = `
   })();
   </script>`;
 
-index = index.replace('</head>', () => `${pvCss}\n  </head>`);
-index = index.replace('<body>', () => `<body>${pvBar}\n  <script>\n${mock}\n  </script>`);
+// پیش‌نمایش دیگر نقش را از بیرون عوض نمی‌کند؛ ورود با یوزر و پسورد نمونه انجام می‌شود.
+index = index.replace('<body>', () => `<body>\n  <script>\n${mock}\n  </script>`);
 
 if (!index.includes('AcademyMock')) throw new Error('شبیه‌ساز اضافه نشد');
 if (index.includes('<?!=')) throw new Error('scriptlet ناشناخته در Index');
@@ -121,6 +122,7 @@ const loader = `<!DOCTYPE html>
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
   <meta name="color-scheme" content="light dark">
   <title>پیش‌نمایش آکادمی یادگیری بیمه‌بازار</title>
+  ${favLinks}
   <style>
     html,body{margin:0;min-height:100%;font-family:Vazirmatn,Tahoma,"Segoe UI",sans-serif;background:#f4f6fb;color:#16233b}
     @media (prefers-color-scheme:dark){html,body{background:#0c1322;color:#e8eefb}}

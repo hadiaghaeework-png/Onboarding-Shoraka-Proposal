@@ -5,15 +5,25 @@
 (function () {
 'use strict';
 
-var ROLES = {
-admin: { email: 'hadi@bimebazar.com', name: 'هادی آقایی', role: 'admin', teams: ['account', 'mlm', 'bnpl', 'telesales'] },
-team_manager: { email: 'maryam@bimebazar.com', name: 'مریم رضایی', role: 'team_manager', teams: ['account', 'mlm'] },
-learner: { email: 'sara@bimebazar.com', name: 'سارا محمدی', role: 'learner', teams: ['account', 'mlm'] }
-};
-var role = 'admin';
-try { role = localStorage.getItem('preview-role') || 'admin'; } catch (e) { role = 'admin'; }
-if (!ROLES[role]) role = 'admin';
-var ME = ROLES[role];
+var SESSIONS = {};
+var TOKEN_SEQ = 0;
+var ME = null;
+function AUTH_ERROR() { return new Error('AUTH_EXPIRED: نشست شما معتبر نیست یا منقضی شده است. دوباره وارد شوید.'); }
+function userByUsername(username) {
+var u = String(username || '').trim().toLowerCase();
+return USERS.find(function (x) { return x.username === u; }) || null;
+}
+function userById(id) {
+return USERS.find(function (x) { return x.userId === id; }) || null;
+}
+function requireToken(token) {
+var sess = token && SESSIONS[token];
+if (!sess) throw AUTH_ERROR();
+var u = userById(sess.userId);
+if (!u || u.status !== 'active') throw AUTH_ERROR();
+ME = u;
+return u;
+}
 
 var TEAMS = [
 { key: 'account', name: 'Account', color: 'blue', icon: '◈', id: 't-account' },
@@ -86,14 +96,15 @@ q('در پایان تماس چه چیزی را ثبت می‌کنید؟', ['خل
 ]);
 
 var USERS = [
-{ email: 'hadi@bimebazar.com', name: 'هادی آقایی', role: 'admin', teams: ['account', 'mlm', 'bnpl', 'telesales'], active: true },
-{ email: 'maryam@bimebazar.com', name: 'مریم رضایی', role: 'team_manager', teams: ['account', 'mlm'], active: true },
-{ email: 'sara@bimebazar.com', name: 'سارا محمدی', role: 'learner', teams: ['account', 'mlm'], active: true },
-{ email: 'reza@bimebazar.com', name: 'رضا کریمی', role: 'learner', teams: ['mlm', 'bnpl'], active: true },
-{ email: 'mina@bimebazar.com', name: 'مینا احمدی', role: 'learner', teams: ['bnpl', 'telesales'], active: true },
-{ email: 'ali@bimebazar.com', name: 'علی نوری', role: 'learner', teams: ['account'], active: true },
-{ email: 'nima@bimebazar.com', name: 'نیما صادقی', role: 'learner', teams: ['account', 'telesales'], active: true },
-{ email: 'parisa@bimebazar.com', name: 'پریسا رستمی', role: 'learner', teams: ['telesales'], active: false }
+{ userId: 'u-hadi', username: 'hadi', password: 'Admin@123', fullName: 'هادی آقایی', name: 'هادی آقایی', email: 'hadi@bimebazar.com', role: 'admin', teams: ['account', 'mlm', 'bnpl', 'telesales'], status: 'active', active: true, mustChangePassword: false },
+{ userId: 'u-maryam', username: 'maryam', password: 'Manager@123', fullName: 'مریم رضایی', name: 'مریم رضایی', email: 'maryam@bimebazar.com', role: 'team_manager', teams: ['account', 'mlm'], status: 'active', active: true, mustChangePassword: false },
+{ userId: 'u-omid', username: 'omid', password: 'Manager@123', fullName: 'امید رحیمی', name: 'امید رحیمی', email: 'omid@bimebazar.com', role: 'team_manager', teams: ['bnpl', 'telesales'], status: 'active', active: true, mustChangePassword: false },
+{ userId: 'u-sara', username: 'sara', password: 'Learner@123', fullName: 'سارا محمدی', name: 'سارا محمدی', email: 'sara@bimebazar.com', role: 'learner', teams: ['account', 'mlm'], status: 'active', active: true, mustChangePassword: false },
+{ userId: 'u-reza', username: 'reza', password: 'Learner@123', fullName: 'رضا کریمی', name: 'رضا کریمی', email: 'reza@bimebazar.com', role: 'learner', teams: ['mlm', 'bnpl'], status: 'active', active: true, mustChangePassword: false },
+{ userId: 'u-mina', username: 'mina', password: 'Learner@123', fullName: 'مینا احمدی', name: 'مینا احمدی', email: 'mina@bimebazar.com', role: 'learner', teams: ['bnpl', 'telesales'], status: 'active', active: true, mustChangePassword: false },
+{ userId: 'u-ali', username: 'ali', password: 'Learner@123', fullName: 'علی نوری', name: 'علی نوری', email: 'ali@bimebazar.com', role: 'learner', teams: ['account'], status: 'active', active: true, mustChangePassword: false },
+{ userId: 'u-nima', username: 'nima', password: 'Learner@123', fullName: 'نیما صادقی', name: 'نیما صادقی', email: 'nima@bimebazar.com', role: 'learner', teams: ['account', 'telesales'], status: 'active', active: true, mustChangePassword: false },
+{ userId: 'u-parisa', username: 'parisa', password: 'Learner@123', fullName: 'پریسا رستمی', name: 'پریسا رستمی', email: 'parisa@bimebazar.com', role: 'learner', teams: ['telesales'], status: 'disabled', active: false, mustChangePassword: false }
 ];
 
 var ATTEMPTS = [];
@@ -148,7 +159,9 @@ function myTeams() {
 return TEAMS.filter(function (t) { return ME.role === 'admin' || ME.teams.indexOf(t.key) !== -1; });
 }
 function pubTeam(t) { return { key: t.key, name: t.name, color: t.color, icon: t.icon, id: t.id }; }
-function pubUser() { return { email: ME.email, name: ME.name, role: ME.role, teams: ME.role === 'admin' ? TEAMS.map(function (t) { return t.key; }) : ME.teams.slice(), demo: false }; }
+function pubUser() { return { userId: ME.userId, username: ME.username, fullName: ME.fullName || ME.name, name: ME.name, role: ME.role, teams: ME.role === 'admin' ? TEAMS.map(function (t) { return t.key; }) : ME.teams.slice(), status: ME.status || 'active', mustChangePassword: false }; }
+function pubUserRecord(u) { return { userId: u.userId, username: u.username, fullName: u.fullName || u.name, name: u.name, role: u.role, teams: u.role === 'admin' ? TEAMS.map(function (t) { return t.key; }) : (u.teams || []).slice(), status: u.status || 'active', active: u.status !== 'disabled', mustChangePassword: !!u.mustChangePassword, createdAt: u.createdAt || '', lastLoginAt: '', lastSeenAt: '' }; }
+function sessionMenus(role) { var m = ['home', 'library', 'progress']; if (role === 'admin' || role === 'team_manager') m.push('reports'); if (role === 'admin') m.push('admin'); return m; }
 function itemById(id) { return ITEMS.find(function (x) { return x.id === id; }) || null; }
 function teamByKey(k) { return TEAMS.find(function (t) { return t.key === k; }) || null; }
 function activeQuizzes() {
@@ -382,10 +395,10 @@ review: z.questions.map(function (x, i) { return { q: x.q, options: x.options.sl
 API.getAdminData = function () {
 isAdmin();
 return {
-users: USERS.map(function (u) { return { email: u.email, name: u.name, role: u.role, teams: u.teams.slice(), active: u.active }; }),
+users: USERS.map(pubUserRecord),
 quizzes: listQuizzesRaw(), paths: flatPaths(),
 teams: TEAMS.map(function (t) { return { key: t.key, name: t.name, icon: t.icon }; }),
-roles: ['admin', 'team_manager', 'learner'], me: ME.email
+roles: ['admin', 'team_manager', 'learner'], me: ME.userId
 };
 };
 
@@ -436,32 +449,47 @@ return { ok: true };
 API.saveUser = function (payload) {
 isAdmin();
 payload = payload || {};
-var email = String(payload.email || '').trim().toLowerCase();
-if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) err('ایمیل معتبر نیست.');
+var username = String(payload.username || '').trim().toLowerCase();
+if (!/^[a-z0-9.]{3,50}$/.test(username)) err('یوزرنیم باید ۳ تا ۵۰ کاراکتر و فقط شامل حروف کوچک انگلیسی، عدد و نقطه باشد.');
+var fullName = clean(payload.fullName || payload.name, 120);
+if (!fullName) err('نام کامل لازم است.');
 var role2 = String(payload.role || '').trim();
 if (['admin', 'team_manager', 'learner'].indexOf(role2) === -1) err('نقش معتبر نیست.');
 var teams = TEAMS.map(function (t) { return t.key; }).filter(function (k) { return (payload.teams || []).indexOf(k) !== -1; });
 if (role2 === 'admin') teams = TEAMS.map(function (t) { return t.key; });
 if (role2 !== 'admin' && !teams.length) err('برای این نقش حداقل یک تیم انتخاب کنید.');
-var active = toBool(payload.active);
-var existing = USERS.find(function (u) { return u.email === email; });
-var admins = USERS.filter(function (u) { return u.role === 'admin' && u.active; }).length;
-if (existing && existing.role === 'admin' && existing.active && (role2 !== 'admin' || !active) && admins <= 1) err('حداقل یک مدیر فعال باید در سامانه باقی بماند.');
-if (existing) { existing.name = clean(payload.name, 100); existing.role = role2; existing.teams = teams; existing.active = active; }
-else USERS.push({ email: email, name: clean(payload.name, 100), role: role2, teams: teams, active: active });
-if (email === ME.email) { ME.name = clean(payload.name, 100) || ME.name; ME.role = role2; ME.teams = teams; }
-return { ok: true, email: email };
+var status = payload.status === 'disabled' ? 'disabled' : 'active';
+var active = status === 'active';
+var pw = payload.password ? String(payload.password) : '';
+if (pw && (pw.length < 8 || !/[A-Za-z]/.test(pw) || !/[0-9]/.test(pw))) err('پسورد باید بین ۸ تا ۱۰۰ کاراکتر و شامل حرف و عدد باشد.');
+var existing = payload.userId ? userById(payload.userId) : null;
+if (payload.userId && !existing) err('کاربر پیدا نشود.');
+var other = userByUsername(username);
+if (other && (!existing || other.userId !== existing.userId)) err('این یوزرنیم قبلاً ثبت شده است.');
+var admins = USERS.filter(function (u) { return u.role === 'admin' && u.status === 'active'; }).length;
+if (existing && existing.role === 'admin' && existing.status === 'active' && (role2 !== 'admin' || status !== 'active') && admins <= 1) err('حداقل یک مدیر فعال باید در سامانه باقی بماند.');
+if (!existing && !pw) err('برای کاربر جدید تعیین پسورد لازم است.');
+if (existing) {
+existing.username = username; existing.fullName = fullName; existing.name = fullName; existing.role = role2; existing.teams = teams; existing.status = status; existing.active = active;
+if (pw) existing.password = pw;
+} else {
+var uid = 'u-' + (++TOKEN_SEQ) + '-' + Date.now();
+USERS.push({ userId: uid, username: username, password: pw, fullName: fullName, name: fullName, email: username, role: role2, teams: teams, status: status, active: active, mustChangePassword: true });
+existing = USERS[USERS.length - 1];
+}
+if (existing.userId === ME.userId) { ME.fullName = fullName; ME.name = fullName; ME.role = role2; ME.teams = teams; }
+return { ok: true, userId: existing.userId, username: username };
 };
 
-API.deleteUser = function (email) {
+API.deleteUser = function (userId) {
 isAdmin();
-var target = String(email || '').trim().toLowerCase();
-if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(target)) err('ایمیل معتبر نیست.');
-if (target === ME.email) err('نمی‌توانید حساب خودتان را حذف کنید.');
-var idx = USERS.findIndex(function (u) { return u.email === target; });
+var target = String(userId || '').trim();
+if (!target) err('شناسه کاربر معتبر نیست.');
+if (target === ME.userId) err('نمی‌توانید حساب خودتان را حذف کنید.');
+var idx = USERS.findIndex(function (u) { return u.userId === target; });
 if (idx === -1) err('کاربر پیدا نشد.');
-var admins = USERS.filter(function (u) { return u.role === 'admin' && u.active; }).length;
-if (USERS[idx].role === 'admin' && USERS[idx].active && admins <= 1) err('حداقل یک مدیر فعال باید در سامانه باقی بماند.');
+var admins = USERS.filter(function (u) { return u.role === 'admin' && u.status === 'active'; }).length;
+if (USERS[idx].role === 'admin' && USERS[idx].status === 'active' && admins <= 1) err('حداقل یک مدیر فعال باید در سامانه باقی بماند.');
 USERS.splice(idx, 1);
 return { ok: true };
 };
@@ -520,8 +548,7 @@ return { ok: true, archived: 0, remaining: ATTEMPTS.length, months: 12 };
 API.sendReminderEmails = function (teamKey) {
 isAdmin();
 if (!teamByKey(teamKey)) err('تیم معتبر نیست.');
-var n = USERS.filter(function (u) { return u.active && u.role !== 'admin' && u.teams.indexOf(teamKey) !== -1; }).length;
-return { ok: true, sent: n, skipped: 0, failed: 0 };
+err('ارسال یادآور ایمیلی با ورود یوزر و پسورد غیرفعال است؛ شیت Users ستون ایمیل ندارد. این قابلیت در مرحله بعد بازطراحی می‌شود.');
 };
 
 API.getReports = function (teamKey) {
@@ -563,6 +590,60 @@ attempts: list.map(function (a) { return { at: a.at, email: a.email, name: nameO
 summary: summary, byQuiz: byQuiz
 };
 };
+
+/* ---------------- احراز هویت پیش‌نمایش ---------------- */
+API.doLogin = function (username, password) {
+var uname = String(username || '').trim().toLowerCase();
+var u = userByUsername(uname);
+if (!u || String(u.password) !== String(password || '')) err('یوزر یا پسورد اشتباه است.');
+if (u.status !== 'active') err('حساب شما غیرفعال شده است. با مدیر سامانه تماس بگیرید.');
+var token = 'preview-' + (++TOKEN_SEQ) + '-' + Date.now() + '-' + Math.floor(Math.random() * 1e9);
+SESSIONS[token] = { userId: u.userId, username: u.username };
+ME = u;
+return { ok: true, token: token, user: pubUser(), mustChangePassword: !!u.mustChangePassword };
+};
+API.doLogout = function (token) { if (token) delete SESSIONS[token]; return { ok: true }; };
+API.getSession = function (token) {
+var u = requireToken(token);
+return { userId: u.userId, username: u.username, fullName: u.fullName || u.name, name: u.name, role: u.role, teams: u.role === 'admin' ? TEAMS.map(function (t) { return t.key; }) : u.teams.slice(), status: u.status || 'active', menus: sessionMenus(u.role), mustChangePassword: !!u.mustChangePassword };
+};
+API.changePassword = function (token, current, next) {
+var u = requireToken(token);
+if (String(u.password) !== String(current || '')) err('پسورد فعلی اشتباه است.');
+if (!next || String(next).length < 8 || !/[A-Za-z]/.test(next) || !/[0-9]/.test(next)) err('پسورد باید بین ۸ تا ۱۰۰ کاراکتر و شامل حرف و عدد باشد.');
+if (String(next) === String(current)) err('پسورد جدید باید با پسورد فعلی متفاوت باشد.');
+u.password = String(next); u.mustChangePassword = false;
+return { ok: true };
+};
+API.getUserPassword = function (token, userId) {
+var me = requireToken(token); if (me.role !== 'admin') err('شما دسترسی لازم برای این عملیات را ندارید.');
+var u = userById(userId); if (!u) err('کاربر پیدا نشود.');
+return { userId: u.userId, username: u.username, password: String(u.password || '') };
+};
+API.setUserPassword = function (token, userId, newPassword) {
+var me = requireToken(token); if (me.role !== 'admin') err('شما دسترسی لازم برای این عملیات را ندارید.');
+var u = userById(userId); if (!u) err('کاربر پیدا نشود.');
+if (!newPassword || String(newPassword).length < 8 || !/[A-Za-z]/.test(newPassword) || !/[0-9]/.test(newPassword)) err('پسورد باید بین ۸ تا ۱۰۰ کاراکتر و شامل حرف و عدد باشد.');
+u.password = String(newPassword); u.mustChangePassword = true;
+return { ok: true };
+};
+
+var RAW_API = {};
+Object.keys(API).forEach(function (k) { RAW_API[k] = API[k]; });
+var AUTH_API = ['doLogin', 'doLogout', 'getSession', 'changePassword', 'getUserPassword', 'setUserPassword'];
+Object.keys(RAW_API).forEach(function (name) {
+if (AUTH_API.indexOf(name) !== -1) return;
+API[name] = function (token) {
+requireToken(token);
+var args = Array.prototype.slice.call(arguments, 1);
+return RAW_API[name].apply(null, args);
+};
+});
+API.DEMO_ACCOUNTS = [
+{ username: 'hadi', password: 'Admin@123', label: 'مدیر سامانه' },
+{ username: 'maryam', password: 'Manager@123', label: 'مدیر تیم' },
+{ username: 'sara', password: 'Learner@123', label: 'کارشناس' }
+];
 
 window.AcademyMock = API;
 

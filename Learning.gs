@@ -5,8 +5,8 @@
 
 /* ---------------- کتابخانه ---------------- */
 
-function getBootstrap() {
-  const user = getUserContext_();
+function getBootstrap(token) {
+  const user = getUserContext_(token);
   const cfg = getConfig_();
   if (!cfg.ROOT_FOLDER_ID) throw new Error('شناسه پوشه اصلی تنظیم نشده است. آن را در تنظیمات پروژه بگذارید.');
 
@@ -26,8 +26,8 @@ function getBootstrap() {
   };
 }
 
-function getLibraryPage(folderId, pageToken, searchText, typeFilter, teamKey) {
-  const user = getUserContext_();
+function getLibraryPage(token, folderId, pageToken, searchText, typeFilter, teamKey) {
+  const user = getUserContext_(token);
   const cfg = getConfig_();
   const safeTeamKey = String(teamKey || '').trim();
   if (TEAM_KEYS.indexOf(safeTeamKey) === -1) throw new Error('تیم معتبر نیست.');
@@ -93,8 +93,8 @@ function getLibraryPage(folderId, pageToken, searchText, typeFilter, teamKey) {
   };
 }
 
-function markViewed(itemId) {
-  const user = getUserContext_();
+function markViewed(token, itemId) {
+  const user = getUserContext_(token);
   const id = requireId_(itemId, 'شناسه محتوا');
   const teams = findTeamFolders_(user);
   assertItemInTeam_(id, teams);
@@ -206,8 +206,8 @@ function listQuizzesRaw_() {
   return out;
 }
 
-function getQuiz(itemId) {
-  const user = getUserContext_();
+function getQuiz(token, itemId) {
+  const user = getUserContext_(token);
   const id = requireId_(itemId, 'شناسه محتوا');
   const teams = findTeamFolders_(user);
   assertItemInTeam_(id, teams);
@@ -222,8 +222,8 @@ function getQuiz(itemId) {
   };
 }
 
-function submitQuiz(itemId, answers) {
-  const user = getUserContext_();
+function submitQuiz(token, itemId, answers) {
+  const user = getUserContext_(token);
   const id = requireId_(itemId, 'شناسه محتوا');
   if (!Array.isArray(answers) || answers.length > 200) throw new Error('پاسخ‌ها معتبر نیستند.');
 
@@ -424,8 +424,8 @@ function buildLearningState_(user, teams, meta, byQuiz, views) {
   return { items: items, quizzes: quizzes, total: total, done: done, percent: percent, nextTasks: nextTasks, usingDefault: usingDefault };
 }
 
-function getHome() {
-  const user = getUserContext_();
+function getHome(token) {
+  const user = getUserContext_(token);
   const teams = findTeamFolders_(user);
   const meta = loadQuizMeta_();
   const rows = loadUserAttempts_(user.email);
@@ -452,8 +452,8 @@ function getHome() {
   };
 }
 
-function getMyProgress() {
-  const user = getUserContext_();
+function getMyProgress(token) {
+  const user = getUserContext_(token);
   const teams = findTeamFolders_(user);
   const meta = loadQuizMeta_();
   const rows = loadUserAttempts_(user.email);

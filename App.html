@@ -8,7 +8,8 @@ var state = {
   items: [], libraryReq: 0, searchTimer: null, typeFilter: 'all',
   quiz: null, quizTimer: null, focusBeforeQuiz: null,
   reports: null, reportsTeam: 'all',
-  admin: null, adminTab: 'quizzes', adminLoaded: false
+  admin: null, adminTab: 'quizzes', adminLoaded: false,
+  token: '', session: null, userEditingId: null
 };
 var toastTimer = null;
 
@@ -79,20 +80,56 @@ function showToast(msg, isError) {
   toastTimer = setTimeout(function () { el.className = 'toast'; }, 3400);
 }
 
+var AUTH_TOKEN_KEY = 'academy-auth-token';
+var memoryToken = '';
+
+function readToken() {
+  if (state && state.token) return state.token;
+  try { return localStorage.getItem(AUTH_TOKEN_KEY) || memoryToken; }
+  catch (e) { return memoryToken; }
+}
+
+function storeToken(token) {
+  memoryToken = token || '';
+  if (state) state.token = token || '';
+  try {
+    if (token) localStorage.setItem(AUTH_TOKEN_KEY, token);
+    else localStorage.removeItem(AUTH_TOKEN_KEY);
+  } catch (e) { /* داخل iframe محدود، توکن فقط در حافظه می‌ماند */ }
+}
+
+function cleanServerMessage(e) {
+  return String((e && e.message) || e || '').replace(/^AUTH_EXPIRED:\s*/, '');
+}
+
+function handleAuthFailure(e) {
+  var raw = String((e && e.message) || e || '');
+  if (raw.indexOf('AUTH_EXPIRED:') === 0 || /نشست شما معتبر نیست یا منقضی/.test(raw)) {
+    storeToken('');
+    state.boot = null; state.home = null; state.progress = null;
+    state.admin = null; state.reports = null; state.quiz = null; state.session = null;
+    if (typeof showLogin === 'function') showLogin('نشست شما منقضی شده است. دوباره وارد شوید.');
+    return new Error('نشست شما منقضی شده است. دوباره وارد شوید.');
+  }
+  return new Error(cleanServerMessage(e));
+}
+
 function callServer(fn) {
   var args = Array.prototype.slice.call(arguments, 1);
+  // هیچ نقش یا تیمی از کلاینت فرستاده نمی‌شود؛ فقط توکن نشست. doLogin تنها تابع بدون توکن است.
+  if (fn !== 'doLogin') args.unshift(readToken());
   if (window.AcademyMock && typeof window.AcademyMock[fn] === 'function') {
     return new Promise(function (resolve, reject) {
       setTimeout(function () {
         try { resolve(window.AcademyMock[fn].apply(null, args)); }
-        catch (e) { reject(new Error((e && e.message) || String(e))); }
+        catch (e) { reject(handleAuthFailure(e)); }
       }, 150);
     });
   }
   return new Promise(function (resolve, reject) {
     google.script.run
       .withSuccessHandler(resolve)
-      .withFailureHandler(function (e) { reject(new Error((e && e.message) || String(e))); })
+      .withFailureHandler(function (e) { reject(handleAuthFailure(e)); })
       [fn].apply(null, args);
   });
 }

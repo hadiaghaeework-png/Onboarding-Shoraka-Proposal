@@ -3,17 +3,17 @@
  *
  * فایل‌های سرور: Code.gs (هسته) ، Learning.gs (آزمون، مسیر، پیشرفت) ، Admin.gs (مدیریت و گزارش)
  * پیش از استقرار:
- *  ۱) در Project Settings > Script properties مقدار ROOT_FOLDER_ID را بگذارید.
+ *  ۱) در Project Settings > Script properties مقدار ROOT_FOLDER_ID و ADMIN_USERNAME و ADMIN_PASSWORD را بگذارید.
  *  ۲) تابع setupAcademy را یک بار اجرا کنید.
- *  ۳) وب‌اپ را با Execute as: User accessing the web app منتشر کنید.
+ *  ۳) وب‌اپ را با Execute as: User deploying the web app و Access: Anyone منتشر کنید.
  *  ۴) Advanced Drive API اختیاری است؛ در نبود آن از DriveApp استفاده می‌شود.
+ * ورود فقط با یوزر و پسورد شیت Users است؛ لایه احراز هویت در Auth.gs است.
  *******************************************************/
 
 const CONFIG = {
   ROOT_FOLDER_ID: '',
   SPREADSHEET_ID: '',
   PAGE_SIZE: 12,
-  DEMO_MODE: false,
   QUIZ_SHEET: 'Quizzes',
   ATTEMPTS_SHEET: 'Attempts',
   ATTEMPTS_ARCHIVE_SHEET: 'AttemptsArchive',
@@ -38,7 +38,7 @@ const ALLOWED_ROLES = ['admin', 'team_manager', 'learner'];
 const FOLDER_MIME = 'application/vnd.google-apps.folder';
 const QUIZ_HEADERS = ['ItemId', 'ItemName', 'QuestionsJSON', 'PassScore', 'Active'];
 const ATTEMPTS_HEADERS = ['Timestamp', 'Email', 'ItemId', 'ItemName', 'Score', 'Passed', 'AnswersJSON'];
-const USER_HEADERS = ['Email', 'Name', 'Role', 'Teams', 'Active'];
+const USER_HEADERS = ['userId', 'fullName', 'username', 'passwordHash', 'passwordSalt', 'passwordEnc', 'role', 'teams', 'status', 'mustChangePassword', 'createdAt', 'lastLoginAt', 'lastSeenAt'];
 const PATH_HEADERS = ['TeamKey', 'ItemId', 'Order', 'Title', 'Required'];
 const VIEW_HEADERS = ['Email', 'ItemId', 'ViewedAt'];
 
@@ -65,7 +65,6 @@ function getConfig_() {
     ROOT_FOLDER_ID: String(p.getProperty('ROOT_FOLDER_ID') || CONFIG.ROOT_FOLDER_ID || '').trim(),
     SPREADSHEET_ID: String(p.getProperty('ACADEMY_SPREADSHEET_ID') || CONFIG.SPREADSHEET_ID || '').trim(),
     PAGE_SIZE: pageSize > 0 ? Math.min(Math.floor(pageSize), 50) : CONFIG.PAGE_SIZE,
-    DEMO_MODE: parseBool_(p.getProperty('DEMO_MODE'), CONFIG.DEMO_MODE),
     QUIZ_SHEET: CONFIG.QUIZ_SHEET,
     ATTEMPTS_SHEET: CONFIG.ATTEMPTS_SHEET,
     ATTEMPTS_ARCHIVE_SHEET: CONFIG.ATTEMPTS_ARCHIVE_SHEET,
@@ -196,23 +195,24 @@ function setupAcademy() {
   ensureSheetOn_(ss, cfg.ATTEMPTS_ARCHIVE_SHEET, ATTEMPTS_HEADERS);
 
   const users = ensureSheetOn_(ss, cfg.USERS_SHEET, USER_HEADERS);
-  let addedAdmin = '';
-  if (users.getLastRow() === 1) {
-    const email = (Session.getActiveUser().getEmail() || '').trim().toLowerCase();
-    if (email) {
-      users.appendRow([email, '', 'admin', TEAM_KEYS.join(','), true]);
-      addedAdmin = email;
-    }
+  // به‌روزرسانی سرستون شیت قدیمی Users (نسخه قبل از ورود با یوزر و پسورد)
+  const headerNow = users.getRange(1, 1, 1, USER_HEADERS.length).getValues()[0].map(function (h) { return String(h || '').trim(); });
+  if (headerNow.join('|') !== USER_HEADERS.join('|')) {
+    users.getRange(1, 1, 1, USER_HEADERS.length).setValues([USER_HEADERS]);
   }
+  ensurePasswordKey_();
+  invalidateUsersCache_();
+  const admin = setupInitialAdmin_();
 
-  cacheRemove_(['quizmeta_v1', 'users_v1', 'paths_v1']);
+  cacheRemove_(['quizmeta_v1', 'paths_v1']);
   return {
     ok: true,
     spreadsheetUrl: ss.getUrl(),
-    adminEmail: addedAdmin,
-    message: 'ساختار داده‌های آکادمی آماده شد.' + (addedAdmin
-      ? ' ایمیل ' + addedAdmin + ' به‌عنوان مدیر ثبت شد.'
-      : ' یک ردیف admin دستی در شیت Users بسازید.')
+    adminUsername: admin.username,
+    adminCreated: admin.created,
+    message: 'ساختار داده‌های آکادمی آماده شد.' + (admin.created
+      ? ' کاربر مدیر ' + admin.username + ' ساخته شد و باید پسورد اولیه را در اولین ورود عوض کند.'
+      : ' کاربر مدیر ' + admin.username + ' از قبل وجود دارد.')
   };
 }
 
@@ -236,61 +236,7 @@ function getSheetOrNull_(name) {
   return getSpreadsheet_().getSheetByName(name);
 }
 
-/* ---------------- کاربران و نقش‌ها ---------------- */
-
-function loadUsers_() {
-  const cfg = getConfig_();
-  const cached = cacheGet_('users_v1');
-  if (cached) return cached;
-
-  const sheet = getSpreadsheet_().getSheetByName(cfg.USERS_SHEET);
-  const map = {};
-  if (sheet && sheet.getLastRow() > 1) {
-    const rows = sheet.getDataRange().getValues();
-    for (let i = 1; i < rows.length; i++) {
-      const email = String(rows[i][0] || '').trim().toLowerCase();
-      if (!email) continue;
-      map[email] = {
-        email: email,
-        name: cleanText_(rows[i][1], 100),
-        role: String(rows[i][2] || 'learner').trim(),
-        teams: parseTeams_(rows[i][3]),
-        active: toBoolCell_(rows[i][4], true)
-      };
-    }
-  }
-  cachePut_('users_v1', map, cfg.USERS_CACHE_SECONDS);
-  return map;
-}
-
-function getUserContext_() {
-  const cfg = getConfig_();
-  const email = (Session.getActiveUser().getEmail() || '').trim().toLowerCase();
-  const users = loadUsers_();
-  const rec = email ? users[email] : null;
-
-  if (rec && rec.active !== false) {
-    if (ALLOWED_ROLES.indexOf(rec.role) === -1) throw new Error('نقش کاربر در شیت Users معتبر نیست.');
-    const teams = rec.role === 'admin'
-      ? TEAM_KEYS.slice()
-      : rec.teams.filter(function (k) { return TEAM_KEYS.indexOf(k) !== -1; });
-    return { email: email, name: rec.name || '', role: rec.role, teams: teams, demo: false };
-  }
-
-  // حالت نمایشی: فقط دیدن محتوا با نقش learner؛ هیچ اختیار مدیریتی ندارد.
-  if (cfg.DEMO_MODE) {
-    return {
-      email: email || 'demo-viewer@demo.local',
-      name: 'مهمان نمایشی',
-      role: 'learner',
-      teams: TEAM_KEYS.slice(),
-      demo: true
-    };
-  }
-
-  if (!email) throw new Error('ایمیل حساب گوگل قابل شناسایی نیست. تنظیمات انتشار وب‌اپ را بررسی کنید.');
-  throw new Error('برای این حساب در آکادمی دسترسی تعریف نشده است.');
-}
+/* ---------------- کاربران و نقش‌ها (منبع: Auth.gs) ---------------- */
 
 function requireRole_(user, roles) {
   if (roles.indexOf(user.role) === -1) throw new Error('شما دسترسی لازم برای این عملیات را ندارید.');
@@ -301,7 +247,16 @@ function requireAdmin_(user) {
 }
 
 function publicUser_(user) {
-  return { email: user.email, name: user.name, role: user.role, teams: user.teams, demo: !!user.demo };
+  return {
+    userId: user.userId,
+    username: user.username,
+    fullName: user.fullName || user.name || '',
+    name: user.name || user.fullName || '',
+    role: user.role,
+    teams: user.teams,
+    status: user.status || 'active',
+    mustChangePassword: !!user.mustChangePassword
+  };
 }
 
 /* ---------------- Drive ---------------- */

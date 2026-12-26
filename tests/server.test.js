@@ -95,52 +95,107 @@ test('setupAcademy شش شیت و یک مدیر می‌سازد و دوباره 
   assert.equal(env.sheet('Users').getLastRow(), 2);
 });
 
-test('شناسایی کاربر از شیت Users و رد کاربر ناشناس و غیرفعال', function () {
+test('شناسایی کاربر از توکن نشست و رد توکن نامعتبر، منقضی و غیرفعال', function () {
   const env = world();
   env.setEmail(ADMIN);
-  assert.equal(env.ctx.getUserContext_().role, 'admin');
-  assert.deepEqual(Array.from(env.ctx.getUserContext_().teams), ['account', 'mlm', 'bnpl', 'telesales']);
+  assert.equal(env.ctx.getUserContext_(env.token).role, 'admin');
+  assert.deepEqual(Array.from(env.ctx.getUserContext_(env.token).teams), ['account', 'mlm', 'bnpl', 'telesales']);
 
   env.setEmail(SARA);
-  const sara = env.ctx.getUserContext_();
+  const sara = env.ctx.getUserContext_(env.token);
   assert.equal(sara.role, 'learner');
+  assert.equal(sara.username, 'sara');
   assert.deepEqual(Array.from(sara.teams), ['account', 'mlm']);
 
+  // توکن نامعتبر و بدون توکن
+  assert.match(codeOf(function () { env.raw.getBootstrap('bad-token'); }), /^AUTH_EXPIRED:/);
+  assert.match(codeOf(function () { env.raw.getHome(''); }), /^AUTH_EXPIRED:/);
+
+  // توکن منقضی: expiresAt در کش به گذشته برده می‌شود
+  const sessionKey = 'sess_v2_' + env.token;
+  const sess = JSON.parse(env.state.cache.get(sessionKey));
+  sess.expiresAt = Date.now() - 1000;
+  env.state.cache.set(sessionKey, JSON.stringify(sess));
+  assert.match(codeOf(function () { env.raw.getBootstrap(env.token); }), /^AUTH_EXPIRED:/);
+
+  // کاربر غیرفعال
   env.setEmail(INACTIVE);
-  assert.match(codeOf(function () { env.ctx.getUserContext_(); }), /دسترسی تعریف نشده/);
-
-  env.setEmail('ghost@bimebazar.com');
-  assert.match(codeOf(function () { env.ctx.getUserContext_(); }), /دسترسی تعریف نشده/);
-
-  env.setEmail('');
-  assert.match(codeOf(function () { env.ctx.getUserContext_(); }), /قابل شناسایی نیست/);
+  assert.match(codeOf(function () { env.raw.getBootstrap(env.token); }), /^AUTH_EXPIRED:/);
+  assert.match(codeOf(function () { env.raw.doLogin('inactive', 'Pass@1234'); }), /غیرفعال/);
 });
 
-test('حالت نمایشی: مهمان فقط learner است و به پنل مدیریت و گزارش راه ندارد', function () {
+test('هش نمکی پسورد، رمزگذاری AES و بررسی پسورد درست و اشتباه', function () {
   const env = world();
-  env.setProp('DEMO_MODE', 'true');
-  env.clearCache();
-  env.setEmail('ghost@bimebazar.com');
-  const boot = env.ctx.getBootstrap();
-  assert.equal(boot.user.role, 'learner');
-  assert.equal(boot.demo, true);
-  assert.equal(boot.isAdmin, false);
-  assert.equal(boot.canReport, false);
-  assert.equal(boot.teams.length, 4);
-  assert.match(codeOf(function () { env.ctx.getAdminData(); }), /دسترسی لازم/);
-  assert.match(codeOf(function () { env.ctx.getReports('all'); }), /دسترسی لازم/);
-  assert.match(codeOf(function () { env.ctx.saveQuiz({}); }), /دسترسی لازم/);
+  const rec = env.ctx.getUserByUsername_('sara');
+  assert.ok(rec.passwordSalt && rec.passwordSalt.length >= 32);
+  assert.ok(rec.passwordHash && rec.passwordHash.length === 64);
+  assert.notEqual(rec.passwordHash, 'Pass@1234');
+  assert.equal(env.ctx.hashPassword_('Pass@1234', rec.passwordSalt), rec.passwordHash);
+  assert.equal(env.ctx.verifyPassword_('Pass@1234', rec.passwordSalt, rec.passwordHash), true);
+  assert.equal(env.ctx.verifyPassword_('wrong', rec.passwordSalt, rec.passwordHash), false);
+  assert.ok(/^v1:/.test(rec.passwordEnc));
+  assert.equal(env.ctx.decryptPassword_(rec.passwordEnc), 'Pass@1234');
+  // دو کاربر با پسورد یکسان هش متفاوت دارند چون نمک تصادفی است
+  const env2 = createEnv(); env2.setup(); env2.addUser('sara@bimebazar.com', 'سارا', 'learner', ['account']);
+  assert.notEqual(env2.ctx.getUserByUsername_('sara').passwordSalt, rec.passwordSalt);
 
-  // کاربری که در شیت Users است در حالت دمو نقش واقعی خودش را دارد.
-  env.setEmail(ADMIN);
-  assert.equal(env.ctx.getBootstrap().user.role, 'admin');
-  env.setEmail(SARA);
-  assert.equal(env.ctx.getBootstrap().user.role, 'learner');
-  assert.equal(env.ctx.getBootstrap().demo, false);
+  const ok = env.raw.doLogin('sara', 'Pass@1234');
+  assert.ok(ok.token && ok.token.length >= 64);
+  assert.equal(ok.user.username, 'sara');
+  assert.throws(function () { env.raw.doLogin('sara', 'wrong'); }, /یوزر یا پسورد اشتباه/);
+  assert.throws(function () { env.raw.doLogin('ghost', 'Pass@1234'); }, /یوزر یا پسورد اشتباه/);
+  assert.throws(function () { env.raw.doLogin('sara', ''); }, /یوزر یا پسورد اشتباه/);
+  assert.equal(env.raw.getSession(ok.token).username, 'sara');
+  assert.equal(env.raw.doLogout(ok.token).ok, true);
+  assert.throws(function () { env.raw.getSession(ok.token); }, /AUTH_EXPIRED:/);
 });
 
-test('پیش‌فرض DEMO_MODE خاموش است', function () {
-  assert.equal(/DEMO_MODE:\s*false/.test(require('fs').readFileSync(require('path').join(__dirname, '..', 'Code.gs'), 'utf8')), true);
+test('قفل موقت بعد از پنج تلاش ناموفق و پیام فارسی', function () {
+  const env = world();
+  for (let i = 0; i < 4; i++) {
+    assert.throws(function () { env.raw.doLogin('sara', 'bad-pass'); }, /یوزر یا پسورد اشتباه/);
+  }
+  assert.throws(function () { env.raw.doLogin('sara', 'bad-pass'); }, /۵ تلاش ناموفق/);
+  // حتی پسورد درست هم در مدت قفل رد می‌شود
+  assert.throws(function () { env.raw.doLogin('sara', 'Pass@1234'); }, /قفل/);
+});
+
+test('mustChangePassword، تغییر پسورد و نمایش/تغییر پسورد توسط مدیر', function () {
+  const env = world();
+  const adminId = env.ctx.getUserByUsername_('hadi').userId;
+  // مدیر پسورد سارا را می‌بیند
+  env.setEmail(ADMIN);
+  const saraId = env.ctx.getUserByUsername_('sara').userId;
+  assert.equal(env.ctx.getUserPassword(saraId).password, 'Pass@1234');
+  assert.throws(function () { env.ctx.setUserPassword(saraId, 'weak'); }, /پسورد/);
+  assert.equal(env.ctx.setUserPassword(saraId, 'NewPass@123').ok, true);
+  env.setEmail(SARA);
+  assert.throws(function () { env.raw.doLogin('sara', 'Pass@1234'); }, /یوزر یا پسورد اشتباه/);
+  const login = env.raw.doLogin('sara', 'NewPass@123');
+  assert.equal(login.mustChangePassword, true);
+  assert.equal(env.raw.getSession(login.token).mustChangePassword, true);
+  assert.throws(function () { env.raw.changePassword(login.token, 'wrong', 'Another@123'); }, /پسورد فعلی اشتباه/);
+  assert.throws(function () { env.raw.changePassword(login.token, 'NewPass@123', 'weak'); }, /پسورد/);
+  assert.equal(env.raw.changePassword(login.token, 'NewPass@123', 'Another@123').ok, true);
+  assert.equal(env.raw.getSession(login.token).mustChangePassword, false);
+  env.setEmail(ADMIN);
+  assert.equal(env.ctx.getUserPassword(saraId).password, 'Another@123');
+  // کارشناس به تابع مدیر دسترسی ندارد
+  env.setEmail(SARA);
+  assert.throws(function () { env.ctx.getUserPassword(adminId); }, /دسترسی لازم/);
+  assert.throws(function () { env.ctx.setUserPassword(saraId, 'Hacked@123'); }, /دسترسی لازم/);
+  // لاگین آخرین بازدید را ثبت می‌کند
+  assert.ok(env.ctx.getUserByUsername_('sara').lastLoginAt);
+});
+
+test('setupAcademy بدون ADMIN_USERNAME/ADMIN_PASSWORD خطای روشن می‌دهد', function () {
+  const env = createEnv();
+  env.setup();
+  const env2 = createEnv();
+  env2.setProp('ROOT_FOLDER_ID', 'rootFolder01');
+  env2.state.drive.addFolder('آکادمی', null, 'rootFolder01');
+  env2.setProp('ADMIN_USERNAME', '');
+  assert.match(codeOf(function () { env2.ctx.setupAcademy(); }), /ADMIN_USERNAME|ADMIN_PASSWORD/);
 });
 
 test('getBootstrap تیم‌های مجاز و پرچم گزارش را برمی‌گرداند', function () {
@@ -272,7 +327,7 @@ test('submitQuiz: نمره‌دهی سمت سرور، قبولی، مرور پا
 
   const rows = env.sheet('Attempts').getDataRange().getValues();
   assert.equal(rows.length, 2);
-  assert.equal(rows[1][1], SARA);
+  assert.equal(rows[1][1], 'sara');
   assert.equal(rows[1][2], 'acctFile0001');
   assert.equal(rows[1][4], 75);
   assert.equal(rows[1][5], true);
@@ -342,33 +397,40 @@ test('saveQuiz و deleteQuiz: فقط مدیر، اعتبارسنجی محتوا 
   assert.match(codeOf(function () { env.ctx.deleteQuiz('acctFile0002'); }), /پیدا نشد/);
 });
 
-test('saveUser و deleteUser: اعتبارسنجی، محافظت از آخرین مدیر و حذف', function () {
+test('saveUser و deleteUser: یوزرنیم یکتا، اعتبارسنجی، محافظت از آخرین مدیر و حذف', function () {
   const env = world();
   env.setEmail(SARA);
-  assert.match(codeOf(function () { env.ctx.saveUser({ email: 'x@y.com', role: 'learner', teams: ['account'] }); }), /دسترسی لازم/);
+  assert.match(codeOf(function () { env.ctx.saveUser({ username: 'x.y', fullName: 'x', password: 'User@1234', role: 'learner', teams: ['account'] }); }), /دسترسی لازم/);
 
   env.setEmail(ADMIN);
-  assert.match(codeOf(function () { env.ctx.saveUser({ email: 'bad', role: 'learner', teams: ['account'] }); }), /ایمیل معتبر/);
-  assert.match(codeOf(function () { env.ctx.saveUser({ email: 'x@y.com', role: 'root', teams: ['account'] }); }), /نقش معتبر/);
-  assert.match(codeOf(function () { env.ctx.saveUser({ email: 'x@y.com', role: 'learner', teams: [] }); }), /حداقل یک تیم/);
-  assert.match(codeOf(function () { env.ctx.saveUser({ email: ADMIN, role: 'learner', teams: ['account'] }); }), /حداقل یک مدیر فعال/);
-  assert.match(codeOf(function () { env.ctx.saveUser({ email: ADMIN, role: 'admin', active: false }); }), /حداقل یک مدیر فعال/);
+  assert.match(codeOf(function () { env.ctx.saveUser({ username: 'bad name', fullName: 'x', password: 'User@1234', role: 'learner', teams: ['account'] }); }), /یوزرنیم/);
+  assert.match(codeOf(function () { env.ctx.saveUser({ username: 'x.y', fullName: 'x', password: 'User@1234', role: 'root', teams: ['account'] }); }), /نقش معتبر/);
+  assert.match(codeOf(function () { env.ctx.saveUser({ username: 'x.y', fullName: 'x', password: 'User@1234', role: 'learner', teams: [] }); }), /حداقل یک تیم/);
+  assert.match(codeOf(function () { env.ctx.saveUser({ username: 'x.y', fullName: 'x', password: 'weak', role: 'learner', teams: ['account'] }); }), /پسورد/);
+  assert.match(codeOf(function () { env.ctx.saveUser({ username: 'x.y', fullName: 'x', role: 'learner', teams: ['account'] }); }), /پسورد لازم/);
+  assert.match(codeOf(function () { env.ctx.saveUser({ username: 'sara', fullName: 'x', password: 'User@1234', role: 'learner', teams: ['account'] }); }), /قبلاً ثبت/);
+  assert.match(codeOf(function () { env.ctx.saveUser({ username: 'hadi', fullName: 'x', password: 'User@1234', role: 'learner', teams: ['account'] }); }), /قبلاً ثبت|مدیر/);
 
-  const created = env.ctx.saveUser({ email: 'New@BimeBazar.com', name: 'کاربر جدید', role: 'learner', teams: ['account', 'bad'] });
-  assert.equal(created.email, 'new@bimebazar.com');
-  env.setEmail('new@bimebazar.com');
-  assert.deepEqual(Array.from(env.ctx.getUserContext_().teams), ['account']);
+  const adminId = env.ctx.getUserByUsername_('hadi').userId;
+  assert.match(codeOf(function () { env.ctx.saveUser({ userId: adminId, username: 'hadi', fullName: 'هادی', role: 'learner', teams: ['account'] }); }), /حداقل یک مدیر فعال/);
+  assert.match(codeOf(function () { env.ctx.saveUser({ userId: adminId, username: 'hadi', fullName: 'هادی', role: 'admin', status: 'disabled' }); }), /حداقل یک مدیر فعال/);
+
+  const created = env.ctx.saveUser({ username: 'New.User', fullName: 'کاربر جدید', password: 'User@1234', role: 'learner', teams: ['account', 'bad'] });
+  assert.equal(created.username, 'new.user');
+  env.raw.doLogin('new.user', 'User@1234');
+  const rec = env.ctx.getUserByUsername_('new.user');
+  assert.deepEqual(Array.from(rec.teams), ['account']);
 
   // مدیر دوم اضافه می‌شود و می‌تواند مدیر اول را حذف کند
   env.setEmail(ADMIN);
-  env.ctx.saveUser({ email: 'admin2@bimebazar.com', name: 'مدیر دوم', role: 'admin', teams: [] });
-  env.setEmail('admin2@bimebazar.com');
-  assert.match(codeOf(function () { env.ctx.deleteUser('admin2@bimebazar.com'); }), /حساب خودتان/);
-  env.ctx.deleteUser(ADMIN);
-  assert.equal(codeOf(function () { env.ctx.deleteUser('new@bimebazar.com'); }), null);
-  assert.match(codeOf(function () { env.ctx.deleteUser('nobody@bimebazar.com'); }), /پیدا نشد/);
+  const admin2 = env.ctx.saveUser({ username: 'admin2', fullName: 'مدیر دوم', password: 'Admin2@1234', role: 'admin', teams: [] });
+  env.setEmail('admin2');
+  assert.match(codeOf(function () { env.ctx.deleteUser(admin2.userId); }), /حساب خودتان/);
+  env.ctx.deleteUser(adminId);
+  assert.equal(codeOf(function () { env.ctx.deleteUser(created.userId); }), null);
+  assert.match(codeOf(function () { env.ctx.deleteUser('u-nobody'); }), /پیدا نشد/);
   // مدیر دوم دیگر تنها مدیر است و نمی‌تواند غیرفعال شود
-  assert.match(codeOf(function () { env.ctx.saveUser({ email: 'admin2@bimebazar.com', role: 'learner', teams: ['account'] }); }), /حداقل یک مدیر فعال/);
+  assert.match(codeOf(function () { env.ctx.saveUser({ userId: admin2.userId, username: 'admin2', fullName: 'مدیر دوم', role: 'learner', teams: ['account'] }); }), /حداقل یک مدیر فعال/);
 });
 
 /* ---------------- مسیر یادگیری و پیشرفت ---------------- */
@@ -506,7 +568,7 @@ test('گزارش‌ها: جمع‌بندی، فیلتر تیم و محدودیت
   assert.equal(all.byQuiz.length, 2);
   const account = env.ctx.getReports('account');
   assert.equal(account.totalAttempts, 1);
-  assert.equal(account.attempts[0].email, SARA);
+  assert.equal(account.attempts[0].email, 'sara');
   assert.equal(account.attempts[0].team, 'account');
   assert.equal(account.byQuiz[0].passRate, 100);
   assert.equal(account.summary[0].passedCount, 1);
@@ -539,7 +601,7 @@ test('getAdminData و getTeamContent: فقط نقش‌های مجاز', function
   assert.equal(data.quizzes.length, 3);
   assert.equal(data.teams.length, 4);
   assert.equal(Array.isArray(data.paths), true);
-  assert.equal(data.me, ADMIN);
+  assert.equal(data.me, env.ctx.getUserByUsername_('hadi').userId);
 });
 
 test('getQuizAdmin پاسخ درست را برای ویرایش برمی‌گرداند و فقط برای مدیر است', function () {
@@ -597,32 +659,11 @@ test('uploadContent: فقط مدیر، محدودیت نوع و حجم، و سا
   assert.equal(env.state.drive.uploads[0].size, 13);
 });
 
-test('sendReminderEmails: ارسال به کاربر با مسیر ناتمام، جلوگیری از تکرار روزانه', function () {
+test('sendReminderEmails با مدل یوزر و پسورد (بدون ستون ایمیل) پیام روشن می‌دهد', function () {
   const env = world();
   env.setEmail(ADMIN);
-  env.ctx.savePath({
-    teamKey: 'account',
-    items: [{ itemId: 'acctFile0001', title: '', required: true }, { itemId: 'acctFile0002', title: 'ویدیو معرفی', required: true }]
-  });
-  // سارا مرحله اول را کامل کرده، مرحله دوم مانده
-  env.setEmail(SARA);
-  env.ctx.submitQuiz('acctFile0001', [0, 1, 0, 1]);
-
-  env.setEmail(ADMIN);
-  const res = env.ctx.sendReminderEmails('account');
-  assert.equal(res.ok, true);
-  assert.equal(res.sent, 2); // سارا و مدیر تیم هر دو مسیر ناتمام دارند؛ کاربر غیرفعال و مدیر سامانه رد می‌شوند
-  assert.equal(env.state.emails.length, 2);
-  const saraMail = env.state.emails.find(function (m) { return m.to === SARA; });
-  assert.ok(saraMail);
-  assert.match(saraMail.body, /ویدیو معرفی/);
-  assert.equal(/راهنمای شروع/.test(saraMail.body), false);
-  assert.match(codeOf(function () { env.ctx.sendReminderEmails('account'); }), /قبلاً/);
-  // تیم دیگر هنوز مجاز است؛ رضا مسیر پیش‌فرض ناتمام دارد و یادآور می‌گیرد
-  const mlm = env.ctx.sendReminderEmails('mlm');
-  assert.equal(mlm.sent, 1);
-  assert.equal(env.state.emails[env.state.emails.length - 1].to, REZA);
-
+  assert.match(codeOf(function () { env.ctx.sendReminderEmails('account'); }), /غیرفعال/);
+  assert.equal(env.state.emails.length, 0);
   env.setEmail(SARA);
   assert.match(codeOf(function () { env.ctx.sendReminderEmails('account'); }), /دسترسی لازم/);
 });
@@ -654,7 +695,7 @@ test('همه توابع عمومی برای کاربر ناشناس خطای د�
   ];
   calls.forEach(function (fn, i) {
     const msg = codeOf(fn);
-    assert.ok(msg && /دسترسی/.test(msg), 'فراخوانی ' + i + ' باید خطای دسترسی بدهد اما داد: ' + msg);
+    assert.ok(msg && /AUTH_EXPIRED|دسترسی/.test(msg), 'فراخوانی ' + i + ' باید خطای دسترسی بدهد اما داد: ' + msg);
   });
 });
 

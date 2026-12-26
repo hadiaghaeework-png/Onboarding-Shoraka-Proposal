@@ -22,6 +22,11 @@ const VIEWPORTS = [
   { name: '1280', width: 1280, height: 900 }
 ];
 const ROLES = ['learner', 'team_manager', 'admin'];
+const CREDS = {
+  learner: ['sara', 'Learner@123'],
+  team_manager: ['maryam', 'Manager@123'],
+  admin: ['hadi', 'Admin@123']
+};
 
 rmSync(OUT_DIR, { recursive: true, force: true });
 mkdirSync(OUT_DIR, { recursive: true });
@@ -174,12 +179,9 @@ async function runRole(browser, role, vp) {
     reducedMotion: 'reduce',
     locale: 'fa-IR'
   });
-  await context.addInitScript((selectedRole) => {
-    try {
-      localStorage.setItem('preview-role', selectedRole);
-      localStorage.setItem('academy-theme', 'light');
-    } catch (e) { /* بی‌اهمیت */ }
-  }, role);
+  await context.addInitScript(() => {
+    try { localStorage.setItem('academy-theme', 'light'); } catch (e) { /* بی‌اهمیت */ }
+  });
   // پیش‌نمایش باید بدون اینترنت کار کند؛ فونت خارجی مسدود می‌شود.
   await context.route('https://fonts.googleapis.com/**', (route) =>
     route.fulfill({ status: 200, contentType: 'text/css', body: '' }));
@@ -197,6 +199,18 @@ async function runRole(browser, role, vp) {
 
   try {
     await page.goto(PREVIEW_URL, { waitUntil: 'load' });
+    // همه نقش‌ها اول از صفحه ورود با یوزر و پسورد وارد می‌شوند.
+    await page.waitForSelector('#loginForm', { state: 'visible', timeout: 20000 });
+    await page.waitForTimeout(120);
+    await snap(page, role, vp, 'login');
+    const creds = CREDS[role];
+    await page.fill('#loginUsername', creds[0]);
+    await page.fill('#loginPassword', creds[1]);
+    await page.click('#loginBtn');
+    await page.waitForFunction(() => {
+      const screen = document.querySelector('#loginScreen');
+      return screen && screen.hidden && document.querySelector('#appShell') && !document.querySelector('#appShell').hidden;
+    }, null, { timeout: 20000 });
     await page.waitForFunction(() => {
       const g = document.querySelector('#homeGreet');
       return g && /سلام،/.test(g.textContent || '') && !document.querySelector('#nextTasks .sk');

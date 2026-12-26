@@ -6,6 +6,7 @@
 const fs = require('fs');
 const path = require('path');
 const vm = require('vm');
+const crypto = require('crypto');
 
 const ROOT = path.join(__dirname, '..');
 
@@ -25,6 +26,9 @@ class FakeRange {
     }
     return this;
   }
+  setValue(v) {
+    return this.setValues([[v]]);
+  }
   getValues() {
     const out = [];
     for (let r = 0; r < this.numRows; r++) {
@@ -42,7 +46,7 @@ class FakeSheet {
   getName() { return this.name; }
   getLastRow() { return this.data.length; }
   appendRow(row) { this.data.push(copyRow(row)); }
-  getDataRange() { return new FakeRange(this, 1, 1, Math.max(1, this.data.length), 10); }
+  getDataRange() { return new FakeRange(this, 1, 1, Math.max(1, this.data.length), Math.max(1, this.data.reduce(function (m, r) { return Math.max(m, r.length); }, 0)) || 10); }
   getRange(row, col, numRows, numCols) { return new FakeRange(this, row, col, numRows || 1, numCols || 1); }
   deleteRow(row) { this.data.splice(row - 1, 1); }
   clearContents() { this.data = []; }
@@ -183,7 +187,16 @@ function createEnv() {
   };
 
   const utilities = {
-    base64Decode: function (s) { return Buffer.from(s, 'base64'); },
+    DigestAlgorithm: { SHA_256: 'SHA_256' },
+    computeDigest: function (algo, text) {
+      return Array.from(crypto.createHash('sha256').update(String(text), 'utf8').digest());
+    },
+    getUuid: function () { return crypto.randomUUID(); },
+    base64Encode: function (bytes) {
+      if (typeof bytes === 'string') return Buffer.from(bytes, 'utf8').toString('base64');
+      return Buffer.from(Array.from(bytes, function (b) { return Number(b) & 0xff; })).toString('base64');
+    },
+    base64Decode: function (s) { return Array.from(Buffer.from(String(s || ''), 'base64')); },
     newBlob: function (bytes, mime, name) { return { bytes: bytes, mimeType: mime, name: name }; },
     formatDate: function (date) { return date.toISOString().slice(0, 10); }
   };
@@ -209,19 +222,56 @@ function createEnv() {
   };
 
   const ctx = vm.createContext(sandbox);
-  const source = ['Code.gs', 'Learning.gs', 'Admin.gs']
+  const source = ['Code.gs', 'Auth.gs', 'Learning.gs', 'Admin.gs']
     .map(function (f) { return fs.readFileSync(path.join(ROOT, f), 'utf8'); })
     .join('\n');
   vm.runInContext(source, ctx, { filename: 'server-bundle.js' });
 
+  const raw = {};
+  const TOKEN_FUNCS = ['getBootstrap', 'getHome', 'getLibraryPage', 'markViewed', 'getQuiz', 'submitQuiz',
+    'getMyProgress', 'getAdminData', 'getTeamContent', 'getQuizAdmin', 'saveQuiz', 'deleteQuiz', 'saveUser',
+    'deleteUser', 'getTeamPath', 'savePath', 'uploadContent', 'archiveAttempts', 'sendReminderEmails',
+    'getReports', 'getSession', 'doLogout', 'changePassword', 'getUserPassword', 'setUserPassword'];
+  TOKEN_FUNCS.forEach(function (name) {
+    if (typeof ctx[name] !== 'function') return;
+    raw[name] = ctx[name];
+    ctx[name] = function () {
+      const args = Array.prototype.slice.call(arguments);
+      return raw[name].apply(null, [state.currentToken || ''].concat(args));
+    };
+  });
+  raw.doLogin = ctx.doLogin;
+
+  function usernameFrom(identifier) {
+    return String(identifier || '').trim().toLowerCase().split('@')[0];
+  }
+  function currentUserRecord() {
+    return state.currentToken ? ctx.getUserByUsername_(usernameFrom(state.currentEmail)) : null;
+  }
+  function buildSessionFor(identifier) {
+    const rec = ctx.getUserByUsername_(usernameFrom(identifier));
+    state.currentEmail = String(identifier || '');
+    state.currentToken = rec ? ctx.issueSession_(rec) : '';
+    return state.currentToken;
+  }
+
   return {
     ctx: ctx,
+    raw: raw,
     state: state,
     drive: state.drive,
-    setEmail: function (email) { state.currentEmail = email; },
+    get token() { return state.currentToken || ''; },
+    setEmail: function (email) { buildSessionFor(email); },
+    login: function (username, password) { return raw.doLogin(username, password); },
+    setCurrentToken: function (token) { state.currentToken = String(token || ''); },
     setProp: function (k, v) { state.props.set(k, String(v)); },
     getProp: function (k) { return state.props.get(k); },
-    clearCache: function () { state.cache.clear(); },
+    clearCache: function () {
+      Array.from(state.cache.keys()).forEach(function (k) {
+        if (k.indexOf('sess_v2_') !== 0) state.cache.delete(k);
+      });
+      try { vm.runInContext('_cfgMemo = null', ctx); } catch (e) { /* بی‌اهمیت */ }
+    },
     // دنیای نمونه: پوشه اصلی، چهار تیم و چند فایل
     setup: function setup() {
       const root = state.drive.addFolder('آکادمی', null, 'rootFolder01');
@@ -236,14 +286,29 @@ function createEnv() {
       state.drive.addFile('راهنمای فروش.pdf', 'application/pdf', 'bnplFolder01', 'bnplFile00001', 102400);
       state.drive.addFile('اسکریپت تماس.pdf', 'application/pdf', 'teleFolder01', 'teleFile00001', 102400);
       state.props.set('ROOT_FOLDER_ID', root.id);
-      state.currentEmail = 'hadi@bimebazar.com';
+      state.props.set('ADMIN_USERNAME', 'hadi');
+      state.props.set('ADMIN_PASSWORD', 'Admin@12345');
       ctx.setupAcademy();
       state.cache.clear();
+      buildSessionFor('hadi@bimebazar.com');
     },
-    addUser: function (email, name, role, teams, active) {
+    addUser: function (identifier, name, role, teams, active, password, options) {
+      const opts = options || {};
+      const username = usernameFrom(identifier);
+      const rec = ctx.newUserRecord_({
+        username: username,
+        fullName: name || '',
+        password: password || 'Pass@1234',
+        role: role || 'learner',
+        teams: teams || [],
+        status: active === false ? 'disabled' : 'active',
+        mustChangePassword: opts.mustChangePassword === true
+      });
+      rec.createdAt = rec.createdAt || new Date().toISOString();
       const sheet = state.lastSpreadsheet.getSheetByName('Users');
-      sheet.appendRow([email, name || '', role || 'learner', (teams || []).join(','), active === undefined ? true : active]);
+      sheet.appendRow(ctx.userRowFromRecord_(rec));
       state.cache.clear();
+      return rec.userId;
     },
     addQuiz: function (itemId, itemName, questions, passScore, active) {
       const sheet = state.lastSpreadsheet.getSheetByName('Quizzes');

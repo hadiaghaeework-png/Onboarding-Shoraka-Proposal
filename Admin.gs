@@ -4,20 +4,11 @@
 
 /* ---------------- داده‌های پنل مدیریت ---------------- */
 
-function getAdminData() {
-  const user = getUserContext_();
+function getAdminData(token) {
+  const user = getUserContext_(token);
   requireAdmin_(user);
 
-  const users = loadUsers_();
-  const userList = Object.keys(users).map(function (email) {
-    return {
-      email: email,
-      name: users[email].name,
-      role: users[email].role,
-      teams: users[email].teams,
-      active: users[email].active !== false
-    };
-  }).sort(function (a, b) { return a.email.localeCompare(b.email); });
+  const userList = listUserRecords_().map(publicUserRecord_);
 
   return {
     users: userList,
@@ -25,12 +16,12 @@ function getAdminData() {
     paths: loadPathRows_(),
     teams: TEAM_CONFIG.map(function (t) { return { key: t.key, name: t.name, icon: t.icon }; }),
     roles: ALLOWED_ROLES.slice(),
-    me: user.email
+    me: user.userId
   };
 }
 
-function getTeamContent(teamKey) {
-  const user = getUserContext_();
+function getTeamContent(token, teamKey) {
+  const user = getUserContext_(token);
   requireRole_(user, ['admin', 'team_manager']);
   const key = String(teamKey || '').trim();
   if (TEAM_KEYS.indexOf(key) === -1) throw new Error('تیم معتبر نیست.');
@@ -57,8 +48,8 @@ function collectFiles_(folderId, prefix, out, depth) {
 
 /* ---------------- آزمون‌ها ---------------- */
 
-function getQuizAdmin(itemId) {
-  const user = getUserContext_();
+function getQuizAdmin(token, itemId) {
+  const user = getUserContext_(token);
   requireAdmin_(user);
   const id = requireId_(itemId, 'شناسه محتوا');
   const quiz = findQuiz_(id, true);
@@ -72,8 +63,8 @@ function getQuizAdmin(itemId) {
   };
 }
 
-function saveQuiz(payload) {
-  const user = getUserContext_();
+function saveQuiz(token, payload) {
+  const user = getUserContext_(token);
   requireAdmin_(user);
   if (!payload || typeof payload !== 'object') throw new Error('داده آزمون معتبر نیست.');
 
@@ -105,8 +96,8 @@ function saveQuiz(payload) {
   return { ok: true, itemId: itemId };
 }
 
-function deleteQuiz(itemId) {
-  const user = getUserContext_();
+function deleteQuiz(token, itemId) {
+  const user = getUserContext_(token);
   requireAdmin_(user);
   const id = requireId_(itemId, 'شناسه محتوا');
   const sheet = getSpreadsheet_().getSheetByName(getConfig_().QUIZ_SHEET);
@@ -128,82 +119,93 @@ function deleteQuiz(itemId) {
 
 /* ---------------- کاربران ---------------- */
 
-function saveUser(payload) {
-  const user = getUserContext_();
+function saveUser(token, payload) {
+  const user = getUserContext_(token);
   requireAdmin_(user);
   if (!payload || typeof payload !== 'object') throw new Error('داده کاربر معتبر نیست.');
 
-  const email = String(payload.email || '').trim().toLowerCase();
-  if (!isValidEmail_(email)) throw new Error('ایمیل معتبر نیست.');
+  const username = validateUsername_(payload.username);
   const role = String(payload.role || '').trim();
   if (ALLOWED_ROLES.indexOf(role) === -1) throw new Error('نقش معتبر نیست.');
-  const name = cleanText_(payload.name, 100);
-  const active = toBoolCell_(payload.active, true);
+  const fullName = cleanText_(payload.fullName || payload.name, 120);
+  if (!fullName) throw new Error('نام کامل لازم است.');
+  const status = String(payload.status || 'active').trim().toLowerCase() === 'disabled' ? 'disabled' : 'active';
   let teams = parseTeams_(payload.teams);
   if (role === 'admin') teams = TEAM_KEYS.slice();
   if (role !== 'admin' && !teams.length) throw new Error('برای این نقش حداقل یک تیم انتخاب کنید.');
+  const password = payload.password ? validatePassword_(payload.password) : '';
+  const editingId = payload.userId ? validateUserId_(payload.userId) : '';
 
-  const cfg = getConfig_();
-  const sheet = ensureSheet_(cfg.USERS_SHEET, USER_HEADERS);
-
+  let saved = null;
   withLock_(function () {
-    const rows = sheet.getDataRange().getValues();
-    let rowIndex = -1;
-    let activeAdmins = 0;
-    let currentIsAdmin = false;
-    for (let i = 1; i < rows.length; i++) {
-      const em = String(rows[i][0] || '').trim().toLowerCase();
-      if (!em) continue;
-      const isAdmin = String(rows[i][2] || '').trim() === 'admin' && toBoolCell_(rows[i][4], true);
-      if (isAdmin) activeAdmins++;
-      if (em === email) { rowIndex = i + 1; currentIsAdmin = isAdmin; }
+    const index = loadUsersIndex_();
+    let rec = editingId ? index.byId[editingId] : null;
+    if (editingId && !rec) throw new Error('کاربر پیدا نشود.');
+    if (!rec) {
+      if (getUserByUsername_(username)) throw new Error('این یوزرنیم قبلاً ثبت شده است.');
+      if (!password) throw new Error('برای کاربر جدید تعیین پسورد لازم است.');
+      rec = newUserRecord_({
+        username: username, fullName: fullName, password: password, role: role,
+        teams: teams, status: status, mustChangePassword: payload.mustChangePassword !== false
+      });
+    } else {
+      const other = getUserByUsername_(username);
+      if (other && other.userId !== rec.userId) throw new Error('این یوزرنیم قبلاً ثبت شده است.');
+      let activeAdmins = 0;
+      index.records.forEach(function (r) {
+        if (r.role === 'admin' && r.status === 'active') activeAdmins++;
+      });
+      if (rec.role === 'admin' && rec.status === 'active' && (role !== 'admin' || status !== 'active') && activeAdmins <= 1) {
+        throw new Error('حداقل یک مدیر فعال باید در سامانه باقی بماند.');
+      }
+      rec.username = username;
+      rec.fullName = fullName;
+      rec.role = role;
+      rec.teams = teams;
+      rec.status = status;
+      if (password) {
+        const salt = generateSalt_();
+        rec.passwordSalt = salt;
+        rec.passwordHash = hashPassword_(password, salt);
+        rec.passwordEnc = encryptPassword_(password);
+        rec.mustChangePassword = true;
+      }
     }
-    if (currentIsAdmin && (role !== 'admin' || !active) && activeAdmins <= 1) {
-      throw new Error('حداقل یک مدیر فعال باید در سامانه باقی بماند.');
-    }
-    const values = [email, name, role, teams.join(','), active];
-    if (rowIndex > 0) sheet.getRange(rowIndex, 1, 1, values.length).setValues([values]);
-    else sheet.appendRow(values);
+    saved = saveUserRecord_(rec);
   });
 
-  cacheRemove_(['users_v1']);
-  return { ok: true, email: email };
+  return { ok: true, userId: saved.userId, username: saved.username };
 }
 
-function deleteUser(email) {
-  const user = getUserContext_();
+function deleteUser(token, userId) {
+  const user = getUserContext_(token);
   requireAdmin_(user);
-  const target = String(email || '').trim().toLowerCase();
-  if (!isValidEmail_(target)) throw new Error('ایمیل معتبر نیست.');
-  if (target === user.email) throw new Error('نمی‌توانید حساب خودتان را حذف کنید.');
-  const sheet = getSpreadsheet_().getSheetByName(getConfig_().USERS_SHEET);
-  if (!sheet) throw new Error('شیت کاربران پیدا نشد.');
+  const targetId = validateUserId_(userId);
+  if (targetId === user.userId) throw new Error('نمی‌توانید حساب خودتان را حذف کنید.');
+  let targetUsername = '';
 
   withLock_(function () {
-    const rows = sheet.getDataRange().getValues();
-    let rowIndex = -1;
-    let activeAdmins = 0;
-    let targetIsAdmin = false;
-    for (let i = 1; i < rows.length; i++) {
-      const em = String(rows[i][0] || '').trim().toLowerCase();
-      if (!em) continue;
-      const isAdmin = String(rows[i][2] || '').trim() === 'admin' && toBoolCell_(rows[i][4], true);
-      if (isAdmin) activeAdmins++;
-      if (em === target) { rowIndex = i + 1; targetIsAdmin = isAdmin; }
+    const index = loadUsersIndex_();
+    const rec = index.byId[targetId];
+    if (!rec) throw new Error('کاربر پیدا نشد.');
+    if (rec.role === 'admin' && rec.status === 'active') {
+      let activeAdmins = 0;
+      index.records.forEach(function (r) { if (r.role === 'admin' && r.status === 'active') activeAdmins++; });
+      if (activeAdmins <= 1) throw new Error('حداقل یک مدیر فعال باید در سامانه باقی بماند.');
     }
-    if (rowIndex === -1) throw new Error('کاربر پیدا نشد.');
-    if (targetIsAdmin && activeAdmins <= 1) throw new Error('حداقل یک مدیر فعال باید در سامانه باقی بماند.');
-    sheet.deleteRow(rowIndex);
+    const sheet = usersSheet_();
+    sheet.deleteRow(rec.rowIndex);
+    invalidateUsersCache_();
+    targetUsername = rec.username;
   });
 
-  cacheRemove_(['users_v1']);
-  return { ok: true };
+  return { ok: true, username: targetUsername };
 }
 
 /* ---------------- مسیر یادگیری ---------------- */
 
-function getTeamPath(teamKey) {
-  const user = getUserContext_();
+function getTeamPath(token, teamKey) {
+  const user = getUserContext_(token);
   requireRole_(user, ['admin', 'team_manager']);
   const key = String(teamKey || '').trim();
   if (TEAM_KEYS.indexOf(key) === -1) throw new Error('تیم معتبر نیست.');
@@ -231,8 +233,8 @@ function getTeamPath(teamKey) {
   return { teamKey: key, teamName: team.name, items: rows };
 }
 
-function savePath(payload) {
-  const user = getUserContext_();
+function savePath(token, payload) {
+  const user = getUserContext_(token);
   requireAdmin_(user);
   if (!payload || typeof payload !== 'object') throw new Error('داده مسیر معتبر نیست.');
   const teamKey = String(payload.teamKey || '').trim();
@@ -279,8 +281,8 @@ function savePath(payload) {
 
 /* ---------------- محتوا ---------------- */
 
-function uploadContent(payload) {
-  const user = getUserContext_();
+function uploadContent(token, payload) {
+  const user = getUserContext_(token);
   requireAdmin_(user);
   if (!payload || typeof payload !== 'object') throw new Error('داده فایل معتبر نیست.');
 
@@ -316,8 +318,8 @@ function uploadContent(payload) {
 
 /* ---------------- بایگانی و یادآور ---------------- */
 
-function archiveAttempts(months) {
-  const user = getUserContext_();
+function archiveAttempts(token, months) {
+  const user = getUserContext_(token);
   requireAdmin_(user);
   let m = Number(months);
   if (!isFinite(m)) m = 12;
@@ -352,8 +354,8 @@ function archiveAttempts(months) {
   return { ok: true, archived: archived, remaining: remaining, months: m };
 }
 
-function sendReminderEmails(teamKey) {
-  const user = getUserContext_();
+function sendReminderEmails(token, teamKey) {
+  const user = getUserContext_(token);
   requireAdmin_(user);
   const key = String(teamKey || '').trim();
   if (TEAM_KEYS.indexOf(key) === -1) throw new Error('تیم معتبر نیست.');
@@ -374,42 +376,13 @@ function sendReminderEmails(teamKey) {
   let url = '';
   try { url = ScriptApp.getService().getUrl() || ''; } catch (e) { url = ''; }
 
-  const meta = loadQuizMeta_();
-  const users = loadUsers_();
-  let sent = 0;
-  let skipped = 0;
-  let failed = 0;
-
-  Object.keys(users).forEach(function (email) {
-    const rec = users[email];
-    if (rec.active === false || rec.role === 'admin') return;
-    if (rec.teams.indexOf(key) === -1) { skipped++; return; }
-    const personTeams = allTeams.filter(function (t) { return rec.teams.indexOf(t.key) !== -1; });
-    const rows = loadUserAttempts_(email);
-    const agg = aggregateAttempts_(rows);
-    const views = loadUserViews_(email);
-    const learning = buildLearningState_({ email: email }, personTeams, meta, agg.byQuiz, views);
-    const pending = learning.items.filter(function (x) { return x.teamKey === key && x.required && x.status !== 'done'; });
-    if (!pending.length) { skipped++; return; }
-    const lines = pending.map(function (x, i) { return (i + 1) + '. ' + x.title; }).join('\n');
-    const body = (rec.name ? rec.name + ' عزیز،' : 'سلام،') + '\n\n' +
-      'برای تکمیل مسیر یادگیری تیم ' + (teamConfig ? teamConfig.name : key) + ' این موارد باقی مانده است:\n\n' +
-      lines + '\n\n' + (url ? 'ورود به آکادمی: ' + url + '\n\n' : '') +
-      'با تشکر\nآکادمی یادگیری بیمه‌بازار';
-    try {
-      MailApp.sendEmail({ to: email, subject: 'یادآور مسیر یادگیری — ' + (teamConfig ? teamConfig.name : key), body: body, name: 'آکادمی یادگیری بیمه‌بازار' });
-      sent++;
-    } catch (e) { failed++; }
-  });
-
-  props.setProperty(flag, today);
-  return { ok: true, sent: sent, skipped: skipped, failed: failed };
+  throw new Error('ارسال یادآور ایمیلی با ورود یوزر و پسورد غیرفعال است؛ شیت Users ستون ایمیل ندارد. این قابلیت در مرحله بعد بازطراحی می‌شود.');
 }
 
 /* ---------------- گزارش‌ها ---------------- */
 
-function getReports(teamKey) {
-  const user = getUserContext_();
+function getReports(token, teamKey) {
+  const user = getUserContext_(token);
   requireRole_(user, ['admin', 'team_manager']);
   const cfg = getConfig_();
 
