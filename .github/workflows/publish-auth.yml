@@ -1,0 +1,57 @@
+name: Publish stage 3 auth
+
+on:
+  push:
+    paths:
+      - '.github/workflows/publish-auth.yml'
+
+permissions:
+  contents: write
+
+jobs:
+  publish:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - name: اعمال بسته تغییرات
+        run: |
+          cat .freebuff-auth/ap2.* | tr -d '\n' > /tmp/auth.b64
+          echo "c70df4ebf418606a33cfbd22e0a65999918380ba9cf790133fcc772f97f184ab  /tmp/auth.b64" | sha256sum -c -
+          base64 -d /tmp/auth.b64 | xz -d > /tmp/auth.patch
+          git apply --binary /tmp/auth.patch
+          rm -rf .freebuff-auth .github/workflows/publish-auth.yml
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 20
+      - name: ساخت پیش‌نمایش
+        run: node tools/build-preview.mjs
+      - name: بررسی ایستا
+        run: node tools/static-check.mjs
+      - name: تست‌ها
+        run: node --test tests/server.test.js tests/preview-mock.test.js tests/render-index.test.js
+      - name: نصب وابستگی‌های تست مرورگر
+        run: npm ci --no-audit --no-fund
+      - name: نصب Chromium برای Playwright
+        run: npx playwright install --with-deps chromium
+      - name: تست مرورگر پیش‌نمایش
+        run: node tests/browser-preview.mjs
+      - name: ثبت تغییرات
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add -A
+          git commit -m "مرحله ۳: ورود با یوزر و پسورد، حذف ورود گوگل، فاوآیکون و تست‌ها"
+          for i in 1 2 3; do
+            git pull --rebase origin main && git push && break
+            sleep 3
+          done
+      - name: بارگذاری خروجی تست مرورگر
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: ui-screenshots
+          path: artifacts
+          if-no-files-found: warn
+          retention-days: 14
