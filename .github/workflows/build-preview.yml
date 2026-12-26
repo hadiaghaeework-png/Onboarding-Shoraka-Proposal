@@ -12,6 +12,7 @@ on:
       - 'Auth.gs'
       - 'Learning.gs'
       - 'Admin.gs'
+      - 'Users.gs'
       - 'tools/**'
       - 'tests/**'
       - 'package.json'
