@@ -1,4 +1,3 @@
-# Publish stage 3 auth
 name: Publish stage 3 auth
 
 on:
@@ -23,7 +22,8 @@ jobs:
           base64 -d /tmp/auth.b64 | xz -d > /tmp/auth.patch
           git apply --binary /tmp/auth.patch
           git apply --binary .freebuff-auth/fix.patch
-          rm -rf .freebuff-auth .github/workflows/publish-auth.yml
+          rm -rf .freebuff-auth
+          git checkout -- .github/workflows/build-preview.yml
       - uses: actions/setup-node@v4
         with:
           node-version: 20
@@ -46,10 +46,12 @@ jobs:
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
           git add -A
           git commit -m "مرحله ۳: ورود با یوزر و پسورد، حذف ورود گوگل، فاوآیکون و تست‌ها"
+          pushed=0
           for i in 1 2 3; do
-            git pull --rebase origin main && git push && break
+            if git pull --rebase origin main && git push origin main; then pushed=1; break; fi
             sleep 3
           done
+          test "$pushed" = 1
       - name: بارگذاری خروجی تست مرورگر
         if: always()
         uses: actions/upload-artifact@v4
