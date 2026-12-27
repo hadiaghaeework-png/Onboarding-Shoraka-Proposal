@@ -626,7 +626,6 @@ async function runRole(browser, role, vp) {
         await waitAiSummary(/تأییدشده: ۴/);
         // رد گروهی انتخاب‌شده‌ها
         await page.locator('#aiQList [data-ai-pick]').first().check();
-        page.once('dialog', (d) => d.accept());
         await page.locator('#aiRejectSelectedBtn').click();
         await waitAiSummary(/ردشده: ۲/);
         const bulkIssues = [];
@@ -660,7 +659,6 @@ async function runRole(browser, role, vp) {
         record(role, vp, 'admin-ai-edit-escape', []);
 
         // تأیید همه در انتظار
-        page.once('dialog', (d) => d.accept());
         await page.locator('#aiApproveAllBtn').click();
         await waitAiSummary(/در انتظار تأیید: ۰/);
         const allIssues = [];
@@ -692,7 +690,6 @@ async function runRole(browser, role, vp) {
         record(role, vp, 'admin-ai-job-retry', []);
 
         // حذف کلید: دکمه ساخت سوال غیرفعال و پیام روشن
-        page.once('dialog', (d) => d.accept());
         await page.locator('#aiClearKeyBtn').click();
         await page.waitForFunction(() => document.querySelector('#aiGenerateBtn').disabled && !document.querySelector('#aiNoKeyHint').hidden && /کلید ثبت نشده/.test(document.querySelector('#aiKeyStatus').textContent));
         const noKeyIssues = [];
