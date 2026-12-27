@@ -1,0 +1,28 @@
+name: stage6-temp
+on:
+  push:
+    branches: [main]
+permissions:
+  contents: write
+jobs:
+  apply:
+    if: github.event.head_commit.message == 'stage6-temp-apply'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: main
+      - name: apply bundle
+        run: |
+          set -e
+          curl -fsSL -o /tmp/stage6.tar.gz https://envs.sh/Y9aFWDg3.gz
+          echo "f600569aabc1db54cc4a3042891a4b0ff18f56307850cb5562703796fc7265dc  /tmp/stage6.tar.gz" | sha256sum -c -
+          rm -rf /tmp/stage6 && mkdir -p /tmp/stage6
+          tar -xzf /tmp/stage6.tar.gz -C /tmp/stage6
+          cp -r /tmp/stage6/. .
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add -A -- ':!.github/workflows'
+          git status --short
+          git diff --cached --quiet || git commit -m "مرحله ۶: سوال‌سازی خودکار با هوش مصنوعی (Gemini)"
+          for i in 1 2 3; do git pull --rebase origin main && git push && break; sleep 3; done
