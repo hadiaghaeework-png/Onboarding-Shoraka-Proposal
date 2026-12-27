@@ -24,6 +24,9 @@ jobs:
           cat .stage4b/f* | xz -dc > /tmp/fix4.patch
           git apply --check /tmp/fix4.patch
           git apply /tmp/fix4.patch
+          cat .stage4b/g* | xz -dc > /tmp/fix5.patch
+          git apply --check /tmp/fix5.patch
+          git apply /tmp/fix5.patch
       - name: ساخت پیش‌نمایش
         run: node tools/build-preview.mjs
       - name: بررسی ایستا
