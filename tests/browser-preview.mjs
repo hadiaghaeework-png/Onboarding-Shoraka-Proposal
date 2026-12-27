@@ -801,6 +801,7 @@ async function measureReportsWith500Users(browser) {
   try {
     await page.goto(PREVIEW_URL + '?mockUsers=500&mockRecords=3000', { waitUntil: 'load' });
     await page.waitForSelector('#loginForm', { state: 'visible' });
+    await page.waitForFunction(() => typeof window.onLoginSubmit === 'function' && document.readyState !== 'loading', null, { timeout: 30000 });
     await page.fill('#loginUsername', 'hadi');
     await page.fill('#loginPassword', 'Admin@123');
     await page.click('#loginBtn');
