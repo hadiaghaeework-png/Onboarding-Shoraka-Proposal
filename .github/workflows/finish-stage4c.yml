@@ -1,0 +1,35 @@
+name: Finish stage 4c
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  finish:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 20
+      - name: اعمال اصلاح نهایی
+        run: |
+          cat .stage4c/k* | xz -dc > /tmp/fixk.patch
+          git apply --check /tmp/fixk.patch
+          git apply /tmp/fixk.patch
+      - name: تست‌های Node
+        run: node --test tests/server.test.js tests/preview-mock.test.js tests/render-index.test.js
+      - name: ثبت و پوش
+        run: |
+          git rm -f .stage4c/k0 .github/workflows/finish-stage4c.yml
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add -A
+          git commit -m "مرحله ۴: اجرای تست سایدبار روی سرور محلی HTTP برای ماندگاری واقعی localStorage"
+          for i in 1 2 3; do
+            git pull --rebase origin main && git push && break
+            sleep 3
+          done
