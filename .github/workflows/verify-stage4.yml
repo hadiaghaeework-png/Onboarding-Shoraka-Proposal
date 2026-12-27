@@ -30,6 +30,9 @@ jobs:
           cat .stage4b/h* | xz -dc > /tmp/fix6.patch
           git apply --check /tmp/fix6.patch
           git apply /tmp/fix6.patch
+          cat .stage4b/i* | xz -dc > /tmp/fix7.patch
+          git apply --check /tmp/fix7.patch
+          git apply /tmp/fix7.patch
       - name: ساخت پیش‌نمایش
         run: node tools/build-preview.mjs
       - name: بررسی ایستا
