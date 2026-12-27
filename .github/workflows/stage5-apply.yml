@@ -19,15 +19,13 @@ jobs:
           echo "4f52fa780e7b719af3336043c5adb62a02f7cb57263b018218c3b8166d363867  /tmp/stage5.tgz" | sha256sum -c -
           mkdir -p /tmp/stage5 && tar xzf /tmp/stage5.tgz -C /tmp/stage5
           cp -a /tmp/stage5/. .
+          git checkout -- .github/workflows/build-preview.yml
           rm -f Admin.gs
-          git rm -f .github/workflows/stage5-apply.yml
-          git config user.name "github-actions[bot]"
-          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git config user.name "hadiaghaeework-png"
+          git config user.email "hadiaghaee.work@gmail.com"
           git add -A
           git status --short
+          if git diff --cached --quiet; then echo "nothing to commit"; exit 1; fi
           git commit -m "مرحله ۵: راه‌اندازی خودکار، رفع صفحه سفید، AdminServer.gs و استقرار با clasp"
-          for i in 1 2 3; do
-            git pull --rebase origin main && git push && break
-            sleep 3
-          done
+          git push origin HEAD:main
           git log --oneline -3
