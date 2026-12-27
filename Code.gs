@@ -26,6 +26,7 @@ const CONFIG = {
   VIEWS_SHEET: 'Views',
   AI_QUEUE_SHEET: 'AIQueue',
   QUESTIONS_SHEET: 'Questions',
+  LESSON_GAPS_SHEET: 'LessonGaps',
   CACHE_SECONDS: 300,
   USERS_CACHE_SECONDS: 120,
   MAX_UPLOAD_BYTES: 5 * 1024 * 1024,
@@ -49,6 +50,7 @@ const PATH_HEADERS = ['TeamKey', 'ItemId', 'Order', 'Title', 'Required'];
 const VIEW_HEADERS = ['Email', 'ItemId', 'ViewedAt'];
 const AI_QUEUE_HEADERS = ['JobId', 'ItemId', 'ItemName', 'Status', 'QuestionCount', 'ResultCount', 'Attempts', 'RequestedBy', 'RequestedAt', 'StartedAt', 'FinishedAt', 'NextAttemptAt', 'Model', 'Error'];
 const QUESTION_HEADERS = ['QuestionId', 'ItemId', 'ItemName', 'Question', 'OptionsJSON', 'AnswerIndex', 'Explanation', 'Source', 'Status', 'JobId', 'Model', 'CreatedAt', 'UpdatedAt', 'ApprovedBy', 'ApprovedAt'];
+const LESSON_GAPS_HEADERS = ['GapId', 'Email', 'UserId', 'FullName', 'TeamKey', 'ItemId', 'ItemName', 'QuestionIndex', 'QuestionText', 'Source', 'Status', 'CreatedAt', 'OpenedAt', 'ViewedAt', 'ResolvedBy', 'ResolvedByName', 'ResolvedAt'];
 
 const SETUP_NEEDED_PREFIX = 'SETUP_NEEDED:';
 const ACADEMY_ROOT_NAME = 'آکادمی شوراکا';
@@ -86,6 +88,7 @@ function getConfig_() {
     VIEWS_SHEET: CONFIG.VIEWS_SHEET,
     AI_QUEUE_SHEET: CONFIG.AI_QUEUE_SHEET,
     QUESTIONS_SHEET: CONFIG.QUESTIONS_SHEET,
+    LESSON_GAPS_SHEET: CONFIG.LESSON_GAPS_SHEET,
     CACHE_SECONDS: CONFIG.CACHE_SECONDS,
     USERS_CACHE_SECONDS: CONFIG.USERS_CACHE_SECONDS,
     MAX_UPLOAD_BYTES: CONFIG.MAX_UPLOAD_BYTES,
@@ -403,6 +406,7 @@ function academySheetSpecs_() {
     { name: cfg.ATTEMPTS_ARCHIVE_SHEET, headers: ATTEMPTS_HEADERS },
     { name: cfg.AI_QUEUE_SHEET, headers: AI_QUEUE_HEADERS },
     { name: cfg.QUESTIONS_SHEET, headers: QUESTION_HEADERS },
+    { name: cfg.LESSON_GAPS_SHEET, headers: LESSON_GAPS_HEADERS },
     { name: cfg.USERS_SHEET, headers: USER_HEADERS }
   ];
 }

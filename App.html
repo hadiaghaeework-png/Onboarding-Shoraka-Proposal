@@ -6,8 +6,8 @@ var state = {
   boot: null, view: 'home', home: null, progress: null, retry: {},
   activeTeam: null, folderStack: [], page: 1, pageTokens: [''], nextToken: '',
   items: [], libraryReq: 0, searchTimer: null, typeFilter: 'all',
-  quiz: null, quizTimer: null, focusBeforeQuiz: null,
-  reports: null, reportsTeam: 'all', reportsRange: 'all',
+  quiz: null, quizTimer: null, focusBeforeQuiz: null, gapModal: null,
+  reports: null, reportsTeam: 'all', reportsRange: 'all', reportGapStatus: 'all',
   admin: null, adminTab: 'quizzes', adminLoaded: false,
   token: '', session: null, userEditingId: null, heartbeatTimer: null
 };
@@ -306,6 +306,7 @@ function loadHome() {
     $('nextTasks').innerHTML = retryable('home', loadHome, e.message);
     $('homeRecent').innerHTML = '';
     $('homeStats').innerHTML = '';
+    $('homeGapsCard').hidden = true;
   });
 }
 
@@ -358,9 +359,11 @@ function renderHome(data) {
           '<div class="a-main">' + esc(a.itemName || 'آزمون') + '<small>' + faNum(a.score) + '٪ • ' + esc(faDateTime(a.at)) + '</small></div></div>';
       }).join('')
     : '<p class="muted">هنوز در آزمونی شرکت نکرده‌اید. از کتابخانه یک آزمون شروع کنید.</p>';
+  renderHomeGapsCard(data.gaps);
 }
 
 function renderHomeDashboard(data) {
+  $('homeGapsCard').hidden = true;
   var d = data.dashboard;
   var t = d.totals || {};
   var isAdmin = d.scope === 'admin';
@@ -604,6 +607,7 @@ function loadProgress() {
     $('pathList').innerHTML = retryable('progress', loadProgress, e.message);
     $('quizList').innerHTML = '';
     if ($('myProfileBody')) $('myProfileBody').innerHTML = '';
+    $('progressGapsCard').hidden = true;
   });
 }
 
@@ -646,6 +650,175 @@ function renderProgress(data) {
       ? (typeof profileDetailsHtml === 'function' ? profileDetailsHtml(data.profile, { self: true }) : emptyState('chart', 'جزئیات پروفایل در دسترس نیست'))
       : emptyState('chart', 'جزئیات پروفایل در دسترس نیست');
   }
+  renderProgressGaps(data.gaps);
+}
+
+/* ---------------- بخش‌های دیده‌نشده درس ---------------- */
+function faClock(text) {
+  return String(text || '').replace(/\d/g, function (d) { return '۰۱۲۳۴۵۶۷۸۹'[d]; });
+}
+
+function gapGuideOf(g) {
+  if (g && g.guide) return g.guide;
+  return {
+    hasSource: !!(g && g.hasSource), kind: (g && g.kind) || '',
+    fileName: (g && (g.fileName || g.itemName)) || 'فایل درس',
+    section: (g && g.section) || '', sectionText: '', link: (g && (g.link || g.guideLink)) || '#',
+    seconds: 0, timeLabel: '', note: ''
+  };
+}
+
+function findGapById(gapId) {
+  var lists = [];
+  if (state.quiz && state.quiz.gaps) lists.push(state.quiz.gaps);
+  if (state.home && state.home.gaps) lists.push(state.home.gaps.pending || [], state.home.gaps.viewed || []);
+  if (state.progress && state.progress.gaps) lists.push(state.progress.gaps.pending || [], state.progress.gaps.viewed || []);
+  for (var i = 0; i < lists.length; i++) {
+    for (var j = 0; j < lists[i].length; j++) if (lists[i][j].gapId === gapId) return lists[i][j];
+  }
+  return null;
+}
+
+/* کارت «این بخش را ببین»؛ تا دکمه زده نشود فقط راهنما نمایش داده می‌شود. */
+function gapCardHtml(g) {
+  var guide = gapGuideOf(g);
+  var viewed = g.status === 'viewed';
+  var title = viewed ? 'این بخش دیده شد' : (guide.hasSource ? 'این بخش را ببین' : 'راهنمای بخش موجود نیست');
+  var btnLabel = viewed ? 'باز کردن دوباره بخش' : (guide.hasSource ? 'این بخش را ببین' : 'باز کردن فایل درس');
+  var meta = 'درس: ' + esc(g.itemName || guide.fileName);
+  if (guide.hasSource) meta += ' • فایل: ' + esc(guide.fileName) + ' • ' + esc(guide.section || g.section || g.source || '');
+  if (guide.timeLabel) meta += ' • پخش از ' + esc(faClock(guide.timeLabel));
+  var html = '<div class="gap-card' + (viewed ? ' ok' : '') + '" data-gap-card="' + esc(g.gapId) + '">' +
+    '<div class="gap-title">' + ico(viewed ? 'check' : 'alert', 'ico-sm') + '<span>' + esc(title) + '</span>' +
+    '<span class="pill ' + (viewed ? 'ok' : 'warn') + '">' + (viewed ? 'دیده شد' : 'در انتظار دیدن') + '</span></div>' +
+    '<div class="gap-meta">' + meta + '</div>';
+  if (!guide.hasSource) {
+    html += '<p class="gap-note">' + esc(guide.note || 'برای این سوال راهنمای بخش موجود نیست. فایل درس را باز کنید و بعد آن را «دیده‌شده» علامت بزنید.') + '</p>';
+  } else if (viewed && guide.sectionText) {
+    html += '<div class="gap-text">' + esc(guide.sectionText) + '</div>';
+  } else if (!viewed) {
+    html += '<p class="gap-note">این بخش از فایل درس را باز کنید؛ تا دیدن آن، آزمون همین درس دوباره فعال نمی‌شود.</p>';
+  }
+  html += '<div class="gap-actions"><a class="btn btn-primary btn-sm gap-open" href="' + esc(guide.link || '#') + '" target="_blank" rel="noopener" data-action="gap-open" data-id="' + esc(g.gapId) + '">' + esc(btnLabel) + '</a></div></div>';
+  return html;
+}
+
+function renderHomeGapsCard(gaps) {
+  var pending = (gaps && gaps.pending) || [];
+  $('homeGapsCount').textContent = pending.length ? faNum(pending.length) + ' مورد' : 'انجام‌شده';
+  $('homeGaps').innerHTML = pending.map(gapCardHtml).join('');
+  $('homeGapsCard').hidden = !pending.length;
+}
+
+function renderProgressGaps(gaps) {
+  var pending = (gaps && gaps.pending) || [];
+  var viewed = (gaps && gaps.viewed) || [];
+  $('progressGapsCount').textContent = pending.length ? faNum(pending.length) + ' در انتظار' : 'بدون مورد';
+  var html = pending.length
+    ? pending.map(gapCardHtml).join('')
+    : '<p class="muted">موردی در انتظار دیدن نیست.</p>';
+  if (viewed.length) {
+    html += '<div class="gap-meta" style="margin-top:10px">اخیراً دیده‌شده</div>' + viewed.map(function (g) {
+      return '<div class="list-card"><div class="l-info"><strong>' + esc(g.itemName || 'درس') + '</strong><small>' + esc(g.source || 'بدون منبع') +
+        ' • دیده‌شده در ' + esc(faDateTime(g.viewedAt)) + (g.resolvedByName ? ' توسط ' + esc(g.resolvedByName) : '') + '</small></div><span class="pill ok">دیده شد</span></div>';
+    }).join('');
+  }
+  $('progressGaps').innerHTML = html;
+  $('progressGapsCard').hidden = !(pending.length || viewed.length);
+}
+
+function applyGapResult(res) {
+  var g = res.gap;
+  if (!g) return;
+  var guide = res.guide || null;
+  function upd(list) {
+    if (!list) return;
+    for (var i = 0; i < list.length; i++) {
+      if (list[i].gapId !== g.gapId) continue;
+      var merged = {};
+      Object.keys(list[i]).forEach(function (k) { merged[k] = list[i][k]; });
+      Object.keys(g).forEach(function (k) { merged[k] = g[k]; });
+      if (guide) merged.guide = guide;
+      list[i] = merged;
+    }
+  }
+  if (state.quiz && state.quiz.gaps) upd(state.quiz.gaps);
+  if (state.home && state.home.gaps) { upd(state.home.gaps.pending); upd(state.home.gaps.viewed); }
+  if (state.progress && state.progress.gaps) { upd(state.progress.gaps.pending); upd(state.progress.gaps.viewed); }
+}
+
+function rerenderGapAreas() {
+  if (state.home && state.home.gaps) renderHomeGapsCard(state.home.gaps);
+  if (state.progress && state.progress.gaps) renderProgressGaps(state.progress.gaps);
+  if (state.quiz && state.quiz.finished && state.quiz.result) renderResult(state.quiz.result);
+}
+
+function gapModalHtml(res) {
+  var g = res.gap;
+  var guide = res.guide || {};
+  var viewed = g.status === 'viewed';
+  var html = '<div class="gap-card' + (viewed ? ' ok' : '') + '">' +
+    '<div class="gap-title">' + ico(viewed ? 'check' : 'alert', 'ico-sm') + '<span>' + (viewed ? 'این بخش دیده شد' : (guide.hasSource ? 'این بخش را ببین' : 'راهنمای بخش موجود نیست')) + '</span>' +
+    '<span class="pill ' + (viewed ? 'ok' : 'warn') + '">' + (viewed ? 'دیده شد' : 'در انتظار دیدن') + '</span></div>' +
+    '<div class="gap-meta">درس: ' + esc(g.itemName || guide.fileName || 'درس') + (guide.hasSource ? ' • فایل: ' + esc(guide.fileName) + ' • ' + esc(guide.section || g.section || '') : '') +
+      (guide.timeLabel ? ' • پخش از ' + esc(faClock(guide.timeLabel)) : '') + '</div>';
+  if (!guide.hasSource) {
+    html += '<p class="gap-note">' + esc(guide.note || 'برای این سوال راهنمای بخش موجود نیست. فایل درس را باز کنید و بعد آن را «دیده‌شده» علامت بزنید.') + '</p>';
+  }
+  if (guide.sectionText) html += '<div class="gap-text">' + esc(guide.sectionText) + '</div>';
+  if (viewed && guide.hasSource) html += '<p class="gap-note">این بخش دیده شد؛ آزمون همین درس دوباره فعال است.</p>';
+  if (!viewed && guide.hasSource && guide.note) html += '<p class="gap-note">' + esc(guide.note) + '</p>';
+  html += '<div class="gap-actions"><button type="button" class="btn btn-soft btn-sm" data-action="gap-reopen" data-id="' + esc(g.gapId) + '">' + ico('play', 'ico-sm') + 'باز کردن دوباره فایل</button>';
+  if (res.needsConfirm) html += '<button type="button" class="btn btn-primary btn-sm" data-action="gap-mark" data-id="' + esc(g.gapId) + '">' + ico('check', 'ico-sm') + 'دیدم؛ علامت زدن به عنوان دیده‌شده</button>';
+  html += '</div>';
+  if (res.needsConfirm) html += '<p class="gap-note">بعد از باز شدن فایل درس، دکمه «دیدم؛ علامت زدن به عنوان دیده‌شده» را بزنید تا آزمون این درس دوباره فعال شود.</p>';
+  return html;
+}
+
+function openGapModal(res) {
+  state.gapModal = res;
+  $('gapModalBody').innerHTML = gapModalHtml(res);
+  $('gapModal').classList.add('open');
+  document.body.style.overflow = 'hidden';
+  setTimeout(function () { var b = $('gapModalCloseBtn'); if (b) b.focus(); }, 0);
+}
+
+function closeGapModal() {
+  state.gapModal = null;
+  $('gapModal').classList.remove('open');
+  if (!$('quizOverlay').classList.contains('open')) document.body.style.overflow = '';
+}
+
+function onGapOpen(ds, el) {
+  var gap = findGapById(ds.id);
+  var link = (el && el.getAttribute && el.getAttribute('href')) || (gap && gapGuideOf(gap).link) || '';
+  if (link && link !== '#') { try { window.open(link, '_blank', 'noopener'); } catch (e) { /* بی‌اثر */ } }
+  callServer('openLessonGap', ds.id).then(function (res) {
+    applyGapResult(res);
+    openGapModal(res);
+    rerenderGapAreas();
+  }).catch(function (e) {
+    showToast(e.message || 'باز کردن بخش ممکن نشد.', true);
+  });
+}
+
+function onGapReopen(gapId) {
+  var res = state.gapModal && state.gapModal.gap && state.gapModal.gap.gapId === gapId ? state.gapModal : null;
+  var link = res && res.guide ? res.guide.link : '';
+  if (!link) { var g = findGapById(gapId); link = g ? gapGuideOf(g).link : ''; }
+  if (link && link !== '#') { try { window.open(link, '_blank', 'noopener'); } catch (e) { /* بی‌اثر */ } }
+  else showToast('لینک این بخش موجود نیست.', true);
+}
+
+function onGapMark(gapId) {
+  callServer('markLessonGapViewed', gapId).then(function (res) {
+    applyGapResult(res);
+    closeGapModal();
+    rerenderGapAreas();
+    showToast('علامت دیده‌شده ثبت شد؛ آزمون این درس دوباره فعال است.');
+  }).catch(function (e) {
+    showToast(e.message || 'ثبت دیده‌شده ممکن نشد.', true);
+  });
 }
 
 /* ---------------- آزمون ---------------- */
@@ -761,6 +934,8 @@ function submitQuizAnswers() {
     quiz.submitting = false;
     quiz.finished = true;
     quiz.review = res.review || [];
+    quiz.gaps = res.gaps || [];
+    quiz.result = res;
     $('quizFoot').hidden = true;
     renderResult(res);
     state.home = null;
@@ -776,6 +951,10 @@ function submitQuizAnswers() {
 function renderResult(r) {
   var c = 2 * Math.PI * 50;
   var offset = c * (1 - Math.max(0, Math.min(100, r.score)) / 100);
+  var gaps = (state.quiz && state.quiz.gaps) || r.gaps || [];
+  var gapMap = {};
+  gaps.forEach(function (g) { gapMap[g.gapId] = g; });
+  var pendingGaps = gaps.some(function (g) { return g.status === 'pending'; });
   var review = (r.review || []).map(function (item, qi) {
     var ok = item.chosen === item.correct;
     var opts = item.options.map(function (o, oi) {
@@ -783,7 +962,9 @@ function renderResult(r) {
       var note = oi === item.correct ? '<small>پاسخ درست</small>' : (oi === item.chosen ? '<small>پاسخ شما</small>' : '');
       return '<div class="review-opt' + cls + '"><span>' + esc(o) + '</span>' + note + '</div>';
     }).join('');
-    return '<div class="review-item ' + (ok ? 'ok' : 'bad') + '"><div class="rq">' + ico(ok ? 'check' : 'close') + '<span>' + faNum(qi + 1) + '. ' + esc(item.q) + '</span></div>' + opts + '</div>';
+    var gap = item.gapId ? gapMap[item.gapId] : null;
+    return '<div class="review-item ' + (ok ? 'ok' : 'bad') + '"><div class="rq">' + ico(ok ? 'check' : 'close') + '<span>' + faNum(qi + 1) + '. ' + esc(item.q) + '</span></div>' + opts +
+      (gap ? gapCardHtml(gap) : '') + '</div>';
   }).join('');
 
   $('quizBody').innerHTML =
@@ -795,8 +976,11 @@ function renderResult(r) {
       '<h3>' + (r.passed ? 'آفرین! آزمون را قبول شدید.' : 'این بار حدنصاب را نگرفتید.') + '</h3>' +
       '<p>پاسخ درست: ' + faNum(r.correct) + ' از ' + faNum(r.total) + ' • حدنصاب: ' + faPct(r.passScore) + '</p>' +
     '</div>' +
+    (pendingGaps
+      ? '<div class="gap-note" style="margin-top:12px">برای تلاش دوباره در این درس، ابتدا بخش‌های دیده‌نشده را ببینید. آزمون درس‌های دیگر آزاد است.</div>'
+      : '') +
     '<div class="row-list" style="margin-top:14px">' +
-      '<button type="button" class="btn btn-soft" data-qact="retry">تلاش دوباره</button>' +
+      (pendingGaps ? '' : '<button type="button" class="btn btn-soft" data-qact="retry">تلاش دوباره</button>') +
       '<button type="button" class="btn btn-primary" data-qact="close">بستن و بازگشت</button>' +
     '</div>' +
     (review ? '<h3 style="font-size:15px;margin-top:16px">مرور پاسخ‌ها</h3><div class="review-list">' + review + '</div>' : '');
@@ -805,6 +989,10 @@ function renderResult(r) {
 function retryQuiz() {
   var quiz = state.quiz;
   if (!quiz || !quiz.data) return;
+  if ((quiz.gaps || []).some(function (g) { return g.status === 'pending'; })) {
+    showToast('برای تلاش دوباره ابتدا بخش‌های دیده‌نشده این درس را ببینید.', true);
+    return;
+  }
   quiz.index = 0;
   quiz.answers = quiz.data.questions.map(function () { return -1; });
   quiz.startedAt = Date.now();
@@ -812,6 +1000,8 @@ function retryQuiz() {
   quiz.submitting = false;
   quiz.confirmSubmit = false;
   quiz.review = null;
+  quiz.gaps = null;
+  quiz.result = null;
   $('quizTimerText').textContent = '۰۰:۰۰';
   startTimer();
   renderQuestion();

@@ -133,7 +133,10 @@ function normalizeQuestions_(list) {
     if (!isFinite(answer) || Math.floor(answer) !== answer || answer < 0 || answer >= options.length) {
       throw new Error('پاسخ درست سوال ' + num + ' معتبر نیست.');
     }
-    return { q: text, options: options, answer: answer };
+    const out = { q: text, options: options, answer: answer };
+    const source = cleanText_(q.source, 300);
+    if (source) out.source = source;
+    return out;
   });
 }
 
@@ -265,6 +268,7 @@ function getQuiz(token, itemId) {
 
   const quiz = findQuiz_(id, false);
   if (!quiz) throw new Error('برای این محتوا آزمونی تعریف نشده است.');
+  assertNoPendingGap_(user, id);
   return {
     itemId: quiz.itemId,
     itemName: quiz.itemName,
@@ -279,10 +283,11 @@ function submitQuiz(token, itemId, answers) {
   if (!Array.isArray(answers) || answers.length > 200) throw new Error('پاسخ‌ها معتبر نیستند.');
 
   const teams = findTeamFolders_(user);
-  assertItemInTeam_(id, teams);
+  const team = assertItemInTeam_(id, teams);
 
   const quiz = findQuiz_(id, false);
   if (!quiz) throw new Error('آزمون پیدا نشد.');
+  assertNoPendingGap_(user, id);
   if (answers.length !== quiz.questions.length) throw new Error('تعداد پاسخ‌ها با تعداد سوالات برابر نیست.');
 
   let correct = 0;
@@ -302,9 +307,26 @@ function submitQuiz(token, itemId, answers) {
       .appendRow([new Date(), user.email, quiz.itemId, quiz.itemName, score, passed, JSON.stringify(cleanAnswers)]);
   });
 
+  // برای هر پاسخ غلط یک مورد «بخش دیده‌نشده» ساخته می‌شود؛ آزمون همین درس تا دیدن بخش‌ها بسته می‌ماند.
+  const created = createGapsForWrongAnswers_(user, team ? team.key : '', quiz, cleanAnswers);
+  const gapByQuestion = {};
+  const gapList = [];
+  if (created.length) {
+    const ctx = buildLessonGuideContext_(quiz.itemId, quiz.itemName);
+    created.forEach(function (g) {
+      const item = pubGap_(g, { guide: guideFromContext_(ctx, g.source) });
+      gapByQuestion[g.questionIndex] = item.gapId;
+      gapList.push(item);
+    });
+  }
+
   // مرور پاسخ‌ها فقط بعد از ثبت تلاش برگردانده می‌شود.
   const review = quiz.questions.map(function (q, i) {
-    return { q: q.q, options: q.options, correct: q.answer, chosen: cleanAnswers[i] };
+    return {
+      q: q.q, options: q.options, correct: q.answer, chosen: cleanAnswers[i],
+      source: q.source || '', hasSource: !!q.source,
+      gapId: gapByQuestion[i] || ''
+    };
   });
 
   return {
@@ -313,7 +335,8 @@ function submitQuiz(token, itemId, answers) {
     correct: correct,
     total: quiz.questions.length,
     passScore: quiz.passScore,
-    review: review
+    review: review,
+    gaps: gapList
   };
 }
 
@@ -613,7 +636,8 @@ function getHome(token) {
     path: learning.items,
     nextTasks: learning.nextTasks,
     recent: agg.recent,
-    quizzes: learning.quizzes
+    quizzes: learning.quizzes,
+    gaps: gapSummaryForUser_(user)
   };
 }
 
@@ -648,6 +672,7 @@ function getMyProgress(token) {
     pathDone: learning.done,
     pathPercent: learning.percent,
     usingDefaultPath: learning.usingDefault,
+    gaps: gapSummaryForUser_(user),
     profile: profile
   };
 }

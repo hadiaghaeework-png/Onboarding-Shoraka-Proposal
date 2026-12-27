@@ -17,6 +17,17 @@ const REZA = 'reza@bimebazar.com';       // learner: mlm
 const MANAGER = 'manager@bimebazar.com'; // team_manager: account
 const INACTIVE = 'inactive@bimebazar.com';
 
+/* موارد دیده‌نشده کارشناس فعلی را می‌بندد تا آزمون دوباره باز شود (تست‌های قدیمی که چند بار پشت‌سرهم آزمون می‌دهند). */
+function clearMyGaps(env) {
+  const token = env.state.currentToken;
+  if (!token) return;
+  const user = env.ctx.getUserContext_(token);
+  env.ctx.gapSummaryForUser_(user).pending.forEach(function (g) {
+    const o = env.ctx.openLessonGap(g.gapId);
+    if (o.needsConfirm) env.ctx.markLessonGapViewed(g.gapId);
+  });
+}
+
 const QUESTIONS = [
   { q: 'سوال ۱', options: ['الف', 'ب', 'ج'], answer: 0 },
   { q: 'سوال ۲', options: ['الف', 'ب'], answer: 1 },
@@ -98,6 +109,7 @@ const SHEET_HEADERS = {
   AttemptsArchive: ['Timestamp', 'Email', 'ItemId', 'ItemName', 'Score', 'Passed', 'AnswersJSON'],
   AIQueue: ['JobId', 'ItemId', 'ItemName', 'Status', 'QuestionCount', 'ResultCount', 'Attempts', 'RequestedBy', 'RequestedAt', 'StartedAt', 'FinishedAt', 'NextAttemptAt', 'Model', 'Error'],
   Questions: ['QuestionId', 'ItemId', 'ItemName', 'Question', 'OptionsJSON', 'AnswerIndex', 'Explanation', 'Source', 'Status', 'JobId', 'Model', 'CreatedAt', 'UpdatedAt', 'ApprovedBy', 'ApprovedAt'],
+  LessonGaps: ['GapId', 'Email', 'UserId', 'FullName', 'TeamKey', 'ItemId', 'ItemName', 'QuestionIndex', 'QuestionText', 'Source', 'Status', 'CreatedAt', 'OpenedAt', 'ViewedAt', 'ResolvedBy', 'ResolvedByName', 'ResolvedAt'],
   Users: USER_HEADERS
 };
 
@@ -604,6 +616,7 @@ test('submitQuiz: نمره‌دهی سمت سرور، قبولی، مرور پا
   assert.equal(res.review[0].correct, 0);
   assert.equal(res.review[3].chosen, 0);
   assert.equal(res.review[3].correct, 1);
+  clearMyGaps(env); // پاسخ غلط آزمون همین درس را تا دیدن بخش می‌بندد
 
   const rows = env.sheet('Attempts').getDataRange().getValues();
   assert.equal(rows.length, 2);
@@ -818,6 +831,7 @@ test('getMyProgress: جمع‌بندی چند تلاش و بهترین نمره'
   const env = world();
   env.setEmail(SARA);
   env.ctx.submitQuiz('acctFile0001', [5, 5, 5, 5]); // ۰
+  clearMyGaps(env);
   env.ctx.submitQuiz('acctFile0001', [0, 1, 0, 1]); // ۱۰۰
   env.ctx.submitQuiz('acctFile0001', [0, 1, 0, 0]); // ۷۵
   const p = env.ctx.getMyProgress();
@@ -1253,9 +1267,11 @@ test('گزارش‌ها: درصد پیشرفت، درس پاس‌شده، وضع
   const pass = env.ctx.submitQuiz('acctFile0001', [0, 1, 0, 1]); // ۱۰۰ قبول
   assert.equal(pass.passed, true);
   env.ctx.submitQuiz('mlmFile00001', [5, 5, 5, 5]); // ۰ رد
+  clearMyGaps(env);
   env.ctx.submitQuiz('mlmFile00001', [0, 1, 0, 1]); // ۱۰۰ قبول
   env.setEmail(REZA);
   env.ctx.submitQuiz('mlmFile00001', [5, 5, 5, 5]); // ۰ رد
+  clearMyGaps(env);
   env.ctx.submitQuiz('mlmFile00001', [5, 5, 5, 5]); // ۰ رد
 
   env.setEmail(ADMIN);

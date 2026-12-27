@@ -458,7 +458,7 @@ function createEnv(options) {
   if (advancedDrive) sandbox.Drive = advancedDrive;
 
   const ctx = vm.createContext(sandbox);
-  const SERVER_FILES = ['Code.gs', 'Auth.gs', 'Learning.gs', 'AdminServer.gs', 'Users.gs', 'Ai.gs', 'Questions.gs'];
+  const SERVER_FILES = ['Code.gs', 'Auth.gs', 'Learning.gs', 'AdminServer.gs', 'Users.gs', 'Ai.gs', 'Questions.gs', 'Gaps.gs'];
   function serverSource() {
     return SERVER_FILES.map(function (f) { return fs.readFileSync(path.join(ROOT, f), 'utf8'); }).join('\n');
   }
@@ -471,7 +471,8 @@ function createEnv(options) {
     'listUsers', 'generatePassword', 'previewUserImport', 'importUsers',
     'heartbeat', 'getExpertProfile', 'exportReports',
     'getAiData', 'saveAiSettings', 'enqueueQuestionJob', 'runAiQueueNow', 'retryQuestionJob',
-    'installAiTrigger', 'reviewQuestions', 'saveQuestionEdit'];
+    'installAiTrigger', 'reviewQuestions', 'saveQuestionEdit',
+    'openLessonGap', 'markLessonGapViewed', 'getLessonGapsAdmin', 'resolveLessonGap'];
   function installWrappers() {
     TOKEN_FUNCS.forEach(function (name) {
       if (typeof ctx[name] !== 'function') return;

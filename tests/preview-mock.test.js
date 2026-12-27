@@ -125,6 +125,14 @@ test('پیش‌نمایش: آزمون، امتیازدهی، مرور پاسخ �
   assert.equal(fail.review.length, 4);
   assert.equal(fail.review[0].chosen, 1);
   assert.equal(fail.review[0].correct, 0);
+  assert.equal(fail.gaps.length, 4, 'هر پاسخ غلط یک مورد دیده‌نشده می‌سازد');
+  assert.equal(fail.review[0].hasSource, true);
+  assert.equal(fail.review[1].hasSource, false);
+  assert.match(fail.gaps[0].guide.link, /\/view$/);
+  assert.match(fail.gaps[0].guide.section, /بخش/);
+  // تا دیدن بخش‌ها آزمون همین درس بسته است
+  assert.throws(() => api.getQuiz('i-acc-welcome'), /بخش/);
+  fail.gaps.forEach((g) => { const o = api.openLessonGap(g.gapId); if (o.needsConfirm) api.markLessonGapViewed(g.gapId); });
   const pass = api.submitQuiz('i-acc-welcome', [0, 0, 1, 1]);
   assert.equal(pass.score, 100);
   assert.equal(pass.passed, true);
@@ -484,4 +492,68 @@ test('پیش‌نمایش: هوش مصنوعی فقط برای مدیر است �
   // مدیر تیم هم دسترسی به هوش مصنوعی ندارد
   const mgr = loadMock('team_manager').api;
   assert.throws(() => mgr.getAiData(), /دسترسی/);
+});
+
+test('پیش‌نمایش: بخش دیده‌نشده، قفل آزمون، باز کردن بخش، سوال بدون منبع و نمای مدیر', () => {
+  // کارشناس سارا: یک مورد در انتظار روی i-acc-product دارد
+  const sara = loadMock('learner').api;
+  const home = sara.getHome();
+  assert.equal(home.gaps.pendingCount, 1);
+  assert.equal(home.gaps.pending[0].gapId, 'gap-sara-0001');
+  assert.match(home.gaps.pending[0].section, /بخش/);
+  assert.match(home.gaps.pending[0].source, /معرفی محصولات/);
+  assert.ok(sara.getMyProgress().gaps.viewed.some((g) => g.gapId === 'gap-sara-0002'));
+  assert.throws(() => sara.getQuiz('i-acc-product'), /بخش/);
+  assert.throws(() => sara.submitQuiz('i-acc-product', [0, 0, 0]), /بخش/);
+  assert.equal(sara.getQuiz('i-acc-welcome').questions.length, 4, 'آزمون درس دیگر آزاد است');
+
+  // باز کردن بخش دارای منبع: قفل باز می‌شود
+  const opened = sara.openLessonGap('gap-sara-0001');
+  assert.equal(opened.unlocked, true);
+  assert.equal(opened.needsConfirm, false);
+  assert.equal(opened.gap.status, 'viewed');
+  assert.equal(sara.getQuiz('i-acc-product').questions.length, 3);
+
+  // پاسخ غلط به سوال بدون منبع
+  const wrong = sara.submitQuiz('i-acc-product', [0, 0, 1]);
+  assert.equal(wrong.gaps.length, 1);
+  const noSrc = wrong.gaps[0];
+  assert.equal(noSrc.hasSource, false);
+  assert.match(noSrc.guide.note, /راهنمای بخش موجود نیست/);
+  assert.throws(() => sara.getQuiz('i-acc-product'), /دیده‌شده/);
+  assert.throws(() => sara.markLessonGapViewed(noSrc.gapId), /ابتدا فایل درس را باز کنید/);
+  const o2 = sara.openLessonGap(noSrc.gapId);
+  assert.equal(o2.needsConfirm, true);
+  assert.equal(o2.unlocked, false);
+  assert.throws(() => sara.getQuiz('i-acc-product'), /دیده‌شده/);
+  assert.equal(sara.markLessonGapViewed(noSrc.gapId).gap.status, 'viewed');
+  assert.equal(sara.getQuiz('i-acc-product').questions.length, 3);
+  assert.throws(() => sara.getLessonGapsAdmin(), /دسترسی/);
+  assert.throws(() => sara.resolveLessonGap('gap-ali-0001'), /دسترسی/);
+
+  // مدیر: شمارش به تفکیک تیم و کارشناس و علامت دستی با ثبت نام مدیر
+  const admin = loadMock('admin').api;
+  const gv = admin.getLessonGapsAdmin();
+  assert.equal(gv.canResolve, true);
+  assert.equal(gv.byTeam.length, 4);
+  assert.ok(gv.totals.pending >= 4);
+  assert.ok(gv.byUser.some((u) => u.email === 'ali@bimebazar.com' && u.pending >= 1));
+  assert.ok(gv.items[0].status === 'pending');
+  const target = gv.items.find((g) => g.gapId === 'gap-ali-0001');
+  assert.ok(target);
+  const resolved = admin.resolveLessonGap('gap-ali-0001');
+  assert.equal(resolved.gap.status, 'viewed');
+  assert.equal(resolved.gap.resolvedBy, 'hadi');
+  assert.equal(resolved.gap.resolvedByName, 'هادی آقایی');
+  assert.ok(admin.getLessonGapsAdmin({ status: 'viewed' }).items.some((g) => g.gapId === 'gap-ali-0001'));
+  assert.equal(admin.getLessonGapsAdmin({ status: 'pending' }).items.some((g) => g.gapId === 'gap-ali-0001'), false);
+
+  // مدیر تیم فقط تیم‌های خودش را می‌بیند و نمی‌تواند دستی دیده‌شده کند
+  const mgr = loadMock('team_manager').api;
+  const mv = mgr.getLessonGapsAdmin();
+  assert.equal(mv.canResolve, false);
+  assert.ok(mv.byTeam.every((t) => ['account', 'mlm'].includes(t.key)));
+  assert.ok(mv.items.every((g) => ['account', 'mlm'].includes(g.teamKey)));
+  assert.throws(() => mgr.getLessonGapsAdmin({ teamKey: 'bnpl' }), /دسترسی/);
+  assert.throws(() => mgr.resolveLessonGap('gap-reza-0001'), /دسترسی/);
 });

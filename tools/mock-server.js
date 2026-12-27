@@ -33,7 +33,7 @@ var TEAMS = [
 ];
 var PAGE = 6;
 
-function q(text, options, answer) { return { q: text, options: options, answer: answer }; }
+function q(text, options, answer, source) { return { q: text, options: options, answer: answer, source: source || '' }; }
 
 var ITEMS = [
 { id: 'f-acc-guide', parentId: 't-account', teamKey: 'account', name: 'راهنمای شروع کار', kind: 'folder', mime: 'application/vnd.google-apps.folder' },
@@ -69,28 +69,28 @@ function addQuiz(itemId, name, passScore, questions) {
 QUIZZES[itemId] = { itemId: itemId, itemName: name, passScore: passScore, active: true, questions: questions };
 }
 addQuiz('i-acc-welcome', 'آزمون آشنایی با بیمه‌بازار', 70, [
-q('هدف اصلی آکادمی یادگیری چیست؟', ['ثبت و پیگیری مسیر یادگیری', 'حذف آموزش‌های سازمانی', 'جایگزینی جلسات کاری'], 0),
+q('هدف اصلی آکادمی یادگیری چیست؟', ['ثبت و پیگیری مسیر یادگیری', 'حذف آموزش‌های سازمانی', 'جایگزینی جلسات کاری'], 0, 'خوش‌آمدگویی و آشنایی با بیمه‌بازار.pdf — بخش ۱'),
 q('برای ثبت نتیجه آزمون چه چیزی لازم است؟', ['ارسال پاسخ‌ها', 'تغییر نام پوشه', 'دانلود فایل'], 0),
 q('اگر در آزمون قبول نشوید چه می‌توانید بکنید؟', ['هیچ کاری نمی‌توانید بکنید', 'دوباره تلاش کنید', 'پوشه را حذف کنید'], 1),
 q('پیشرفت شما در بخش «پیشرفت من» بر اساس چه چیزی است؟', ['تعداد فایل‌ها', 'تلاش‌های ثبت‌شده آزمون', 'زمان ورود'], 1)
 ]);
 addQuiz('i-acc-product', 'آزمون معرفی محصولات', 70, [
 q('برای معرفی درست محصول، اول باید چه چیزی را بدانید؟', ['شرایط و پوشش هر محصول', 'رنگ صفحه', 'نام همکار'], 0),
-q('مناسب‌ترین زمان معرفی بیمه تکمیلی به مشتری تازه چیست؟', ['پس از شناخت نیاز او', 'قبل از سلام و احوال‌پرسی', 'هرگز'], 0),
+q('مناسب‌ترین زمان معرفی بیمه تکمیلی به مشتری تازه چیست؟', ['پس از شناخت نیاز او', 'قبل از سلام و احوال‌پرسی', 'هرگز'], 0, 'معرفی محصولات بیمه‌بازار.pdf — بخش ۲'),
 q('کدام مورد از ارکان یک معرفی خوب است؟', ['استفاده از زبان ساده و مثال', 'صحبت با اصطلاحات پیچیده', 'عجله در بستن قرارداد'], 0)
 ]);
 addQuiz('i-mlm-intro', 'آزمون مدل شبکه بازاریابی', 60, [
 q('هدف اصلی شبکه بازاریابی بیمه‌بازار چیست؟', ['توسعه فروش با معرفی افراد', 'کاهش نیروی فروش', 'حذف محصولات'], 0),
-q('اولین قدم در جذب همکار جدید چیست؟', ['بیان شفاف مزایا و شرایط', 'وعده درآمد قطعی', 'امضای قرارداد فوری'], 0),
+q('اولین قدم در جذب همکار جدید چیست؟', ['بیان شفاف مزایا و شرایط', 'وعده درآمد قطعی', 'امضای قرارداد فوری'], 0, 'آشنایی با مدل شبکه بازاریابی.pdf — بخش ۳'),
 q('گزارش هفتگی چه کمکی می‌کند؟', ['پیدا کردن نقطه‌های ضعف و پیشرفت', 'هیچ کمکی نمی‌کند', 'فقط برای مدیر است'], 0)
 ]);
 addQuiz('i-bnpl-product', 'آزمون خرید اقساطی', 70, [
 q('خرید اقساطی برای چه کسانی مناسب است؟', ['مشتریانی که نیاز دارند هزینه را تقسیم کنند', 'فقط مشتریان نقد', 'همه بدون بررسی'], 0),
-q('پیش از ثبت درخواست خرید اقساطی چه چیزی باید بررسی شود؟', ['توان بازپرداخت مشتری', 'رنگ لباس مشتری', 'تعداد همکاران دفتر'], 0),
+q('پیش از ثبت درخواست خرید اقساطی چه چیزی باید بررسی شود؟', ['توان بازپرداخت مشتری', 'رنگ لباس مشتری', 'تعداد همکاران دفتر'], 0, 'راهنمای خرید اقساطی.pdf — بخش ۲'),
 q('کدام مورد از مدارک ضروری است؟', ['کارت ملی', 'کارت کتابخانه', 'گواهی ورزشی'], 0)
 ]);
 addQuiz('i-tel-script', 'آزمون اسکریپت تماس', 70, [
-q('در شروع تماس فروش بهتر است چه بگویید؟', ['دلایل تماس و معرفی کوتاه خود', 'قیمت کامل فهرست', 'هیچ سلام و احوالپرسی'], 0),
+q('در شروع تماس فروش بهتر است چه بگویید؟', ['دلایل تماس و معرفی کوتاه خود', 'قیمت کامل فهرست', 'هیچ سلام و احوالپرسی'], 0, 'اسکریپت تماس فروش.pdf — صفحه ۳'),
 q('اگر مشتری گفت وقت ندارد، بهترین کار چیست؟', ['تعیین زمان تماس بعدی', 'قطع صحبت و پایان تماس', 'بلندتر صحبت کردن'], 0),
 q('در پایان تماس چه چیزی را ثبت می‌کنید؟', ['خلاصه توافق و پیامد تماس', 'فقط نام مشتری', 'چیزی ثبت نمی‌شود'], 0)
 ]);
@@ -272,6 +272,31 @@ mlm: [
 { itemId: 'i-mlm-video', title: '', required: true }
 ]
 };
+
+/* ---------------- بخش‌های دیده‌نشده درس (نمونه شبیه‌سازی‌شده) ---------------- */
+var GAPS = [];
+function seedGap(gapId, email, itemId, questionIndex, questionText, source, status, daysAgo, actor) {
+var u = USERS.find(function (x) { return x.email === email; });
+var it = itemById(itemId);
+var created = new Date(Date.now() - daysAgo * 86400000).toISOString();
+var viewed = status === 'viewed' ? new Date(Date.now() - (daysAgo - 0.2) * 86400000).toISOString() : '';
+GAPS.push({
+  gapId: gapId, email: email, userId: u ? u.userId : '', fullName: u ? (u.fullName || u.name || '') : '',
+  teamKey: it ? it.teamKey : '', itemId: itemId, itemName: it ? it.name : '', questionIndex: questionIndex,
+  questionText: questionText, source: source || '', status: status || 'pending', createdAt: created,
+  openedAt: status === 'viewed' ? created : '', viewedAt: viewed,
+  resolvedBy: viewed ? (actor || (u ? u.username : '')) : '', resolvedByName: viewed ? (actor === 'hadi' ? 'هادی آقایی' : (u ? (u.fullName || u.name || '') : '')) : '', resolvedAt: viewed
+});
+}
+seedGap('gap-sara-0001', 'sara@bimebazar.com', 'i-acc-product', 1, 'مناسب‌ترین زمان معرفی بیمه تکمیلی به مشتری تازه چیست؟', 'معرفی محصولات بیمه‌بازار.pdf — بخش ۲', 'pending', 1, '');
+seedGap('gap-sara-0002', 'sara@bimebazar.com', 'i-acc-welcome', 0, 'هدف اصلی آکادمی یادگیری چیست؟', 'خوش‌آمدگویی و آشنایی با بیمه‌بازار.pdf — بخش ۱', 'viewed', 3, '');
+seedGap('gap-ali-0001', 'ali@bimebazar.com', 'i-acc-product', 2, 'کدام مورد از ارکان یک معرفی خوب است؟', '', 'pending', 2, '');
+seedGap('gap-zahra-0001', 'zahra@bimebazar.com', 'i-mlm-intro', 0, 'هدف اصلی شبکه بازاریابی بیمه‌بازار چیست؟', 'آشنایی با مدل شبکه بازاریابی.pdf — صفحه ۲', 'pending', 1, '');
+seedGap('gap-reza-0001', 'reza@bimebazar.com', 'i-mlm-intro', 1, 'اولین قدم در جذب همکار جدید چیست؟', 'آشنایی با مدل شبکه بازاریابی.pdf — بخش ۳', 'pending', 0.5, '');
+seedGap('gap-nima-0001', 'nima@bimebazar.com', 'i-acc-product', 0, 'برای معرفی درست محصول، اول باید چه چیزی را بدانید؟', 'معرفی محصولات بیمه‌بازار.pdf — بخش ۱', 'viewed', 2, 'hadi');
+seedGap('gap-fatemeh-0001', 'fatemeh@bimebazar.com', 'i-bnpl-product', 1, 'پیش از ثبت درخواست خرید اقساطی چه چیزی باید بررسی شود؟', 'راهنمای خرید اقساطی.pdf — بخش ۲', 'pending', 0.3, '');
+seedGap('gap-mahdi-0001', 'mahdi@bimebazar.com', 'i-tel-script', 0, 'در شروع تماس فروش بهتر است چه بگویید؟', 'اسکریپت تماس فروش.pdf — صفحه ۳', 'pending', 1.5, '');
+seedGap('gap-hossein-0001', 'hossein@bimebazar.com', 'i-mlm-intro', 2, 'گزارش هفتگی چه کمکی می‌کند؟', 'آشنایی با مدل شبکه بازاریابی.pdf — بخش ۱', 'viewed', 4, '');
 
 /* رکوردهای آزمایشی اضافی برای سنجش سرعت گزارش‌ها با چند هزار تلاش */
 var __recMatch = (typeof location !== 'undefined') ? /[?&]mockRecords=(\d+)/.exec(location.search || '') : null;
@@ -499,14 +524,14 @@ var L = learningState();
 return {
 user: pubUser(), teams: myTeams().map(pubTeam),
 stats: { teams: myTeams().length, attempted: L.agg.items.length, passed: L.agg.passedCount, attempts: myAttempts().length, pathTotal: L.total, pathDone: L.done, pathPercent: L.percent },
-path: L.items, nextTasks: L.nextTasks, quizzes: L.quizzes, recent: L.agg.recent
+path: L.items, nextTasks: L.nextTasks, quizzes: L.quizzes, recent: L.agg.recent, gaps: gapSummaryFor(ME)
 };
 };
 
 API.getMyProgress = function () {
 var L = learningState();
 var me = userById(ME.userId) || ME;
-return { email: ME.email, items: L.agg.items, attempted: L.agg.items.length, passed: L.agg.passedCount, attempts: myAttempts().length, quizzes: L.quizzes, path: L.items, pathTotal: L.total, pathDone: L.done, pathPercent: L.percent, usingDefaultPath: false, profile: buildMockProfile(me, myTeams().map(function (t) { return t.key; })) };
+return { email: ME.email, items: L.agg.items, attempted: L.agg.items.length, passed: L.agg.passedCount, attempts: myAttempts().length, quizzes: L.quizzes, path: L.items, pathTotal: L.total, pathDone: L.done, pathPercent: L.percent, usingDefaultPath: false, gaps: gapSummaryFor(ME), profile: buildMockProfile(me, myTeams().map(function (t) { return t.key; })) };
 };
 
 API.getLibraryPage = function (folderId, pageToken, searchText, typeFilter, teamKey) {
@@ -556,12 +581,112 @@ if (!VIEWS[ME.email][itemId]) VIEWS[ME.email][itemId] = new Date().toISOString()
 return { ok: true };
 };
 
+/* ---------------- بخش‌های دیده‌نشده درس (شبیه‌سازی کامل) ---------------- */
+function faToEnDigits(v) { return String(v === null || v === undefined ? '' : v).replace(/[۰-۹]/g, function (d) { return String('۰۱۲۳۴۵۶۷۸۹'.indexOf(d)); }); }
+function mockParseSource(source) {
+var raw = clean(source, 300);
+var out = { raw: raw, fileLabel: raw, section: '', sectionNum: 0, pageNum: 0, hasSection: false };
+if (!raw) return out;
+var body = raw; var sep = raw.lastIndexOf(' — ');
+if (sep > 0) { out.fileLabel = raw.slice(0, sep).trim(); body = raw.slice(sep + 3).trim(); } else out.fileLabel = '';
+var norm = faToEnDigits(body);
+var sec = /بخش\s*(\d+)/.exec(norm);
+if (sec) { out.sectionNum = Number(sec[1]); out.section = 'بخش ' + out.sectionNum; out.hasSection = true; }
+var page = /صفحه\s*(\d+)/.exec(norm);
+if (page) { out.pageNum = Number(page[1]); out.section = 'صفحه ' + out.pageNum; out.hasSection = true; }
+if (!out.section) out.section = body || raw;
+return out;
+}
+function mockGapKind(it) {
+var mime = it ? String(it.mime || '') : '';
+if (mime === 'application/pdf') return 'pdf';
+if (mime.indexOf('video/') === 0) return 'video';
+if (mime === 'application/vnd.google-apps.document' || mime.indexOf('text/') === 0) return 'text';
+return 'other';
+}
+function mockTimeLabel(seconds) {
+var s = Math.max(0, Math.floor(seconds || 0));
+return String(Math.floor(s / 60)).padStart(2, '0') + ':' + String(s % 60).padStart(2, '0');
+}
+function mockGapGuide(g) {
+var it = itemById(g.itemId);
+var kind = mockGapKind(it);
+var fileName = (it && it.name) || g.itemName || 'فایل درس';
+var link = 'https://drive.google.com/file/d/' + g.itemId + '/view';
+var src = mockParseSource(g.source);
+var guide = { hasSource: !!src.raw, kind: kind, itemId: g.itemId, fileName: fileName, section: src.raw ? src.section : '', sectionText: '', link: link, seconds: 0, timeLabel: '', note: '' };
+if (!src.raw) { guide.note = 'برای این سوال راهنمای بخش موجود نیست. فایل درس را باز کنید و بعد آن را «دیده‌شده» علامت بزنید.'; return guide; }
+if (kind === 'pdf') { if (src.pageNum) guide.link = link + '#page=' + src.pageNum; return guide; }
+var n = src.sectionNum || 1;
+if (kind === 'video' && src.sectionNum) { guide.seconds = 40 * n + 5; guide.timeLabel = mockTimeLabel(guide.seconds); guide.link = link + '#t=' + guide.seconds; }
+if (kind === 'video' || kind === 'text') {
+  guide.sectionText = 'متن بخش ' + n + ' از فایل «' + fileName + '»: این بخش نکات کلیدی درس را توضیح می‌دهد و باید قبل از آزمون دوباره مرور شود.';
+}
+return guide;
+}
+function mockGapLockMessage(g) {
+var lesson = g.itemName || 'این درس';
+var src = mockParseSource(g.source);
+if (g.source) return 'برای شرکت در آزمون «' + lesson + '» ابتدا «' + (src.section || g.source) + '» از فایل «' + (src.fileLabel || lesson) + '» را ببینید. در صفحه خانه یا پیشرفت من روی «رفتن به بخش» بزنید.';
+return 'برای شرکت در آزمون «' + lesson + '» ابتدا فایل درس را باز کنید و مورد دیده‌نشده را «دیده‌شده» علامت بزنید. در صفحه خانه یا پیشرفت من روی «رفتن به بخش» بزنید.';
+}
+function mockGapPub(g, withGuide) {
+var src = mockParseSource(g.source);
+var it = itemById(g.itemId);
+var kind = mockGapKind(it);
+var fileName = (it && it.name) || g.itemName || 'فایل درس';
+var base = 'https://drive.google.com/file/d/' + g.itemId + '/view';
+var quickLink = (kind === 'pdf' && src.pageNum) ? base + '#page=' + src.pageNum : base;
+var team = teamByKey(g.teamKey);
+var pub = {
+  gapId: g.gapId, email: g.email, fullName: g.fullName || g.email, teamKey: g.teamKey, teamName: team ? team.name : (g.teamKey || ''),
+  itemId: g.itemId, itemName: g.itemName || fileName, questionIndex: g.questionIndex, questionText: g.questionText || '',
+  source: g.source || '', hasSource: !!g.source, section: src.section, sectionNum: src.sectionNum, pageNum: src.pageNum,
+  status: g.status, createdAt: g.createdAt, openedAt: g.openedAt || '', viewedAt: g.viewedAt || '',
+  resolvedBy: g.resolvedBy || '', resolvedByName: g.resolvedByName || '', resolvedAt: g.resolvedAt || '',
+  link: quickLink, kind: kind, fileName: fileName
+};
+if (withGuide) pub.guide = mockGapGuide(g);
+return pub;
+}
+function gapSummaryFor(u) {
+var mine = GAPS.filter(function (g) { return g.email === u.email; });
+var pending = mine.filter(function (g) { return g.status === 'pending'; }).sort(function (a, b) { return String(b.createdAt).localeCompare(String(a.createdAt)); });
+var viewed = mine.filter(function (g) { return g.status === 'viewed'; }).sort(function (a, b) { return String(b.viewedAt || b.createdAt).localeCompare(String(a.viewedAt || a.createdAt)); });
+return {
+  pending: pending.map(function (g) { return mockGapPub(g, false); }),
+  viewed: viewed.slice(0, 5).map(function (g) { return mockGapPub(g, false); }),
+  pendingCount: pending.length, viewedCount: viewed.length
+};
+}
+function pendingGapForItem(email, itemId) {
+return GAPS.find(function (g) { return g.email === email && g.itemId === itemId && g.status === 'pending'; }) || null;
+}
+function createMockGaps(quiz, cleanAns, item) {
+var created = [];
+quiz.questions.forEach(function (x, i) {
+  if (cleanAns[i] === Number(x.answer)) return;
+  var existing = GAPS.find(function (g) { return g.email === ME.email && g.itemId === quiz.itemId && g.questionIndex === i && g.status === 'pending'; });
+  if (existing) { created.push(existing); return; }
+  var g = {
+    gapId: 'gap-' + (++TOKEN_SEQ) + '-' + Date.now(), email: ME.email, userId: ME.userId, fullName: ME.fullName || ME.name || '',
+    teamKey: item ? item.teamKey : '', itemId: quiz.itemId, itemName: quiz.itemName || '', questionIndex: i,
+    questionText: x.q, source: x.source || '', status: 'pending', createdAt: new Date().toISOString(),
+    openedAt: '', viewedAt: '', resolvedBy: '', resolvedByName: '', resolvedAt: ''
+  };
+  GAPS.push(g); created.push(g);
+});
+return created;
+}
+
 API.getQuiz = function (itemId) {
 if (!validId(itemId)) err('شناسه محتوا معتبر نیست.');
 var it = itemById(itemId);
 if (!it || (ME.role !== 'admin' && ME.teams.indexOf(it.teamKey) === -1)) err('به این محتوا دسترسی ندارید.');
 var z = combinedQuiz(itemId, false);
 if (!z) err('برای این محتوا آزمونی تعریف نشده است.');
+var lock = pendingGapForItem(ME.email, itemId);
+if (lock) err(mockGapLockMessage(lock));
 return { itemId: itemId, itemName: z.itemName, passScore: z.passScore, questions: z.questions.map(function (x) { return { q: x.q, options: x.options.slice() }; }) };
 };
 
@@ -571,6 +696,8 @@ var it = itemById(itemId);
 if (!it || (ME.role !== 'admin' && ME.teams.indexOf(it.teamKey) === -1)) err('به این محتوا دسترسی ندارید.');
 var z = combinedQuiz(itemId, false);
 if (!z) err('آزمون پیدا نشد.');
+var lock = pendingGapForItem(ME.email, itemId);
+if (lock) err(mockGapLockMessage(lock));
 if (answers.length !== z.questions.length) err('تعداد پاسخ‌ها با تعداد سوالات برابر نیست.');
 var correct = 0;
 var cleanAns = z.questions.map(function (x, i) {
@@ -582,9 +709,86 @@ return ok ? a : -1;
 var score = Math.round((correct / z.questions.length) * 100);
 var passed = score >= z.passScore;
 ATTEMPTS.push({ at: new Date().toISOString(), email: ME.email, itemId: itemId, itemName: z.itemName, score: score, passed: passed });
+var created = createMockGaps(z, cleanAns, it);
+var gapByQ = {};
+created.forEach(function (g) { gapByQ[g.questionIndex] = g; });
 return {
 score: score, passed: passed, correct: correct, total: z.questions.length, passScore: z.passScore,
-review: z.questions.map(function (x, i) { return { q: x.q, options: x.options.slice(), correct: x.answer, chosen: cleanAns[i] }; })
+review: z.questions.map(function (x, i) {
+  var g = gapByQ[i];
+  return { q: x.q, options: x.options.slice(), correct: x.answer, chosen: cleanAns[i], source: x.source || '', hasSource: !!x.source, gapId: g ? g.gapId : '' };
+}),
+gaps: created.map(function (g) { return mockGapPub(g, true); })
+};
+};
+
+API.openLessonGap = function (gapId) {
+var g = GAPS.find(function (x) { return x.gapId === gapId; });
+if (!g) err('مورد دیده‌نشده پیدا نشد.');
+if (g.email !== ME.email) err('این مورد برای شما ثبت نشده است.');
+if (g.status === 'pending') {
+  var now = new Date().toISOString();
+  if (g.source) { g.status = 'viewed'; g.viewedAt = now; g.resolvedBy = ME.username; g.resolvedByName = ME.fullName || ME.name || ME.username; g.resolvedAt = now; }
+  else if (!g.openedAt) g.openedAt = now;
+}
+return { ok: true, gap: mockGapPub(g, false), guide: mockGapGuide(g), needsConfirm: !g.source && g.status === 'pending', unlocked: g.status === 'viewed' };
+};
+
+API.markLessonGapViewed = function (gapId) {
+var g = GAPS.find(function (x) { return x.gapId === gapId; });
+if (!g) err('مورد دیده‌نشده پیدا نشد.');
+if (g.email !== ME.email) err('این مورد برای شما ثبت نشده است.');
+if (g.status === 'viewed') return { ok: true, gap: mockGapPub(g, false), alreadyViewed: true };
+if (!g.source && !g.openedAt) err('ابتدا فایل درس را باز کنید، بعد آن را «دیده‌شده» علامت بزنید.');
+var now = new Date().toISOString();
+g.status = 'viewed'; g.viewedAt = now; g.resolvedBy = ME.username; g.resolvedByName = ME.fullName || ME.name || ME.username; g.resolvedAt = now;
+return { ok: true, gap: mockGapPub(g, false), alreadyViewed: false };
+};
+
+API.resolveLessonGap = function (gapId) {
+isAdmin();
+var g = GAPS.find(function (x) { return x.gapId === gapId; });
+if (!g) err('مورد دیده‌نشده پیدا نشد.');
+if (g.status === 'viewed') return { ok: true, gap: mockGapPub(g, false), alreadyViewed: true };
+var now = new Date().toISOString();
+g.status = 'viewed'; g.viewedAt = now; g.resolvedBy = ME.username; g.resolvedByName = ME.fullName || ME.name || ME.username; g.resolvedAt = now;
+return { ok: true, gap: mockGapPub(g, false), alreadyViewed: false };
+};
+
+API.getLessonGapsAdmin = function (options) {
+canReport();
+options = options && typeof options === 'object' ? options : {};
+var allowed = myTeams().map(function (t) { return t.key; });
+var wantedTeam = String(options.teamKey || '').trim();
+if (wantedTeam && wantedTeam !== 'all' && allowed.indexOf(wantedTeam) === -1) err('به این تیم دسترسی ندارید.');
+var scopeTeam = wantedTeam && wantedTeam !== 'all' ? wantedTeam : '';
+var wantedStatus = String(options.status || '').trim();
+var filterStatus = (wantedStatus === 'pending' || wantedStatus === 'viewed') ? wantedStatus : '';
+var totals = { pending: 0, viewed: 0, total: 0 };
+var byTeamMap = {}, byUserMap = {}, items = [];
+allowed.forEach(function (k) { var t = teamByKey(k); byTeamMap[k] = { key: k, name: t ? t.name : k, pending: 0, viewed: 0, total: 0 }; });
+GAPS.forEach(function (g) {
+  if (allowed.indexOf(g.teamKey) === -1) return;
+  if (scopeTeam && g.teamKey !== scopeTeam) return;
+  var b = byTeamMap[g.teamKey];
+  if (b) { b.total++; if (g.status === 'viewed') b.viewed++; else b.pending++; }
+  totals.total++; if (g.status === 'viewed') totals.viewed++; else totals.pending++;
+  if (filterStatus && g.status !== filterStatus) return;
+  var pub = mockGapPub(g, false);
+  items.push(pub);
+  var uk = g.email + '|' + g.teamKey;
+  var u = byUserMap[uk];
+  if (!u) u = byUserMap[uk] = { email: g.email, fullName: g.fullName || g.email, teamKey: g.teamKey, teamName: pub.teamName, pending: 0, viewed: 0, total: 0 };
+  u.total++; if (g.status === 'viewed') u.viewed++; else u.pending++;
+});
+items.sort(function (a, b) { if (a.status !== b.status) return a.status === 'pending' ? -1 : 1; return String(b.createdAt).localeCompare(String(a.createdAt)); });
+var byUser = Object.keys(byUserMap).map(function (k) { return byUserMap[k]; }).sort(function (a, b) { return (b.pending - a.pending) || (b.total - a.total) || String(a.fullName).localeCompare(String(b.fullName)); });
+var byTeam = allowed.map(function (k) { return byTeamMap[k]; }).filter(function (t) { return !scopeTeam || t.key === scopeTeam; });
+var capped = items.slice(0, 500);
+return {
+  items: capped, totalItems: items.length, truncated: items.length > capped.length, totals: totals, byTeam: byTeam, byUser: byUser,
+  teamOptions: allowed.map(function (k) { var t = teamByKey(k); return { key: k, name: t ? t.name : k }; }),
+  selectedTeam: scopeTeam || 'all', status: filterStatus || 'all', canResolve: ME.role === 'admin', generatedAt: new Date().toISOString()
 };
 };
 

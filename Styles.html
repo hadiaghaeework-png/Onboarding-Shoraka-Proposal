@@ -268,6 +268,19 @@
     .review-opt.correct{border-color:color-mix(in srgb,var(--c-ok) 45%,var(--c-border));background:var(--c-ok-soft);color:var(--c-ok)}
     .review-opt.wrong{border-color:color-mix(in srgb,var(--c-danger) 45%,var(--c-border));background:var(--c-danger-soft);color:var(--c-danger)}
     .review-opt small{font-size:10.5px;font-weight:700}
+    .gap-list{display:grid;gap:8px}
+    .gap-card{border:1px solid color-mix(in srgb,var(--c-warn) 45%,var(--c-border));border-radius:var(--r-md);padding:11px 12px;background:var(--c-warn-soft);text-align:right;margin-top:8px}
+    .gap-card.ok{border-color:color-mix(in srgb,var(--c-ok) 45%,var(--c-border));background:var(--c-ok-soft)}
+    .gap-title{display:flex;align-items:center;gap:8px;flex-wrap:wrap;font-size:13px;font-weight:800;line-height:1.7;color:var(--c-text)}
+    .gap-title .ico{flex:none;color:var(--c-warn)}
+    .gap-card.ok .gap-title .ico{color:var(--c-ok)}
+    .gap-title .pill{margin-inline-start:auto}
+    .gap-meta{font-size:11.5px;color:var(--c-muted);line-height:1.9;margin-top:5px;overflow-wrap:anywhere}
+    .gap-note{font-size:12px;color:var(--c-text-2);line-height:1.9;margin-top:6px;overflow-wrap:anywhere}
+    .gap-text{white-space:pre-wrap;line-height:1.95;font-size:12.5px;color:var(--c-text);background:var(--c-surface);border:1px solid var(--c-border);border-radius:9px;padding:10px 12px;max-height:260px;overflow:auto;margin-top:8px;overflow-wrap:anywhere}
+    .gap-actions{display:flex;align-items:center;gap:8px;flex-wrap:wrap;margin-top:9px}
+    .gap-actions a.btn{text-decoration:none}
+    .gap-open{cursor:pointer}
 
     /* ---------- مسیر و پیشرفت ---------- */
     .path-step{display:flex;align-items:center;gap:12px;padding:11px 12px;border:1px solid var(--c-border);border-radius:var(--r-md);background:var(--c-surface-2);flex-wrap:wrap}

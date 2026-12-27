@@ -34,6 +34,16 @@ function codeOf(fn) {
   try { fn(); return null; } catch (e) { return e.message; }
 }
 
+/* موارد دیده‌نشده کارشناس فعلی را می‌بندد تا آزمون دوباره باز شود. */
+function clearMyGaps(env) {
+  const token = env.state.currentToken;
+  const user = env.ctx.getUserContext_(token);
+  env.ctx.gapSummaryForUser_(user).pending.forEach(function (g) {
+    const o = env.ctx.openLessonGap(g.gapId);
+    if (o.needsConfirm) env.ctx.markLessonGapViewed(g.gapId);
+  });
+}
+
 function okText(text) {
   return function () {
     return { code: 200, headers: {}, body: JSON.stringify({ candidates: [{ content: { parts: [{ text: text }] } }] }) };
@@ -721,6 +731,7 @@ test('تأیید مدیر: سوال در انتظار و ردشده در آزم�
   const aiOnlyFail = env.ctx.submitQuiz('mlmText0001', [2]);
   assert.equal(aiOnlyFail.score, 0);
   assert.equal(aiOnlyFail.passed, false);
+  clearMyGaps(env); // پاسخ غلط آزمون همان درس را می‌بندد
 
   // آزمون مستقل هوش مصنوعی در فهرست مدیر و متادیتای آزمون‌ها می‌آید
   env.setEmail('hadi@bimebazar.com');

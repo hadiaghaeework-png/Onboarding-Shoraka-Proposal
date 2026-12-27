@@ -59,9 +59,72 @@ function loadReports(teamKey, rangeKey) {
     state.reportsTeam = res.selectedTeam;
     state.reportsRange = res.range || range;
     renderReports(res);
+    loadReportGaps(res.selectedTeam);
   }).catch(function (e) {
     $('reportsBody').innerHTML = retryable('reports', function () { loadReports(team, range); }, e.message);
+    $('reportsGapsCard').hidden = true;
   });
+}
+
+/* ---------------- بخش‌های دیده‌نشده درس در گزارش‌ها ---------------- */
+function loadReportGaps(teamKey) {
+  if (!$('reportsGaps')) return;
+  $('reportsGapsCard').hidden = false;
+  $('reportsGaps').innerHTML = skRows(2);
+  var reqTeam = teamKey && teamKey !== 'all' ? teamKey : 'all';
+  callServer('getLessonGapsAdmin', { teamKey: reqTeam, status: state.reportGapStatus || 'all' }).then(function (res) {
+    renderReportGaps(res);
+  }).catch(function (e) {
+    $('reportsGapsCount').textContent = '—';
+    $('reportsGaps').innerHTML = '<p class="muted">' + esc(e.message || 'بارگذاری موارد دیده‌نشده ممکن نشد.') + '</p>';
+  });
+}
+
+function renderReportGaps(res) {
+  var t = res.totals || {};
+  var status = res.status || 'all';
+  var items = res.items || [];
+  $('reportsGapsCount').textContent = faNum(t.pending || 0) + ' در انتظار';
+  var stats = '<div class="stat-grid" style="margin-bottom:12px">' +
+    '<div class="stat"><span class="stat-ico warn">' + ico('alert') + '</span><div><small>در انتظار دیدن</small><strong>' + faNum(t.pending || 0) + '</strong></div></div>' +
+    '<div class="stat"><span class="stat-ico ok">' + ico('check') + '</span><div><small>دیده‌شده</small><strong>' + faNum(t.viewed || 0) + '</strong></div></div>' +
+    '<div class="stat"><span class="stat-ico">' + ico('library') + '</span><div><small>کل موارد</small><strong>' + faNum(t.total || 0) + '</strong></div></div>' +
+    '</div>';
+  var chips = [['pending', 'در انتظار دیدن'], ['viewed', 'دیده‌شده'], ['all', 'همه']].map(function (x) {
+    return '<button type="button" class="chip' + (status === x[0] ? ' active' : '') + '" data-action="gap-filter" data-status="' + x[0] + '">' + x[1] + '</button>';
+  }).join('');
+  var byTeamRows = (res.byTeam || []).map(function (x) {
+    return [esc(x.name), faNum(x.pending), faNum(x.viewed), faNum(x.total)];
+  });
+  var byUser = res.byUser || [];
+  var byUserRows = byUser.slice(0, 100).map(function (x) {
+    return [esc(x.fullName), esc(x.teamName), faNum(x.pending), faNum(x.viewed), faNum(x.total)];
+  });
+  var cards = items.map(function (g) {
+    var viewed = g.status === 'viewed';
+    var meta = 'تیم ' + esc(g.teamName || '—') + ' • کارشناس: ' + esc(g.fullName || g.email) +
+      ' • منبع: ' + esc(g.source || 'بدون منبع') + ' • ایجاد: ' + esc(faDateTime(g.createdAt));
+    if (viewed) meta += ' • دیده‌شده: ' + esc(faDateTime(g.viewedAt)) + (g.resolvedByName ? ' توسط ' + esc(g.resolvedByName) : '');
+    var action = (!viewed && res.canResolve)
+      ? '<button type="button" class="btn btn-soft btn-sm" data-action="gap-resolve" data-id="' + esc(g.gapId) + '">' + ico('check', 'ico-sm') + 'دیده‌شده شد</button>'
+      : '';
+    return '<div class="list-card" data-gap-row="' + esc(g.gapId) + '">' +
+      '<div class="l-info"><strong>' + esc(g.itemName || 'درس') + '</strong>' +
+        '<small>سوال ' + faNum((Number(g.questionIndex) || 0) + 1) + ': ' + esc(g.questionText || '—') + '</small>' +
+        '<small>' + meta + '</small></div>' +
+      '<span class="pill ' + (viewed ? 'ok' : 'warn') + '">' + (viewed ? 'دیده شد' : 'در انتظار دیدن') + '</span>' +
+      (action ? '<div class="l-actions">' + action + '</div>' : '') + '</div>';
+  }).join('');
+  var note = res.truncated ? '<p class="muted" style="margin-top:8px">فقط ۵۰۰ مورد آخر نمایش داده شده است؛ با فیلتر تیم یا وضعیت، موارد بیشتری را ببینید.</p>' : '';
+  $('reportsGaps').innerHTML = stats +
+    '<div class="chips" role="group" aria-label="فیلتر وضعیت موارد" style="margin-bottom:12px">' + chips + '</div>' +
+    '<div class="two-col">' +
+      '<div><h4 style="font-size:13px;margin-bottom:8px">شمارش به تفکیک تیم</h4>' + rtable(['تیم', 'در انتظار', 'دیده‌شده', 'کل'], byTeamRows, 'تیمی برای نمایش نیست.') + '</div>' +
+      '<div><h4 style="font-size:13px;margin-bottom:8px">شمارش به تفکیک کارشناس</h4>' + rtable(['کارشناس', 'تیم', 'در انتظار', 'دیده‌شده', 'کل'], byUserRows, 'موردی برای نمایش نیست.') +
+        (byUser.length > 100 ? '<p class="muted" style="margin-top:6px">' + faNum(byUser.length) + ' کارشناس؛ ۱۰۰ مورد اول نمایش داده شده است.</p>' : '') + '</div>' +
+    '</div>' +
+    '<h4 style="font-size:13px;margin:14px 0 8px">فهرست موارد</h4>' +
+    (cards ? '<div class="gap-list">' + cards + '</div>' : emptyState('check', 'موردی در این فیلتر نیست', 'همه بخش‌های درس دیده شده‌اند یا موردی ثبت نشده است.')) + note;
 }
 
 function presenceHtml(online, offlineDate, withPrefix) {
@@ -1471,6 +1534,22 @@ function onSaveQuestionEdit(e) {
 /* ---------------- رویدادها ---------------- */
 function handleAdminAction(action, ds, btn) {
   if (action === 'quiz-edit') { editQuiz(ds.id); return true; }
+  if (action === 'gap-filter') {
+    state.reportGapStatus = ds.status || 'all';
+    loadReportGaps(state.reports ? state.reports.selectedTeam : 'all');
+    return true;
+  }
+  if (action === 'gap-resolve') {
+    var gapId = ds.id;
+    if (!window.confirm('این مورد دستی «دیده‌شده» ثبت شود؟ نام شما به عنوان ثبت‌کننده ثبت می‌شود.')) return true;
+    callServer('resolveLessonGap', gapId).then(function () {
+      showToast('مورد دستی «دیده‌شده» ثبت شد.');
+      loadReportGaps(state.reports ? state.reports.selectedTeam : 'all');
+    }).catch(function (e) {
+      showToast(e.message || 'ثبت دیده‌شده ممکن نشد.', true);
+    });
+    return true;
+  }
   if (action === 'quiz-delete') { deleteQuiz(ds.id); return true; }
   if (action === 'ai-filter') { state.aiQuestionFilter = ds.filter || 'pending_review'; renderAiQuestions(); return true; }
   if (action === 'ai-job-retry') { onAiRetryJob(ds.id); return true; }
@@ -1515,6 +1594,9 @@ function handleCoreAction(action, ds, btn) {
   if (action === 'open-file') { openFile(ds.id, ds.url); return; }
   if (action === 'open-item') { openFile(ds.id, 'https://drive.google.com/open?id=' + encodeURIComponent(ds.id)); return; }
   if (action === 'start-quiz') { openQuiz(ds.id); return; }
+  if (action === 'gap-open') { onGapOpen(ds, btn); return; }
+  if (action === 'gap-reopen') { onGapReopen(ds.id); return; }
+  if (action === 'gap-mark') { onGapMark(ds.id); return; }
   if (action === 'retry') {
     var fn = state.retry[ds.retry];
     if (typeof fn === 'function') fn();
@@ -1528,6 +1610,7 @@ function bindEvents() {
     if (nav) { e.preventDefault(); setView(nav.dataset.view); return; }
     var act = e.target.closest('[data-action]');
     if (!act) return;
+    if (act.dataset.action === 'gap-open') e.preventDefault();
     if (handleAdminAction(act.dataset.action, act.dataset, act)) return;
     handleCoreAction(act.dataset.action, act.dataset, act);
   });
@@ -1553,6 +1636,11 @@ function bindEvents() {
   $('nextBtn').addEventListener('click', function () { if (state.nextToken) loadPage(state.page + 1); });
 
   $('quizCloseBtn').addEventListener('click', function () { closeQuiz(false); });
+  $('gapModalCloseBtn').addEventListener('click', closeGapModal);
+  $('gapModal').addEventListener('click', function (e) { if (e.target === this) closeGapModal(); });
+  document.addEventListener('keydown', function (e) {
+    if (e.key === 'Escape' && $('gapModal').classList.contains('open')) { e.preventDefault(); closeGapModal(); }
+  });
   $('quizOverlay').addEventListener('click', function (e) { if (e.target === this) closeQuiz(false); });
   $('quizOverlay').addEventListener('keydown', function (e) {
     if (e.key === 'Escape') { e.preventDefault(); closeQuiz(false); }

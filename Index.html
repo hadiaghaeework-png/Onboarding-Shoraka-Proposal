@@ -227,6 +227,11 @@
           </div>
         </div>
         <div class="stat-grid" id="homeStats"></div>
+        <section class="card" id="homeGapsCard" hidden>
+          <div class="card-head"><h3>بخش‌های دیده‌نشده درس</h3><span class="pill warn" id="homeGapsCount">—</span></div>
+          <p class="muted" style="margin-bottom:10px">تا وقتی این بخش‌ها را ببینید، آزمون همان درس برای شما فعال نمی‌شود.</p>
+          <div id="homeGaps" class="gap-list"></div>
+        </section>
         <section class="card" id="homeNextCard">
           <div class="card-head"><h3>کارهای بعدی</h3><span class="pill brand" id="nextCount">—</span></div>
           <div id="nextTasks" class="row-list"></div>
@@ -284,6 +289,11 @@
       <!-- پیشرفت من -->
       <section id="view-progress" class="view" hidden>
         <div id="progressSummary" class="stat-grid"></div>
+        <section class="card" id="progressGapsCard" hidden style="margin-bottom:14px">
+          <div class="card-head"><h3>بخش‌های دیده‌نشده درس</h3><span class="pill warn" id="progressGapsCount">—</span></div>
+          <p class="muted" style="margin-bottom:10px">برای فعال شدن دوباره آزمون هر درس، بخش دیده‌نشده همان درس را باز کنید.</p>
+          <div id="progressGaps" class="gap-list"></div>
+        </section>
         <div class="two-col">
           <section class="card">
             <div class="card-head"><h3>مسیر یادگیری</h3><span class="muted" id="pathHint"></span></div>
@@ -314,6 +324,11 @@
           </div>
         </div>
         <div id="reportsBody"></div>
+        <section class="card" id="reportsGapsCard" hidden style="margin-top:14px">
+          <div class="card-head"><h3>بخش‌های دیده‌نشده درس کارشناسان</h3><span class="pill warn" id="reportsGapsCount">—</span></div>
+          <p class="muted" style="margin-bottom:10px">مواردی که کارشناس بعد از پاسخ غلط باید ببیند؛ تا دیدن هر بخش، آزمون همان درس برای او بسته است.</p>
+          <div id="reportsGaps"></div>
+        </section>
       </section>
 
       <!-- مدیریت -->
@@ -484,6 +499,16 @@
     <button type="button" data-view="reports" data-roles="admin,team_manager" hidden><svg class="ico"><use href="#i-report"/></svg><span>گزارش‌ها</span></button>
     <button type="button" data-view="admin" data-roles="admin" hidden><svg class="ico"><use href="#i-settings"/></svg><span>مدیریت</span></button>
   </nav>
+</div>
+
+<div class="overlay" id="gapModal" role="dialog" aria-modal="true" aria-labelledby="gapModalTitle">
+  <div class="sheet" id="gapSheet">
+    <div class="sheet-head">
+      <button type="button" class="icon-btn sm" id="gapModalCloseBtn" aria-label="بستن راهنمای بخش"><svg class="ico"><use href="#i-close"/></svg></button>
+      <div class="sheet-title"><h3 id="gapModalTitle">راهنمای بخش درس</h3></div>
+    </div>
+    <div class="quiz-body" id="gapModalBody"></div>
+  </div>
 </div>
 
 <div class="overlay" id="quizOverlay" role="dialog" aria-modal="true" aria-labelledby="quizTitle">

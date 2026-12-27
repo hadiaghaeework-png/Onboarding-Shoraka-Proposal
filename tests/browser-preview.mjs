@@ -379,13 +379,14 @@ async function runRole(browser, role, vp) {
     });
     await snap(page, role, vp, 'progress');
 
-    // آزمون: باز کردن اولین آزمون، عکس، بستن
+    // آزمون: باز کردن اولین آزمون (یا پیام قفل بخش دیده‌نشده)، عکس، بستن
     const quizBtn = page.locator('[data-action="start-quiz"]:visible').first();
     if (await quizBtn.count()) {
       await quizBtn.click();
       await page.waitForFunction(() => {
         const o = document.querySelector('#quizOverlay');
-        return o && o.classList.contains('open') && document.querySelector('#quizBody .q-card') && !document.querySelector('#quizBody .sk');
+        if (!o || !o.classList.contains('open') || document.querySelector('#quizBody .sk')) return false;
+        return !!(document.querySelector('#quizBody .q-card') || document.querySelector('#quizBody .state-error'));
       });
       await page.waitForTimeout(100);
       await snap(page, role, vp, 'quiz');
@@ -398,9 +399,35 @@ async function runRole(browser, role, vp) {
       await goView(page, 'reports');
       await page.waitForFunction(() => {
         const v = document.querySelector('#view-reports');
-        return v && !v.hidden && !v.querySelector('.sk') && document.querySelector('#reportsBody').children.length > 0;
+        const c = document.querySelector('#reportsGapsCard');
+        const g = document.querySelector('#reportsGaps');
+        return v && !v.hidden && !v.querySelector('.sk') && document.querySelector('#reportsBody').children.length > 0 &&
+          c && !c.hidden && g && !g.querySelector('.sk') && g.children.length > 0;
       });
       await snap(page, role, vp, 'reports');
+
+      /* ---------- مرحله ۷: نمای بخش‌های دیده‌نشده برای مدیر و مدیر تیم ---------- */
+      const gapAdminIssues = [];
+      const repGap = await page.evaluate(() => {
+        const card = document.querySelector('#reportsGapsCard');
+        const txt = (document.querySelector('#reportsGaps') || {}).textContent || '';
+        return {
+          visible: !!(card && !card.hidden),
+          hasTeamTable: /شمارش به تفکیک تیم/.test(txt),
+          hasUserTable: /شمارش به تفکیک کارشناس/.test(txt),
+          hasFilter: document.querySelectorAll('#reportsGaps [data-action="gap-filter"]').length,
+          resolveBtns: document.querySelectorAll('#reportsGaps [data-action="gap-resolve"]').length,
+          count: (document.querySelector('#reportsGapsCount') || {}).textContent || ''
+        };
+      });
+      if (!repGap.visible) gapAdminIssues.push('کارت بخش‌های دیده‌نشده در گزارش‌ها دیده نشد');
+      if (!repGap.hasTeamTable) gapAdminIssues.push('شمارش به تفکیک تیم در گزارش نیست');
+      if (!repGap.hasUserTable) gapAdminIssues.push('شمارش به تفکیک کارشناس در گزارش نیست');
+      if (repGap.hasFilter < 3) gapAdminIssues.push('فیلتر وضعیت موارد دیده‌نشده کامل نیست');
+      if (!/در انتظار/.test(repGap.count)) gapAdminIssues.push('شمارش موارد در انتظار نمایش داده نشد');
+      if (role === 'admin' && repGap.resolveBtns < 1) gapAdminIssues.push('دکمه دیده‌شده کردن دستی برای مدیر نیست');
+      if (role === 'team_manager' && repGap.resolveBtns !== 0) gapAdminIssues.push('مدیر تیم نباید دکمه دیده‌شده کردن دستی داشته باشد');
+      record(role, vp, 'reports-lesson-gaps', gapAdminIssues);
 
       /* ---------- مرحله ۳: حضور، فیلتر بازه/تیم، پروفایل کارشناس، کاربران فعال و خروجی ---------- */
       const pres = await page.evaluate(() => {
@@ -423,7 +450,8 @@ async function runRole(browser, role, vp) {
       const waitReports = async () => {
         await page.waitForFunction(() => {
           const b = document.querySelector('#reportsBody');
-          return b && !b.querySelector('.sk') && !!b.querySelector('.report-stats');
+          const g = document.querySelector('#reportsGaps');
+          return b && !b.querySelector('.sk') && !!b.querySelector('.report-stats') && g && !g.querySelector('.sk') && g.children.length > 0;
         });
       };
       await page.locator('#reportRanges [data-range="7"]').click();
@@ -1344,6 +1372,268 @@ async function runPwaCheck(browser) {
   await new Promise((resolve) => server.close(resolve));
 }
 
+/* ---------- مرحله ۷: جریان کامل بخش دیده‌نشده درس برای کارشناس ---------- */
+async function runGapLearnerFlow(browser) {
+  const vp = { name: '1280', width: 1280, height: 900 };
+  const context = await newAuditContext(browser, vp);
+  const page = await context.newPage();
+  page.setDefaultTimeout(20000);
+  page.on('dialog', (dialog) => dialog.accept());
+  const errors = [];
+  page.on('console', (m) => { if (m.type() === 'error') errors.push('خطای کنسول: ' + m.text()); });
+  page.on('pageerror', (e) => errors.push('خطای اسکریپت: ' + e.message));
+  const lockIssues = [];
+  const reviewIssues = [];
+  const openIssues = [];
+  const unlockIssues = [];
+  try {
+    await page.goto(PREVIEW_URL, { waitUntil: 'load' });
+    await loginAs(page, 'sara', 'Learner@123');
+
+    // کارت بخش‌های دیده‌نشده در خانه
+    await page.waitForFunction(() => {
+      const c = document.querySelector('#homeGapsCard');
+      return c && !c.hidden && document.querySelectorAll('#homeGaps .gap-card').length === 1;
+    });
+    const homeGap = await page.evaluate(() => {
+      const c = document.querySelector('#homeGaps .gap-card');
+      return { text: c.textContent || '', btn: (c.querySelector('[data-action="gap-open"]') || {}).textContent || '' };
+    });
+    if (!/معرفی محصولات بیمه‌بازار\.pdf/.test(homeGap.text) || !/بخش/.test(homeGap.text)) lockIssues.push('نام فایل و بخش در کارت خانه نیست');
+    if (!/این بخش را ببین|رفتن به بخش/.test(homeGap.btn)) lockIssues.push('دکمه رفتن به بخش در کارت خانه نیست');
+    await snap(page, 'learner', vp, 'gaps-home');
+
+    // قفل آزمون همان درس در صفحه آزمون
+    await goView(page, 'progress');
+    await page.waitForFunction(() => !!document.querySelector('#quizList [data-action="start-quiz"][data-id="i-acc-product"]'));
+    const progressGapIssues = [];
+    if (!(await page.locator('#progressGapsCard').isVisible())) progressGapIssues.push('کارت بخش دیده‌نشده در پیشرفت من دیده نشد');
+    if ((await page.locator('#progressGaps [data-action="gap-open"]').count()) < 1) progressGapIssues.push('دکمه رفتن به بخش در پیشرفت من نیست');
+    record('learner', vp, 'gaps-progress', progressGapIssues);
+    await snap(page, 'learner', vp, 'gaps-progress');
+
+    await page.locator('#quizList [data-action="start-quiz"][data-id="i-acc-product"]').click();
+    await page.waitForFunction(() => {
+      const o = document.querySelector('#quizOverlay');
+      return o && o.classList.contains('open') && !!document.querySelector('#quizBody .state-error');
+    });
+    const lockText = await page.locator('#quizBody .state-error').innerText();
+    if (!/آزمون معرفی محصولات/.test(lockText)) lockIssues.push('پیام قفل نام درس را نمی‌گوید');
+    if (!/بخش/.test(lockText) || !/رفتن به بخش/.test(lockText)) lockIssues.push('پیام قفل بخش یا کار لازم را روشن نمی‌گوید');
+    await snap(page, 'learner', vp, 'gaps-quiz-locked');
+    await page.locator('#quizCloseBtn').click();
+    await page.waitForFunction(() => !document.querySelector('#quizOverlay').classList.contains('open'));
+    record('learner', vp, 'gaps-quiz-lock-message', lockIssues);
+
+    // باز کردن بخش دارای منبع از کارت پیشرفت: قفل باز می‌شود
+    await page.locator('#progressGaps [data-action="gap-open"]').first().click();
+    await page.waitForFunction(() => document.querySelector('#gapModal').classList.contains('open'));
+    const modalSeedText = await page.locator('#gapModalBody').innerText();
+    if (/معرفی محصولات بیمه‌بازار\.pdf/.test(modalSeedText) === false || /بخش/.test(modalSeedText) === false) openIssues.push('راهنمای بخش نام فایل/بخش را نشان نمی‌دهد');
+    if (!/دیده شد/.test(modalSeedText)) openIssues.push('بعد از باز کردن بخش، وضعیت دیده‌شده در راهنما نیست');
+    await snap(page, 'learner', vp, 'gaps-open-modal');
+    await page.locator('#gapModalCloseBtn').click();
+    await page.waitForFunction(() => !document.querySelector('#gapModal').classList.contains('open'));
+    await page.waitForFunction(() => document.querySelectorAll('#progressGaps .gap-card').length === 0);
+    await goView(page, 'home');
+    await page.waitForFunction(() => document.querySelector('#homeGapsCard').hidden);
+
+    // پاسخ غلط به همه سوال‌های آزمون: دو سوال بدون منبع و یک سوال با منبع
+    await goView(page, 'progress');
+    await page.waitForFunction(() => !!document.querySelector('#quizList [data-action="start-quiz"][data-id="i-acc-product"]'));
+    await page.locator('#quizList [data-action="start-quiz"][data-id="i-acc-product"]').click();
+    await page.waitForFunction(() => {
+      const o = document.querySelector('#quizOverlay');
+      return o && o.classList.contains('open') && !!document.querySelector('#quizBody .q-card');
+    });
+    for (let i = 0; i < 3; i++) {
+      await page.locator('#quizBody .opt-card input').nth(1).check();
+      if (i < 2) await page.locator('#quizFoot [data-qact="next"]').click();
+      else await page.locator('#quizFoot [data-qact="submit"]').click();
+    }
+    await page.waitForFunction(() => document.querySelectorAll('#quizBody .review-item.bad').length === 3 && document.querySelectorAll('#quizBody .gap-card').length === 3);
+    const review = await page.evaluate(() => ({
+      gaps: document.querySelectorAll('#quizBody .gap-card').length,
+      pending: document.querySelectorAll('#quizBody .gap-card .pill.warn').length,
+      sourceCards: Array.from(document.querySelectorAll('#quizBody .gap-card')).filter((c) => /این بخش را ببین/.test(c.textContent || '')).length,
+      noSourceCards: Array.from(document.querySelectorAll('#quizBody .gap-card')).filter((c) => /راهنمای بخش موجود نیست/.test(c.textContent || '')).length,
+      retry: document.querySelectorAll('#quizBody [data-qact="retry"]').length,
+      body: document.querySelector('#quizBody').textContent || ''
+    }));
+    if (review.gaps !== 3 || review.pending !== 3) reviewIssues.push('برای هر پاسخ غلط کارت «این بخش را ببین» ساخته نشد: ' + review.gaps);
+    if (review.sourceCards < 1) reviewIssues.push('کارت سوال دارای منبع با دکمه «این بخش را ببین» نیست');
+    if (review.noSourceCards !== 2) reviewIssues.push('پیام روشن «راهنمای بخش موجود نیست» برای سوال بدون منبع کامل نیست: ' + review.noSourceCards);
+    if (!/معرفی محصولات بیمه‌بازار\.pdf/.test(review.body) || !/بخش/.test(review.body)) reviewIssues.push('نام فایل و بخش روی کارت مرور پاسخ نیست');
+    if (review.retry !== 0) reviewIssues.push('دکمه تلاش دوباره با وجود بخش دیده‌نشده فعال است');
+    if (!/برای تلاش دوباره در این درس/.test(review.body)) reviewIssues.push('پیام بسته بودن تلاش دوباره دیده نشد');
+    await snap(page, 'learner', vp, 'gaps-quiz-review');
+    record('learner', vp, 'gaps-quiz-wrong-answer', reviewIssues);
+
+    // باز کردن کارت دارای منبع: وضعیت همان کارت «دیده شد» می‌شود و بخش نمایش داده می‌شود
+    const sourceCard = page.locator('#quizBody .gap-card').filter({ hasText: 'معرفی محصولات بیمه‌بازار.pdf' }).first();
+    await sourceCard.locator('[data-action="gap-open"]').click();
+    await page.waitForFunction(() => document.querySelector('#gapModal').classList.contains('open'));
+    const sourceModalText = await page.locator('#gapModalBody').innerText();
+    if (!/معرفی محصولات بیمه‌بازار\.pdf/.test(sourceModalText) || !/بخش/.test(sourceModalText)) openIssues.push('راهنمای بخش دارای منبع نام فایل/بخش را نشان نمی‌دهد');
+    if (!/دیده شد/.test(sourceModalText)) openIssues.push('باز کردن بخش دارای منبع وضعیت را دیده‌شده نکرد');
+    await snap(page, 'learner', vp, 'gaps-quiz-open-source');
+    await page.locator('#gapModalCloseBtn').click();
+    await page.waitForFunction(() => !document.querySelector('#gapModal').classList.contains('open'));
+    await page.waitForFunction(() => document.querySelectorAll('#quizBody .gap-card .pill.warn').length === 2);
+    if ((await page.locator('#quizBody [data-qact="retry"]').count()) !== 0) unlockIssues.push('با وجود دو بخش دیده‌نشده، تلاش دوباره فعال شد');
+
+    // سوال‌های بدون منبع: باز کردن فایل، سپس «دیدم؛ علامت زدن به عنوان دیده‌شده»
+    let sawNoSourceModal = false;
+    for (let k = 0; k < 3; k++) {
+      const pendingBtn = page.locator('#quizBody .gap-card:has(.pill.warn) [data-action="gap-open"]');
+      if (!(await pendingBtn.count())) break;
+      await pendingBtn.first().click();
+      await page.waitForFunction(() => document.querySelector('#gapModal').classList.contains('open'));
+      const mark = page.locator('#gapModalBody [data-action="gap-mark"]');
+      if (await mark.count()) {
+        if (!sawNoSourceModal) {
+          const t = await page.locator('#gapModalBody').innerText();
+          if (!/راهنمای بخش موجود نیست/.test(t)) openIssues.push('پیام نبود راهنمای بخش در پنجره سوال بدون منبع نیست');
+          if (!/دیدم؛ علامت زدن به عنوان دیده‌شده/.test(t)) openIssues.push('دکمه علامت دیده‌شده برای سوال بدون منبع نیست');
+          sawNoSourceModal = true;
+          await snap(page, 'learner', vp, 'gaps-no-source-modal');
+        }
+        await mark.click();
+        await page.waitForFunction(() => !document.querySelector('#gapModal').classList.contains('open'));
+      } else {
+        await page.locator('#gapModalCloseBtn').click();
+        await page.waitForFunction(() => !document.querySelector('#gapModal').classList.contains('open'));
+      }
+    }
+    if (!sawNoSourceModal) openIssues.push('جریان سوال بدون منبع اجرا نشد');
+    row: {
+      await page.waitForFunction(() => document.querySelectorAll('#quizBody .gap-card .pill.warn').length === 0 && !!document.querySelector('#quizBody [data-qact="retry"]'));
+      if (!/دیده شد/.test(await page.locator('#quizBody').innerText())) unlockIssues.push('وضعیت دیده‌شده روی کارت‌های مرور پاسخ نیامد');
+      await snap(page, 'learner', vp, 'gaps-quiz-unlocked');
+    }
+    record('learner', vp, 'gaps-open-section', openIssues);
+
+    // بستن آزمون و شروع دوباره همان آزمون: حالا باز است
+    await page.locator('#quizCloseBtn').click();
+    await page.waitForFunction(() => !document.querySelector('#quizOverlay').classList.contains('open'));
+    await waitIdle(page);
+    await page.waitForFunction(() => {
+      const g = document.querySelector('#progressGaps');
+      return !!g && /اخیراً دیده‌شده/.test(g.textContent || '') && document.querySelectorAll('#progressGaps .list-card').length >= 1;
+    });
+    await goView(page, 'progress');
+    await page.waitForFunction(() => !!document.querySelector('#quizList [data-action="start-quiz"][data-id="i-acc-product"]'));
+    await page.locator('#quizList [data-action="start-quiz"][data-id="i-acc-product"]').click();
+    await page.waitForFunction(() => {
+      const o = document.querySelector('#quizOverlay');
+      return o && o.classList.contains('open') && !!document.querySelector('#quizBody .q-card');
+    });
+    await snap(page, 'learner', vp, 'gaps-quiz-reopened');
+    await page.locator('#quizCloseBtn').click();
+    await page.waitForFunction(() => !document.querySelector('#quizOverlay').classList.contains('open'));
+    record('learner', vp, 'gaps-quiz-unlocked', unlockIssues);
+  } catch (e) {
+    record('learner', vp, 'gaps-learner-flow', ['سناریوی بخش دیده‌نشده کامل نشد: ' + e.message.split('\n')[0]]);
+    try { await page.screenshot({ path: join(OUT_DIR, '1280-learner-gaps-error.png'), fullPage: true }); } catch (e2) { /* بی‌اهمیت */ }
+  }
+  if (errors.length) record('learner', vp, 'gaps-console', Array.from(new Set(errors)));
+  await context.close();
+}
+
+/* ---------- مرحله ۷: نمای مدیر و مدیر تیم برای بخش‌های دیده‌نشده ---------- */
+async function runGapAdminFlow(browser) {
+  const vp = { name: '1280', width: 1280, height: 900 };
+  const context = await newAuditContext(browser, vp);
+  const page = await context.newPage();
+  page.setDefaultTimeout(20000);
+  page.on('dialog', (dialog) => dialog.accept());
+  const errors = [];
+  page.on('console', (m) => { if (m.type() === 'error') errors.push('خطای کنسول: ' + m.text()); });
+  page.on('pageerror', (e) => errors.push('خطای اسکریپت: ' + e.message));
+  const filterIssues = [];
+  const resolveIssues = [];
+  try {
+    await page.goto(PREVIEW_URL, { waitUntil: 'load' });
+    await loginAs(page, 'hadi', 'Admin@123');
+    await goView(page, 'reports');
+    await page.waitForFunction(() => {
+      const c = document.querySelector('#reportsGapsCard');
+      const g = document.querySelector('#reportsGaps');
+      return c && !c.hidden && g && !g.querySelector('.sk') && document.querySelectorAll('#reportsGaps .gap-list .list-card').length > 0;
+    });
+    const pendingBefore = await page.locator('#reportsGapsCount').innerText();
+    await snap(page, 'admin', vp, 'gaps-admin-reports');
+
+    // فیلتر در انتظار دیدن: فقط موارد در انتظار
+    await page.locator('#reportsGaps [data-action="gap-filter"][data-status="pending"]').click();
+    await page.waitForFunction(() => {
+      const g = document.querySelector('#reportsGaps');
+      return g && !g.querySelector('.sk') && document.querySelectorAll('#reportsGaps .gap-list .list-card').length > 0 && !document.querySelector('#reportsGaps .gap-list .pill.ok');
+    });
+    await snap(page, 'admin', vp, 'gaps-admin-pending');
+    const firstResolve = page.locator('#reportsGaps [data-action="gap-resolve"]').first();
+    const gapId = await firstResolve.getAttribute('data-id');
+    if (!gapId) filterIssues.push('شناسه مورد برای دیده‌شده کردن دستی نیست');
+    await firstResolve.click();
+    await page.waitForFunction((id) => !document.querySelector('#reportsGaps [data-gap-row="' + id + '"]'), gapId);
+    await page.waitForFunction(() => { const g = document.querySelector('#reportsGaps'); return g && !g.querySelector('.sk'); });
+    const pendingAfter = await page.locator('#reportsGapsCount').innerText();
+    if (pendingAfter === pendingBefore) resolveIssues.push('شمارش موارد در انتظار بعد از دیده‌شده کردن دستی کم نشد');
+
+    // فیلتر دیده‌شده: مورد با نام مدیر ثبت شده است
+    await page.locator('#reportsGaps [data-action="gap-filter"][data-status="viewed"]').click();
+    await page.waitForFunction((id) => {
+      const g = document.querySelector('#reportsGaps');
+      return g && !g.querySelector('.sk') && !!document.querySelector('#reportsGaps [data-gap-row="' + id + '"]');
+    }, gapId);
+    const rowText = await page.locator(`#reportsGaps [data-gap-row="${gapId}"]`).innerText();
+    if (!/هادی آقایی/.test(rowText)) resolveIssues.push('نام مدیر ثبت‌کننده روی مورد دیده‌شده نیست');
+    if (!/دیده شد/.test(rowText)) resolveIssues.push('وضعیت دیده‌شده روی مورد نیست');
+    await snap(page, 'admin', vp, 'gaps-admin-resolved');
+    record('admin', vp, 'gaps-admin-filter', filterIssues);
+    record('admin', vp, 'gaps-admin-resolve', resolveIssues);
+  } catch (e) {
+    record('admin', vp, 'gaps-admin-flow', ['سناریوی نمای مدیر کامل نشد: ' + e.message.split('\n')[0]]);
+    try { await page.screenshot({ path: join(OUT_DIR, '1280-admin-gaps-error.png'), fullPage: true }); } catch (e2) { /* بی‌اهمیت */ }
+  }
+  if (errors.length) record('admin', vp, 'gaps-admin-console', Array.from(new Set(errors)));
+  await context.close();
+
+  // مدیر تیم: فقط تیم‌های خودش، بدون دکمه دیده‌شده کردن دستی
+  const contextM = await newAuditContext(browser, vp);
+  const pageM = await contextM.newPage();
+  pageM.setDefaultTimeout(20000);
+  const managerIssues = [];
+  try {
+    await pageM.goto(PREVIEW_URL, { waitUntil: 'load' });
+    await loginAs(pageM, 'maryam', 'Manager@123');
+    await goView(pageM, 'reports');
+    await pageM.waitForFunction(() => {
+      const c = document.querySelector('#reportsGapsCard');
+      const g = document.querySelector('#reportsGaps');
+      return c && !c.hidden && g && !g.querySelector('.sk') && document.querySelectorAll('#reportsGaps .gap-list .list-card').length > 0;
+    });
+    const mgr = await pageM.evaluate(() => {
+      const txt = (document.querySelector('#reportsGaps') || {}).textContent || '';
+      return {
+        resolveBtns: document.querySelectorAll('#reportsGaps [data-action="gap-resolve"]').length,
+        hasAccount: /Account/.test(txt), hasMlm: /MLM/.test(txt),
+        hasBnpl: /BNPL/.test(txt), hasTele: /Tele Sales/.test(txt)
+      };
+    });
+    if (mgr.resolveBtns !== 0) managerIssues.push('مدیر تیم دکمه دیده‌شده کردن دستی دارد');
+    if (!mgr.hasAccount || !mgr.hasMlm) managerIssues.push('تیم‌های مدیر تیم در نمای موارد نیست');
+    if (mgr.hasBnpl || mgr.hasTele) managerIssues.push('موارد تیم‌های دیگر برای مدیر تیم دیده شد');
+    await pageM.locator('#reportsGaps [data-action="gap-filter"][data-status="pending"]').click();
+    await pageM.waitForFunction(() => { const g = document.querySelector('#reportsGaps'); return g && !g.querySelector('.sk') && document.querySelectorAll('#reportsGaps .gap-list .list-card').length > 0; });
+    await snap(pageM, 'team_manager', vp, 'gaps-manager-reports');
+    record('team_manager', vp, 'gaps-manager-view', managerIssues);
+  } catch (e) {
+    record('team_manager', vp, 'gaps-manager-view', ['سناریوی نمای مدیر تیم کامل نشد: ' + e.message.split('\n')[0]]);
+  }
+  await contextM.close();
+}
+
 const browser = await chromium.launch();
 try {
   for (const vp of VIEWPORTS) {
@@ -1360,6 +1650,8 @@ try {
   await runPwaCheck(browser);
   await measurePanelWith500Users(browser);
   await measureReportsWith500Users(browser);
+  await runGapLearnerFlow(browser);
+  await runGapAdminFlow(browser);
 } finally {
   await browser.close();
 }

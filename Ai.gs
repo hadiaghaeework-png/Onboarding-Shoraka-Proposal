@@ -291,7 +291,7 @@ function extractLessonContent_(itemId) {
 
 /* ---------------- ساخت پرامپت و فراخوانی Gemini ---------------- */
 
-function buildLessonSections_(text) {
+function lessonSectionChunks_(text) {
   const restAll = String(text || '');
   const chunks = [];
   let rest = restAll;
@@ -304,7 +304,11 @@ function buildLessonSections_(text) {
     rest = rest.slice(cut).trim();
   }
   if (rest.trim()) chunks.push(rest.trim());
-  return chunks.map(function (c, i) { return '[بخش ' + (i + 1) + ']\n' + c; }).join('\n\n');
+  return chunks;
+}
+
+function buildLessonSections_(text) {
+  return lessonSectionChunks_(text).map(function (c, i) { return '[بخش ' + (i + 1) + ']\n' + c; }).join('\n\n');
 }
 
 function buildQuestionPrompt_(lesson, count) {
