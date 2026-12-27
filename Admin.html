@@ -1140,6 +1140,9 @@ function bindEvents() {
 
   $('themeBtnSide').addEventListener('click', toggleTheme);
   $('themeBtnTop').addEventListener('click', toggleTheme);
+  $('sideToggleBtn').addEventListener('click', toggleSidebar);
+  $('sideCloseBtn').addEventListener('click', toggleSidebar);
+  applySidebarUi();
 
   $('continueBtn').addEventListener('click', onContinue);
   $('backToTeams').addEventListener('click', showTeamPicker);

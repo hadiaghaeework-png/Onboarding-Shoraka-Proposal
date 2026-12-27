@@ -207,6 +207,30 @@ function toggleTheme() {
   updateThemeUi();
 }
 
+/* ---------------- منوی کناری (دسکتاپ) ---------------- */
+var SIDEBAR_KEY = 'academy-sidebar';
+function sidebarCollapsed() {
+  return document.documentElement.classList.contains('sidebar-collapsed');
+}
+function applySidebarUi() {
+  var collapsed = sidebarCollapsed();
+  var top = $('sideToggleBtn');
+  if (top) {
+    top.setAttribute('aria-expanded', collapsed ? 'false' : 'true');
+    var label = collapsed ? 'باز کردن منوی کناری' : 'بستن منوی کناری';
+    top.setAttribute('aria-label', label);
+    top.title = label;
+  }
+}
+function setSidebarCollapsed(collapsed, persist) {
+  document.documentElement.classList.toggle('sidebar-collapsed', !!collapsed);
+  if (persist !== false) {
+    try { localStorage.setItem(SIDEBAR_KEY, collapsed ? 'collapsed' : 'open'); } catch (e) { /* ذخیره نشد؛ فقط ظاهر عوض می‌شود */ }
+  }
+  applySidebarUi();
+}
+function toggleSidebar() { setSidebarCollapsed(!sidebarCollapsed(), true); }
+
 /* ---------------- ناوبری ---------------- */
 function setView(name) {
   if (!state.boot) return;

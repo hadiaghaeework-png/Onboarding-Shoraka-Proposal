@@ -35,7 +35,7 @@ const admin = read('Admin.html');
 const styles = read('Styles.html');
 const mock = read('tools/mock-server.js');
 
-const favLinks = (index.match(/<link rel="(?:icon|apple-touch-icon)"[^>]*>/g) || []).join('\n  ');
+const favLinks = (index.match(/<link rel="icon"[^>]*>/g) || []).join('\n  ');
 index = index.replace(/<base[^>]*>\s*/i, '');
 // include مثل Apps Script: فقط متن فایل جای scriptlet را می‌گیرد؛ تگ <script> خود App و Admin می‌ماند.
 const SCRIPTLET = /<\?!?=\s*include\(['"]([A-Za-z0-9_]+)['"]\);?\s*\?>/g;

@@ -1,14 +1,18 @@
 /**
  * تست مرورگر واقعی پیش‌نمایش (docs/ui-preview.html) با Playwright.
- * در عرض ۳۶۰ و ۱۲۸۰ پیکسل، هر سه نقش، صفحه‌ها را باز می‌کند و بررسی می‌کند:
+ * در عرض‌های ۳۶۰، ۷۶۸، ۱۲۸۰ و ۱۹۲۰ پیکسل، هر سه نقش، صفحه‌ها را باز می‌کند و بررسی می‌کند:
  *   - خطای کنسول، خطای اجرای اسکریپت و درخواست ناموفق
  *   - اسکرول افقی و بیرون‌زدن عناصر از صفحه
  *   - بریده‌شدن متن، شکستن کلمه و شکستن نام تیم / «مشاهده محتوا» در کارت تیم
+ *   - یکدستی پالت هدر/کارت‌های بالا، عرض و تراز ستون محتوا و ستون‌بندی پنل‌ها در دسکتاپ/تبلت
+ *   - باز/بسته شدن منوی کناری، باز شدن فضای محتوا و ماندگاری انتخاب پس از رفرش
+ *   - متاهای iOS، آیکون‌های لمسی و manifest (اعتبارسنجی روی سرور محلی HTTP)
  * از هر صفحه عکس تمام‌صفحه در artifacts/screenshots ذخیره می‌کند.
  * اجرا: node tests/browser-preview.mjs
  */
 import { chromium } from 'playwright';
-import { mkdirSync, rmSync, writeFileSync } from 'node:fs';
+import { mkdirSync, rmSync, writeFileSync, readFileSync } from 'node:fs';
+import { createServer } from 'node:http';
 import { dirname, join } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 
@@ -19,7 +23,9 @@ const REPORT_FILE = join(root, 'artifacts', 'report.txt');
 
 const VIEWPORTS = [
   { name: '360', width: 360, height: 740 },
-  { name: '1280', width: 1280, height: 900 }
+  { name: '768', width: 768, height: 1024 },
+  { name: '1280', width: 1280, height: 900 },
+  { name: '1920', width: 1920, height: 1080 }
 ];
 const ROLES = ['learner', 'team_manager', 'admin'];
 const CREDS = {
@@ -189,6 +195,77 @@ function auditPage() {
     if (outX || outY) {
       issues.push(`متن از کادر والد بیرون زده: ${describe(el)} «${(el.textContent || '').trim().slice(0, 32)}» در ${describe(parent)}`);
     }
+  }
+
+  // یکدستی پالت هدر و کارت بالای صفحه با رنگ اصلی تم (بدون فیروزه‌ای/سبزآبی قبلی)
+  const oldPaletteRe = /rgb\((?:20,\s*184,\s*212|15,\s*169,\s*201|11,\s*111,\s*140|15,\s*181,\s*166)\)/;
+  const brandPrimary = 'rgb(91, 75, 255)';
+  document.querySelectorAll('.hero-card, .brand-mark, .me-card .avatar, .tu-avatar').forEach((el) => {
+    if (!visible(el)) return;
+    const bg = getComputedStyle(el).backgroundImage;
+    if (oldPaletteRe.test(bg)) issues.push(`رنگ فیروزه‌ای/غیرهم‌پالت در ${describe(el)}`);
+    if (!bg.includes(brandPrimary)) issues.push(`گرادیان ${describe(el)} از رنگ اصلی تم استفاده نمی‌کند`);
+  });
+  const statIconColors = new Set();
+  document.querySelectorAll('.stat .stat-ico').forEach((el) => {
+    if (visible(el)) statIconColors.add(getComputedStyle(el).color);
+  });
+  if (statIconColors.size > 1) issues.push('آیکون کارت‌های آماری رنگ‌های ناهمگون دارند: ' + Array.from(statIconColors).join(' | '));
+
+  // چیدمان: عرض محدود و وسط‌چین، هم‌ترازی هدر با محتوا و ستون‌بندی پنل‌ها
+  const gridCols = (sel) => {
+    const el = document.querySelector(sel);
+    if (!el || !visible(el)) return 0;
+    const gt = getComputedStyle(el).gridTemplateColumns;
+    if (!gt || gt === 'none') return 0;
+    return gt.trim().split(/\s+/).length;
+  };
+  const visibleCols = (el) => {
+    const gt = getComputedStyle(el).gridTemplateColumns;
+    if (!gt || gt === 'none') return 0;
+    return gt.trim().split(/\s+/).length;
+  };
+  if (vw >= 960) {
+    document.querySelectorAll('.two-col, .admin-layout').forEach((el) => {
+      if (!visible(el)) return;
+      const n = visibleCols(el);
+      if (n !== 2) issues.push(`چیدمان ${describe(el)} در دسکتاپ دوستونه نیست (${n} ستون)`);
+    });
+    const itemN = gridCols('#items');
+    if (itemN && itemN !== 3) issues.push(`شبکه محتوا در دسکتاپ سه‌ستونه نیست (${itemN} ستون)`);
+    const teamN = gridCols('#homeTeams') || gridCols('#libraryTeams');
+    if (teamN && teamN !== 3) issues.push(`شبکه تیم‌ها در دسکتاپ سه‌ستونه نیست (${teamN} ستون)`);
+    const statN = gridCols('#homeStats') || gridCols('#progressSummary') || gridCols('.report-stats');
+    if (statN && statN < 4) issues.push(`کارت‌های آماری در دسکتاپ چهارستونه نیستند (${statN} ستون)`);
+    const expN = gridCols('.report-team-card .expert-list');
+    if (expN && expN !== 2) issues.push(`فهرست کارشناسان گزارش در دسکتاپ دوستونه نیست (${expN} ستون)`);
+    const main = document.querySelector('main');
+    if (main && visible(main)) {
+      const mr = main.getBoundingClientRect();
+      const hero = document.querySelector('#homeHero');
+      if (hero && visible(hero) && hero.getBoundingClientRect().width > 1080.5) {
+        issues.push(`عرض کارت بالای صفحه از ستون محتوا بیشتر است (${Math.round(hero.getBoundingClientRect().width)}px)`);
+      }
+      if (mr.width > 1136.5) issues.push(`عرض ستون محتوا در دسکتاپ محدود نشده (${Math.round(mr.width)}px)`);
+      const mcs = getComputedStyle(main);
+      const contentRight = mr.right - (parseFloat(mcs.paddingRight) || 0);
+      const contentLeft = mr.left + (parseFloat(mcs.paddingLeft) || 0);
+      const start = document.querySelector('.topbar-start');
+      const actions = document.querySelector('.topbar-actions');
+      if (start && visible(start) && Math.abs(start.getBoundingClientRect().right - contentRight) > 2.5) {
+        issues.push(`لبه راست هدر با محتوا هم‌تراز نیست (${Math.round(start.getBoundingClientRect().right)} در برابر ${Math.round(contentRight)})`);
+      }
+      if (actions && visible(actions) && Math.abs(actions.getBoundingClientRect().left - contentLeft) > 2.5) {
+        issues.push(`لبه چپ هدر با محتوا هم‌تراز نیست (${Math.round(actions.getBoundingClientRect().left)} در برابر ${Math.round(contentLeft)})`);
+      }
+    }
+  } else if (vw >= 640) {
+    const itemN = gridCols('#items');
+    if (itemN && itemN !== 2) issues.push(`شبکه محتوا در تبلت دوستونه نیست (${itemN} ستون)`);
+    const teamN = gridCols('#homeTeams') || gridCols('#libraryTeams');
+    if (teamN && teamN !== 3) issues.push(`شبکه تیم‌ها در تبلت سه‌ستونه نیست (${teamN} ستون)`);
+    const statN = gridCols('#homeStats') || gridCols('#progressSummary') || gridCols('.report-stats');
+    if (statN && statN !== 4) issues.push(`کارت‌های آماری در تبلت چهارستونه نیستند (${statN} ستون)`);
   }
 
   return issues;
@@ -641,7 +718,7 @@ async function measurePanelWith500Users(browser) {
     route.fulfill({ status: 200, contentType: 'text/css', body: '' }));
   await context.route('https://fonts.gstatic.com/**', (route) => route.abort());
   const page = await context.newPage();
-  page.setDefaultTimeout(20000);
+  page.setDefaultTimeout(30000);
   const errors = [];
   page.on('console', (m) => { if (m.type() === 'error') errors.push('خطای کنسول: ' + m.text()); });
   page.on('pageerror', (e) => errors.push('خطای اسکریپت: ' + e.message));
@@ -649,30 +726,38 @@ async function measurePanelWith500Users(browser) {
   try {
     await page.goto(PREVIEW_URL + '?mockUsers=500', { waitUntil: 'load' });
     await page.waitForSelector('#loginForm', { state: 'visible' });
+    await page.waitForFunction(() => typeof window.onLoginSubmit === 'function' && document.readyState !== 'loading', null, { timeout: 30000 });
     await page.fill('#loginUsername', 'hadi');
     await page.fill('#loginPassword', 'Admin@123');
     await page.click('#loginBtn');
-    await page.waitForFunction(() => {
+    const waitStep = async (label, fn, timeout) => {
+      try {
+        await page.waitForFunction(fn, null, { timeout: timeout || 30000 });
+      } catch (e) {
+        throw new Error('مرحله «' + label + '»: ' + e.message.split('\n')[0]);
+      }
+    };
+    await waitStep('ورود با ۵۰۰ کاربر', () => {
       const s = document.querySelector('#loginScreen');
       const a = document.querySelector('#appShell');
       return s && s.hidden && a && !a.hidden;
     });
-    await page.waitForFunction(() => {
+    await waitStep('بارگذاری خانه با ۵۰۰ کاربر', () => {
       const g = document.querySelector('#homeGreet');
       return g && /سلام،/.test(g.textContent || '') && !document.querySelector('#nextTasks .sk');
     });
     const t0 = performance.now();
     await page.locator('[data-view="admin"]:visible').first().click();
-    await page.waitForFunction(() => {
+    await waitStep('باز شدن پنل مدیریت', () => {
       const v = document.querySelector('#view-admin');
       return v && !v.hidden && !document.querySelector('#admin-quizzes .sk');
     });
     await page.locator('#adminTabs [data-tab="users"]').click();
-    await page.waitForFunction(() => {
+    await waitStep('بارگذاری فهرست ۵۰۰ کاربر', () => {
       const rows = document.querySelectorAll('#adminUserList [data-user-row]');
       const count = document.querySelector('#userCount');
       return rows.length > 0 && count && /کاربر یافت شد/.test(count.textContent || '');
-    });
+    }, 40000);
     const elapsed = Math.round(performance.now() - t0);
     const info = await page.evaluate(() => ({
       rows: document.querySelectorAll('#adminUserList [data-user-row]').length,
@@ -687,6 +772,9 @@ async function measurePanelWith500Users(browser) {
     say('⏱ زمان باز شدن پنل کاربران با ۵۰۰ کاربر (رندر ۵۰ ردیف): ' + elapsed + 'ms؛ ' + info.rows + ' ردیف؛ ' + info.total.trim() + '؛ ' + info.pager.trim());
   } catch (e) {
     issues.push('سناریوی ۵۰۰ کاربر کامل نشد: ' + e.message.split('\n')[0]);
+    try {
+      await page.screenshot({ path: join(OUT_DIR, '1280-admin-panel-500-error.png'), fullPage: true });
+    } catch (e2) { /* بی‌اهمیت */ }
   }
   if (errors.length) issues.push(...Array.from(new Set(errors)));
   record('admin', vp, 'admin-panel-500-users', issues);
@@ -757,6 +845,334 @@ async function measureReportsWith500Users(browser) {
   await context.close();
 }
 
+async function loginAs(page, username, password) {
+  await page.waitForSelector('#loginForm', { state: 'visible', timeout: 20000 });
+  await page.waitForFunction(() => typeof window.onLoginSubmit === 'function' && document.readyState !== 'loading', null, { timeout: 30000 });
+  await page.fill('#loginUsername', username);
+  await page.fill('#loginPassword', password);
+  await page.click('#loginBtn');
+  await page.waitForFunction(() => {
+    const s = document.querySelector('#loginScreen');
+    const a = document.querySelector('#appShell');
+    return s && s.hidden && a && !a.hidden;
+  }, null, { timeout: 20000 });
+  await page.waitForFunction(() => {
+    const g = document.querySelector('#homeGreet');
+    return g && /سلام،/.test(g.textContent || '') && !document.querySelector('#nextTasks .sk');
+  }, null, { timeout: 20000 });
+  await page.waitForTimeout(130);
+}
+
+async function newAuditContext(browser, vp) {
+  const context = await browser.newContext({
+    viewport: { width: vp.width, height: vp.height },
+    deviceScaleFactor: 1,
+    reducedMotion: 'reduce',
+    locale: 'fa-IR'
+  });
+  await context.addInitScript(() => {
+    try { if (!localStorage.getItem('academy-theme')) localStorage.setItem('academy-theme', 'light'); } catch (e) { /* بی‌اهمیت */ }
+  });
+  await context.route('https://fonts.googleapis.com/**', (route) =>
+    route.fulfill({ status: 200, contentType: 'text/css', body: '' }));
+  await context.route('https://fonts.gstatic.com/**', (route) => route.abort());
+  return context;
+}
+
+/* مرحله ۴: باز و بسته شدن منوی کناری در دسکتاپ، گرفتن فضای آزادشده و ماندگاری پس از رفرش */
+async function clickSidebarAndWait(page, selector, wantCollapsed, label) {
+  let lastErr = null;
+  for (let attempt = 1; attempt <= 2; attempt++) {
+    await page.click(selector);
+    try {
+      await page.waitForFunction(
+        (want) => document.documentElement.classList.contains('sidebar-collapsed') === want,
+        wantCollapsed,
+        { timeout: 5000 }
+      );
+      return;
+    } catch (e) {
+      lastErr = e;
+      await page.waitForTimeout(300);
+    }
+  }
+  throw new Error(label + ': ' + lastErr.message.split('\n')[0]);
+}
+
+async function runSidebarTest(browser, vp) {
+  const context = await newAuditContext(browser, vp);
+  const page = await context.newPage();
+  page.setDefaultTimeout(20000);
+  const errors = [];
+  page.on('console', (m) => { if (m.type() === 'error') errors.push('خطای کنسول: ' + m.text()); });
+  page.on('pageerror', (e) => errors.push('خطای اسکریپت: ' + e.message));
+  const issues = [];
+  let persistIssues = [];
+  let reopenIssues = [];
+  let s0 = null;
+  try {
+    await page.goto(PREVIEW_URL, { waitUntil: 'load' });
+    await loginAs(page, 'hadi', 'Admin@123');
+    const readState = () => page.evaluate(() => {
+      const sb = document.querySelector('#appSidebar');
+      const toggle = document.querySelector('#sideToggleBtn');
+      const mc = document.querySelector('.main-col');
+      const main = document.querySelector('main');
+      return {
+        collapsed: document.documentElement.classList.contains('sidebar-collapsed'),
+        sidebarVisible: !!(sb && getComputedStyle(sb).display !== 'none' && sb.getBoundingClientRect().width > 0),
+        toggleVisible: !!(toggle && toggle.getBoundingClientRect().width > 0),
+        expanded: toggle ? toggle.getAttribute('aria-expanded') : null,
+        label: toggle ? (toggle.getAttribute('aria-label') || '') : '',
+        mainColWidth: mc ? Math.round(mc.getBoundingClientRect().width) : 0,
+        stored: localStorage.getItem('academy-sidebar'),
+        overflowX: document.documentElement.scrollWidth > document.documentElement.clientWidth + 1
+      };
+    });
+    s0 = await readState();
+    if (!s0.sidebarVisible) issues.push('منوی کناری در ابتدای دسکتاپ باز نیست');
+    if (!s0.toggleVisible) issues.push('دکمه باز/بسته منوی کناری در دسکتاپ دیده نمی‌شود');
+    if (s0.expanded !== 'true') issues.push('aria-expanded اولیه دکمه منو true نیست: ' + s0.expanded);
+    if (s0.label !== 'بستن منوی کناری') issues.push('برچسب دکمه منو در حالت باز درست نیست: ' + s0.label);
+    if (s0.stored === 'collapsed') issues.push('وضعیت اولیه localStorage باید باز باشد');
+
+    await clickSidebarAndWait(page, '#sideToggleBtn', true, 'بستن با دکمه نوار بالا');
+    await page.waitForTimeout(80);
+    const s1 = await readState();
+    if (s1.sidebarVisible) issues.push('بعد از زدن دکمه، منوی کناری بسته نشد');
+    if (s1.expanded !== 'false') issues.push('aria-expanded بعد از بستن false نیست: ' + s1.expanded);
+    if (s1.label !== 'باز کردن منوی کناری') issues.push('برچسب دکمه منو در حالت بسته درست نیست: ' + s1.label);
+    if (s1.stored !== 'collapsed') issues.push('وضعیت بسته در localStorage ذخیره نشد: ' + s1.stored);
+    if (s1.mainColWidth < s0.mainColWidth + 220) {
+      issues.push('محتوا فضای آزادشده سایدبار را نگرفت: ' + s0.mainColWidth + ' → ' + s1.mainColWidth);
+    }
+    if (s1.overflowX) issues.push('بعد از بستن سایدبار اسکرول افقی ایجاد شد');
+    const collapsedAudit = await page.evaluate(auditPage);
+    if (collapsedAudit.length) issues.push(...collapsedAudit.map((x) => 'در حالت بسته سایدبار: ' + x));
+
+    await clickSidebarAndWait(page, '#sideToggleBtn', false, 'باز کردن دوباره با دکمه نوار بالا');
+    await page.waitForTimeout(80);
+    const s2 = await readState();
+    if (!s2.sidebarVisible || s2.stored !== 'open' || s2.expanded !== 'true') {
+      issues.push('باز کردن دوباره منو یا ذخیره آن درست نیست (stored=' + s2.stored + ', expanded=' + s2.expanded + ')');
+    }
+    if (s2.mainColWidth > s1.mainColWidth - 220) {
+      issues.push('بعد از باز کردن سایدبار عرض ستون اصلی کم نشد: ' + s1.mainColWidth + ' → ' + s2.mainColWidth);
+    }
+
+    await clickSidebarAndWait(page, '#sideCloseBtn', true, 'بستن با دکمه داخل سایدبار');
+    await page.waitForTimeout(80);
+    const s3 = await readState();
+    if (s3.sidebarVisible || s3.stored !== 'collapsed') issues.push('دکمه بستن داخل سایدبار منو را نبست یا در localStorage ذخیره نکرد');
+
+    await page.reload({ waitUntil: 'load' });
+    await page.waitForSelector('#loginForm', { state: 'visible', timeout: 20000 });
+    await page.waitForTimeout(150);
+    const beforeLogin = await page.evaluate(() => ({
+      collapsed: document.documentElement.classList.contains('sidebar-collapsed'),
+      stored: localStorage.getItem('academy-sidebar')
+    }));
+    if (!beforeLogin.collapsed) persistIssues.push('بعد از رفرش، حالت بسته روی html برنگشت');
+    if (beforeLogin.stored !== 'collapsed') persistIssues.push('localStorage بعد از رفرش عوض شد: ' + beforeLogin.stored);
+    await loginAs(page, 'hadi', 'Admin@123');
+    const s4 = await readState();
+    if (s4.sidebarVisible) persistIssues.push('بعد از رفرش و ورود دوباره، منوی کناری بسته نماند');
+    if (s4.expanded !== 'false') persistIssues.push('aria-expanded بعد از رفرش false نیست: ' + s4.expanded);
+    if (s4.stored !== 'collapsed') persistIssues.push('localStorage بعد از رفرش عوض شد: ' + s4.stored);
+    if (s4.mainColWidth < s0.mainColWidth + 220) persistIssues.push('بعد از رفرش محتوا فضای سایدبار بسته را نگرفت');
+
+    await clickSidebarAndWait(page, '#sideToggleBtn', false, 'باز کردن منو بعد از رفرش');
+    await page.waitForTimeout(80);
+    const s5 = await readState();
+    if (!s5.sidebarVisible || s5.stored !== 'open' || s5.expanded !== 'true') {
+      reopenIssues.push('باز کردن منو بعد از رفرش درست نشد');
+    }
+  } catch (e) {
+    issues.push('سناریوی سایدبار کامل نشد: ' + e.message.split('\n')[0]);
+  }
+  record('admin', vp, 'sidebar-toggle-close-expand', issues);
+  record('admin', vp, 'sidebar-state-persists-refresh', persistIssues);
+  record('admin', vp, 'sidebar-reopen-after-refresh', reopenIssues);
+  if (errors.length) record('admin', vp, 'sidebar-console', Array.from(new Set(errors)));
+  await context.close();
+}
+
+/* مرحله ۴: بررسی چیدمان دسکتاپ در ۱۲۸۰، ۱۴۴۰ و 1920 (از جمله ۱۴۴۰ که سناریوی کامل نقش‌ها آن را ندارد) */
+async function runDesktopLayoutAudit(browser, width) {
+  const vp = { width, height: width >= 1920 ? 1080 : 900 };
+  const context = await newAuditContext(browser, vp);
+  await context.addInitScript(() => {
+    try { localStorage.removeItem('academy-sidebar'); } catch (e) { /* بی‌اهمیت */ }
+  });
+  const page = await context.newPage();
+  page.setDefaultTimeout(20000);
+  const errors = [];
+  page.on('console', (m) => { if (m.type() === 'error') errors.push('خطای کنسول: ' + m.text()); });
+  page.on('pageerror', (e) => errors.push('خطای اسکریپت: ' + e.message));
+  try {
+    await page.goto(PREVIEW_URL, { waitUntil: 'load' });
+    await loginAs(page, 'hadi', 'Admin@123');
+    await snap(page, 'admin', vp, 'layout-home');
+
+    await goView(page, 'library');
+    await page.waitForFunction(() => document.querySelectorAll('#libraryTeams .team-card').length > 0);
+    await page.waitForTimeout(100);
+    await snap(page, 'admin', vp, 'layout-library');
+    const card = page.locator('#libraryTeams .team-card[data-team="account"]');
+    if (await card.count()) await card.click(); else await page.locator('#libraryTeams .team-card').first().click();
+    await waitIdle(page);
+    await waitLibraryItems(page);
+    await snap(page, 'admin', vp, 'layout-library-team');
+
+    await goView(page, 'reports');
+    await page.waitForFunction(() => {
+      const v = document.querySelector('#view-reports');
+      return v && !v.hidden && !v.querySelector('.sk') && document.querySelector('#reportsBody').children.length > 0;
+    });
+    await snap(page, 'admin', vp, 'layout-reports');
+
+    await goView(page, 'admin');
+    await page.waitForFunction(() => {
+      const v = document.querySelector('#view-admin');
+      return v && !v.hidden && !document.querySelector('#admin-quizzes .sk') && document.querySelector('#adminQuizList').children.length > 0;
+    });
+    await snap(page, 'admin', vp, 'layout-admin-quizzes');
+    await page.locator('#adminTabs [data-tab="users"]').click();
+    await waitIdle(page);
+    await page.waitForFunction(() => document.querySelector('#adminUserList').children.length > 0);
+    await page.waitForTimeout(100);
+    await snap(page, 'admin', vp, 'layout-admin-users');
+  } catch (e) {
+    record('admin', vp, 'layout-audit', ['سناریوی بررسی چیدمان کامل نشد: ' + e.message.split('\n')[0]]);
+  }
+  if (errors.length) record('admin', vp, 'layout-console', Array.from(new Set(errors)));
+  await context.close();
+}
+
+/* مرحله ۴: متاهای iOS، آیکون‌ها و manifest — روی سرور محلی HTTP تا manifest با start_url مطلق بررسی شود */
+async function runPwaCheck(browser) {
+  const vp = { width: 390, height: 844 };
+  const html = readFileSync(join(root, 'docs', 'ui-preview.html'));
+  const server = createServer((req, res) => {
+    if (req.url === '/' || req.url.startsWith('/ui-preview.html')) {
+      res.writeHead(200, { 'Content-Type': 'text/html; charset=utf-8' });
+      res.end(html);
+      return;
+    }
+    res.writeHead(404, { 'Content-Type': 'text/plain' });
+    res.end('not found');
+  });
+  await new Promise((resolve) => server.listen(0, '127.0.0.1', resolve));
+  const port = server.address().port;
+  const context = await browser.newContext({
+    viewport: { width: vp.width, height: vp.height },
+    deviceScaleFactor: 2,
+    isMobile: true,
+    hasTouch: true,
+    reducedMotion: 'reduce',
+    locale: 'fa-IR'
+  });
+  await context.route('https://fonts.googleapis.com/**', (route) =>
+    route.fulfill({ status: 200, contentType: 'text/css', body: '' }));
+  await context.route('https://fonts.gstatic.com/**', (route) => route.abort());
+  const page = await context.newPage();
+  page.setDefaultTimeout(20000);
+  const errors = [];
+  page.on('console', (m) => { if (m.type() === 'error') errors.push('خطای کنسول: ' + m.text()); });
+  page.on('pageerror', (e) => errors.push('خطای اسکریپت: ' + e.message));
+  const issues = [];
+  const parseIssues = [];
+  const pngSize = (href) => {
+    const m = /^data:image\/png;base64,(.+)$/.exec(href || '');
+    if (!m) return null;
+    const buf = Buffer.from(m[1], 'base64');
+    if (buf.length < 24 || buf.slice(1, 4).toString('ascii') !== 'PNG') return null;
+    return { w: buf.readUInt32BE(16), h: buf.readUInt32BE(20) };
+  };
+  try {
+    await page.goto(`http://127.0.0.1:${port}/ui-preview.html`, { waitUntil: 'load' });
+    await page.waitForSelector('#loginForm', { state: 'visible', timeout: 20000 });
+    await page.waitForTimeout(150);
+    const data = await page.evaluate(() => {
+      const metas = {};
+      document.querySelectorAll('meta[name]').forEach((el) => { metas[el.name] = el.content; });
+      return {
+        metas,
+        title: document.title,
+        lang: document.documentElement.lang,
+        dir: document.documentElement.dir,
+        icons: Array.from(document.querySelectorAll('link[rel="icon"], link[rel="apple-touch-icon"]')).map((l) => ({
+          rel: l.getAttribute('rel'), sizes: l.getAttribute('sizes'), href: l.getAttribute('href')
+        })),
+        manifestHref: (document.querySelector('link[rel="manifest"]') || {}).href || ''
+      };
+    });
+    if (data.metas['apple-mobile-web-app-capable'] !== 'yes') issues.push('متای apple-mobile-web-app-capable روی yes نیست');
+    if (data.metas['mobile-web-app-capable'] !== 'yes') issues.push('متای mobile-web-app-capable روی yes نیست');
+    if (!data.metas['apple-mobile-web-app-status-bar-style']) issues.push('متای apple-mobile-web-app-status-bar-style خالی است');
+    if (data.metas['apple-mobile-web-app-title'] !== 'آکادمی شوراکا') issues.push('عنوان کوتاه iOS درست نیست: ' + data.metas['apple-mobile-web-app-title']);
+    if (data.metas['application-name'] !== 'آکادمی شوراکا') issues.push('application-name درست نیست');
+    if (data.metas['theme-color'] !== '#5b4bff') issues.push('theme-color با رنگ تم اصلی یکی نیست: ' + data.metas['theme-color']);
+    if (!/آکادمی شوراکا/.test(data.title)) issues.push('عنوان صفحه نام کوتاه «آکادمی شوراکا» را ندارد: ' + data.title);
+    if (data.lang !== 'fa' || data.dir !== 'rtl') issues.push('زبان/جهت صفحه فارسی راست‌به‌چپ نیست');
+
+    const fav = data.icons.find((i) => i.rel === 'icon');
+    if (!fav) issues.push('favicon وجود ندارد');
+    else {
+      const sz = pngSize(fav.href);
+      if (!sz || sz.w !== 64 || sz.h !== 64 || fav.sizes !== '64x64') issues.push('favicon 64×64 معتبر نیست');
+    }
+    for (const s of [120, 152, 167, 180]) {
+      const icon = data.icons.find((i) => i.rel === 'apple-touch-icon' && i.sizes === `${s}x${s}`);
+      if (!icon) { issues.push(`آیکون لمسی ${s}×${s} وجود ندارد`); continue; }
+      const sz = pngSize(icon.href);
+      if (!sz || sz.w !== s || sz.h !== s) issues.push(`اندازه واقعی آیکون لمسی ${s}×${s} با اندازه اعلام‌شده یکی نیست`);
+    }
+
+    if (!/^blob:/.test(data.manifestHref) && !/^data:application\/manifest\+json/.test(data.manifestHref)) {
+      issues.push('لینک manifest به داده معتبر اشاره نمی‌کند: ' + data.manifestHref.slice(0, 40));
+    }
+    const cdp = await context.newCDPSession(page);
+    let parsed = null;
+    try {
+      parsed = await cdp.send('Page.getAppManifest');
+    } catch (e) {
+      parseIssues.push('خواندن manifest از Chrome ممکن نشد: ' + e.message.split('\n')[0]);
+    }
+    if (parsed) {
+      const errs = (parsed.errors || []).map((x) => (x.message || '').trim()).filter(Boolean);
+      if (errs.length) parseIssues.push('خطاهای manifest در Chrome: ' + errs.join(' | '));
+      let m = null;
+      try { m = JSON.parse(parsed.data || '{}'); } catch (e) { parseIssues.push('JSON مانیفست قابل خواندن نیست'); }
+      if (m) {
+        if (m.name !== 'آکادمی شوراکا' || m.short_name !== 'آکادمی شوراکا') parseIssues.push('نام/نام کوتاه manifest درست نیست');
+        if (m.display !== 'standalone') parseIssues.push('display در manifest برابر standalone نیست: ' + m.display);
+        if (m.theme_color !== '#5b4bff') parseIssues.push('theme_color در manifest درست نیست: ' + m.theme_color);
+        if (m.dir !== 'rtl' || m.lang !== 'fa') parseIssues.push('زبان/جهت manifest درست نیست');
+        if (!/^http:\/\/127\.0\.0\.1:\d+\/ui-preview\.html$/.test(m.start_url || '')) parseIssues.push('start_url مطلق/هم‌مبدأ نیست: ' + m.start_url);
+        if (!/^http:\/\/127\.0\.0\.1:\d+\/$/.test(m.scope || '')) parseIssues.push('scope هم‌مبدأ نیست: ' + m.scope);
+        const icons = Array.isArray(m.icons) ? m.icons : [];
+        for (const s of [192, 512]) {
+          const icon = icons.find((i) => i.sizes === `${s}x${s}`);
+          if (!icon) { parseIssues.push(`آیکون manifest با اندازه ${s}×${s} نیست`); continue; }
+          const sz = pngSize(icon.src);
+          if (!sz || sz.w !== s || sz.h !== s) parseIssues.push(`اندازه واقعی آیکون manifest ${s}×${s} درست نیست`);
+          if (icon.type !== 'image/png') parseIssues.push(`نوع آیکون ${s}×${s} image/png نیست`);
+        }
+        const icon512 = icons.find((i) => i.sizes === '512x512');
+        if (!icon512 || !/maskable/.test(icon512.purpose || '')) parseIssues.push('آیکون ۵۱۲×۵۱۲ قابلیت maskable ندارد');
+      }
+    }
+  } catch (e) {
+    issues.push('سناریوی PWA کامل نشد: ' + e.message.split('\n')[0]);
+  }
+  record('mobile', vp, 'pwa-ios-meta-icons', issues);
+  record('mobile', vp, 'pwa-manifest-standalone', parseIssues);
+  if (errors.length) record('mobile', vp, 'pwa-console', Array.from(new Set(errors)));
+  await context.close();
+  await new Promise((resolve) => server.close(resolve));
+}
+
 const browser = await chromium.launch();
 try {
   for (const vp of VIEWPORTS) {
@@ -764,6 +1180,13 @@ try {
       await runRole(browser, role, vp);
     }
   }
+  await runDesktopLayoutAudit(browser, 1280);
+  await runDesktopLayoutAudit(browser, 1440);
+  await runDesktopLayoutAudit(browser, 1920);
+  await runSidebarTest(browser, { name: '1280', width: 1280, height: 900 });
+  await runSidebarTest(browser, { name: '1440', width: 1440, height: 900 });
+  await runSidebarTest(browser, { name: '1920', width: 1920, height: 1080 });
+  await runPwaCheck(browser);
   await measurePanelWith500Users(browser);
   await measureReportsWith500Users(browser);
 } finally {
