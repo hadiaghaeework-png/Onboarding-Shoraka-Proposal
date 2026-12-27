@@ -914,6 +914,14 @@ async function clickSidebarAndWait(page, selector, wantCollapsed, label) {
 }
 
 async function runSidebarTest(browser, vp) {
+  // localStorage روی file:// در Chromium پایدار نیست؛ این سناریو روی سرور محلی HTTP اجرا می‌شود.
+  const html = readFileSync(join(root, 'docs', 'ui-preview.html'));
+  const server = createServer((req, res) => {
+    res.writeHead(200, { 'Content-Type': 'text/html; charset=utf-8' });
+    res.end(html);
+  });
+  await new Promise((resolve) => server.listen(0, '127.0.0.1', resolve));
+  const sidebarUrl = `http://127.0.0.1:${server.address().port}/ui-preview.html`;
   const context = await newAuditContext(browser, vp);
   const page = await context.newPage();
   page.setDefaultTimeout(20000);
@@ -925,7 +933,7 @@ async function runSidebarTest(browser, vp) {
   let reopenIssues = [];
   let s0 = null;
   try {
-    await page.goto(PREVIEW_URL, { waitUntil: 'load' });
+    await page.goto(sidebarUrl, { waitUntil: 'load' });
     await loginAs(page, 'hadi', 'Admin@123');
     const readState = () => page.evaluate(() => {
       const sb = document.querySelector('#appSidebar');
@@ -1012,6 +1020,7 @@ async function runSidebarTest(browser, vp) {
   record('admin', vp, 'sidebar-reopen-after-refresh', reopenIssues);
   if (errors.length) record('admin', vp, 'sidebar-console', Array.from(new Set(errors)));
   await context.close();
+  await new Promise((resolve) => server.close(resolve));
 }
 
 /* مرحله ۴: بررسی چیدمان دسکتاپ در ۱۲۸۰، ۱۴۴۰ و 1920 (از جمله ۱۴۴۰ که سناریوی کامل نقش‌ها آن را ندارد) */
