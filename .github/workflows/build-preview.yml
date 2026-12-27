@@ -13,6 +13,8 @@ on:
       - 'Learning.gs'
       - 'AdminServer.gs'
       - 'Users.gs'
+      - 'Ai.gs'
+      - 'Questions.gs'
       - 'tools/**'
       - 'tests/**'
       - 'package.json'
@@ -40,7 +42,7 @@ jobs:
       - name: بررسی ایستا
         run: node tools/static-check.mjs
       - name: تست‌ها
-        run: node --test tests/server.test.js tests/preview-mock.test.js tests/render-index.test.js tests/deploy.test.js
+        run: node --test tests/server.test.js tests/ai.test.js tests/preview-mock.test.js tests/render-index.test.js tests/deploy.test.js
       - name: ثبت تغییرات پیش‌نمایش
         run: |
           git config user.name "github-actions[bot]"
@@ -49,7 +51,7 @@ jobs:
           if git diff --cached --quiet; then
             echo "پیش‌نمایش تغییری ندارد"
           else
-            git commit -m "مرحله ۵: ساخت دوباره پیش‌نمایش رابط"
+            git commit -m "مرحله ۶: ساخت دوباره پیش‌نمایش رابط"
             for i in 1 2 3; do
               git pull --rebase origin main && git push && break
               sleep 3
