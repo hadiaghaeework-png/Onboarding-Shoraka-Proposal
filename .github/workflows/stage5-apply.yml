@@ -1,0 +1,33 @@
+name: stage5 apply
+
+on: workflow_dispatch
+
+permissions:
+  contents: write
+
+jobs:
+  apply:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - name: Apply bundle
+        run: |
+          set -euo pipefail
+          curl -fsSL -m 120 "https://envs.sh/SuOsQuUI.gz" -o /tmp/stage5.tgz
+          echo "4f52fa780e7b719af3336043c5adb62a02f7cb57263b018218c3b8166d363867  /tmp/stage5.tgz" | sha256sum -c -
+          mkdir -p /tmp/stage5 && tar xzf /tmp/stage5.tgz -C /tmp/stage5
+          cp -a /tmp/stage5/. .
+          rm -f Admin.gs
+          git rm -f .github/workflows/stage5-apply.yml
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add -A
+          git status --short
+          git commit -m "مرحله ۵: راه‌اندازی خودکار، رفع صفحه سفید، AdminServer.gs و استقرار با clasp"
+          for i in 1 2 3; do
+            git pull --rebase origin main && git push && break
+            sleep 3
+          done
+          git log --oneline -3
