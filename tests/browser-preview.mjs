@@ -849,18 +849,31 @@ async function measureReportsWith500Users(browser) {
 async function loginAs(page, username, password) {
   await page.waitForSelector('#loginForm', { state: 'visible', timeout: 20000 });
   await page.waitForFunction(() => typeof window.onLoginSubmit === 'function' && document.readyState !== 'loading', null, { timeout: 30000 });
-  await page.fill('#loginUsername', username);
-  await page.fill('#loginPassword', password);
-  await page.click('#loginBtn');
-  await page.waitForFunction(() => {
-    const s = document.querySelector('#loginScreen');
-    const a = document.querySelector('#appShell');
-    return s && s.hidden && a && !a.hidden;
-  }, null, { timeout: 20000 });
-  await page.waitForFunction(() => {
-    const g = document.querySelector('#homeGreet');
-    return g && /سلام،/.test(g.textContent || '') && !document.querySelector('#nextTasks .sk');
-  }, null, { timeout: 20000 });
+  let loggedIn = false;
+  for (let attempt = 1; attempt <= 2 && !loggedIn; attempt++) {
+    await page.fill('#loginUsername', username);
+    await page.fill('#loginPassword', password);
+    await page.click('#loginBtn');
+    try {
+      await page.waitForFunction(() => {
+        const s = document.querySelector('#loginScreen');
+        const a = document.querySelector('#appShell');
+        return s && s.hidden && a && !a.hidden;
+      }, null, { timeout: 12000 });
+      loggedIn = true;
+    } catch (e) {
+      if (attempt === 2) throw new Error('ورود انجام نشد: ' + e.message.split('\n')[0]);
+      await page.waitForTimeout(300);
+    }
+  }
+  try {
+    await page.waitForFunction(() => {
+      const g = document.querySelector('#homeGreet');
+      return g && /سلام،/.test(g.textContent || '') && !document.querySelector('#nextTasks .sk');
+    }, null, { timeout: 20000 });
+  } catch (e) {
+    throw new Error('بارگذاری خانه بعد از ورود کامل نشد: ' + e.message.split('\n')[0]);
+  }
   await page.waitForTimeout(130);
 }
 
@@ -990,6 +1003,9 @@ async function runSidebarTest(browser, vp) {
     }
   } catch (e) {
     issues.push('سناریوی سایدبار کامل نشد: ' + e.message.split('\n')[0]);
+    try {
+      await page.screenshot({ path: join(OUT_DIR, `${vp.width}-admin-sidebar-error.png`), fullPage: true });
+    } catch (e2) { /* بی‌اهمیت */ }
   }
   record('admin', vp, 'sidebar-toggle-close-expand', issues);
   record('admin', vp, 'sidebar-state-persists-refresh', persistIssues);
