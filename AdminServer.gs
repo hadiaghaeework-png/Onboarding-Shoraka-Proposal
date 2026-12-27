@@ -54,14 +54,16 @@ function getQuizAdmin(token, itemId) {
   const user = getUserContext_(token);
   requireAdmin_(user);
   const id = requireId_(itemId, 'شناسه محتوا');
-  const quiz = findQuiz_(id, true);
-  if (!quiz) throw new Error('آزمون پیدا نشد.');
+  const row = findBaseQuizRow_(id);
+  if (!row) throw new Error('آزمون پیدا نشد.');
+  const approved = approvedAiQuestionsByItem_();
   return {
-    itemId: quiz.itemId,
-    itemName: quiz.itemName,
-    passScore: quiz.passScore,
-    active: quiz.active,
-    questions: quiz.questions
+    itemId: row.itemId,
+    itemName: row.itemName,
+    passScore: row.passScore,
+    active: row.active,
+    questions: baseQuestionsFromRow_(row.rawQuestions),
+    aiApprovedCount: approved[id] ? approved[id].questions.length : 0
   };
 }
 

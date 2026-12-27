@@ -323,6 +323,7 @@
           <button type="button" data-tab="users" role="tab">کاربرها</button>
           <button type="button" data-tab="paths" role="tab">مسیر یادگیری</button>
           <button type="button" data-tab="content" role="tab">افزودن محتوا</button>
+          <button type="button" data-tab="ai" role="tab">هوش مصنوعی</button>
         </div>
 
         <div id="admin-quizzes" class="admin-pane">
@@ -407,6 +408,69 @@
               <p class="muted" id="uploadInfo"></p>
               <div class="form-actions"><button type="submit" class="btn btn-primary" id="uploadBtn">بارگذاری فایل</button></div>
             </form>
+          </section>
+        </div>
+
+        <div id="admin-ai" class="admin-pane" hidden>
+          <div class="admin-layout">
+            <section class="card">
+              <div class="card-head"><h3>تنظیمات هوش مصنوعی</h3><span id="aiKeyStatus"></span></div>
+              <p class="muted">کلید فقط در تنظیمات محرمانه اسکریپت گوگل نگه داشته می‌شود و در شیت یا کد ذخیره نمی‌شود. برای گرفتن کلید رایگان به بخش هوش مصنوعی گوگل بروید. سهمیه پلن رایگان به ازای هر پروژه است.</p>
+              <form id="aiSettingsForm" novalidate>
+                <label class="field"><span>مدل هوش مصنوعی</span><select id="aiModel"></select></label>
+                <label class="field"><span>کلید سرویس هوش مصنوعی</span><div class="pass-wrap"><input id="aiApiKey" type="password" dir="ltr" maxlength="200" autocomplete="new-password" placeholder="کلید جدید را این‌جا وارد کنید"><button type="button" class="pass-toggle" id="aiKeyToggle">نمایش</button></div></label>
+                <p class="muted" id="aiKeyHint"></p>
+                <div class="form-actions">
+                  <button type="submit" class="btn btn-primary" id="aiSaveBtn">ذخیره تنظیمات</button>
+                  <button type="button" class="btn btn-soft" id="aiClearKeyBtn">حذف کلید</button>
+                </div>
+              </form>
+              <div class="banner error" id="aiSettingsMsg" hidden></div>
+              <p class="muted" id="aiTriggerStatus" style="margin-top:12px"></p>
+              <div class="form-actions"><button type="button" class="btn btn-soft btn-sm" id="aiTriggerBtn">ساخت زمان‌بند خودکار</button></div>
+            </section>
+
+            <section class="card">
+              <div class="card-head"><h3>ساخت سوال از درس</h3></div>
+              <p class="muted">درس را انتخاب کنید. هر کار در صف می‌رود و هر بار فقط یک درس با یک درخواست به هوش مصنوعی فرستاده می‌شود. سوال‌ها اول در انتظار تأیید شما می‌مانند.</p>
+              <div class="banner error" id="aiNoKeyHint" hidden>کلید سرویس هوش مصنوعی ثبت نشده است. ابتدا کلید را در بخش تنظیمات همین صفحه وارد و ذخیره کنید.</div>
+              <form id="aiGenForm" novalidate>
+                <label class="field"><span>تیم</span><select id="aiTeamSelect"></select></label>
+                <label class="field"><span>درس</span><select id="aiItemSelect"></select></label>
+                <label class="field"><span>تعداد سوال</span><input id="aiCount" type="number" inputmode="numeric" min="1" max="10" value="5"></label>
+                <div class="form-actions"><button type="submit" class="btn btn-primary" id="aiGenerateBtn"><svg class="ico ico-sm"><use href="#i-spark"/></svg>ساخت سوال</button></div>
+              </form>
+              <div class="banner error" id="aiGenMsg" hidden></div>
+            </section>
+          </div>
+
+          <section class="card" style="margin-top:16px">
+            <div class="card-head">
+              <h3>صف ساخت سوال</h3>
+              <div class="user-head-actions">
+                <button type="button" class="btn btn-primary btn-sm" id="aiRunNowBtn">پردازش یک کار الان</button>
+                <button type="button" class="btn btn-soft btn-sm" id="aiRefreshBtn">به‌روزرسانی</button>
+              </div>
+            </div>
+            <p class="muted">زمان‌بند هر ۵ دقیقه صف را بررسی می‌کند و هر بار حداکثر یک درس را می‌سازد. اگر محدودیت هوش مصنوعی اعلام شود، همان کار با زمان تلاش بعدی در صف می‌ماند و درخواست اضافه فرستاده نمی‌شود.</p>
+            <div class="banner" id="aiCooldown" hidden></div>
+            <div id="aiQueueList"></div>
+          </section>
+
+          <section class="card" style="margin-top:16px">
+            <div class="card-head"><h3>سوال‌های ساخته‌شده</h3><span class="muted" id="aiQSummary"></span></div>
+            <div class="chips" id="aiQFilter" role="group" aria-label="فیلتر وضعیت سوال">
+              <button type="button" class="chip active" data-action="ai-filter" data-filter="pending_review">در انتظار تأیید</button>
+              <button type="button" class="chip" data-action="ai-filter" data-filter="approved">تأییدشده</button>
+              <button type="button" class="chip" data-action="ai-filter" data-filter="rejected">ردشده</button>
+              <button type="button" class="chip" data-action="ai-filter" data-filter="all">همه</button>
+            </div>
+            <div class="form-actions">
+              <button type="button" class="btn btn-primary btn-sm" id="aiApproveSelectedBtn">تأیید انتخاب‌شده‌ها</button>
+              <button type="button" class="btn btn-soft btn-sm" id="aiRejectSelectedBtn">رد انتخاب‌شده‌ها</button>
+              <button type="button" class="btn btn-soft btn-sm" id="aiApproveAllBtn">تأیید همه در انتظار</button>
+            </div>
+            <div id="aiQList"></div>
           </section>
         </div>
       </section>
@@ -536,6 +600,26 @@
       <div class="sheet-title"><h3 id="exportModalTitle">خروجی اکسل</h3></div>
     </div>
     <div class="user-modal-body" id="exportModalBody"></div>
+  </div>
+</div>
+
+<div class="overlay" id="questionModal" role="dialog" aria-modal="true" aria-labelledby="questionModalTitle">
+  <div class="sheet user-sheet">
+    <div class="sheet-head">
+      <button type="button" class="icon-btn sm" id="questionModalCloseBtn" aria-label="بستن پنجره ویرایش سوال"><svg class="ico"><use href="#i-close"/></svg></button>
+      <div class="sheet-title"><h3 id="questionModalTitle">ویرایش سوال</h3></div>
+    </div>
+    <form id="questionForm" class="user-modal-body" novalidate>
+      <label class="field"><span>متن سوال</span><textarea id="qfQuestion" rows="3" maxlength="1000"></textarea></label>
+      <div class="field"><span>گزینه‌ها (گزینه درست را انتخاب کنید)</span><div id="qfOptions"></div></div>
+      <label class="field"><span>توضیح کوتاه پاسخ</span><textarea id="qfExplanation" rows="3" maxlength="1000"></textarea></label>
+      <label class="field"><span>منبع (نام فایل و بخش)</span><input id="qfSource" maxlength="300" autocomplete="off"></label>
+      <div class="banner error" id="qfError" hidden></div>
+      <div class="form-actions um-foot">
+        <button type="submit" class="btn btn-primary" id="qfSaveBtn">ذخیره سوال</button>
+        <button type="button" class="btn btn-soft" id="qfCancelBtn">انصراف</button>
+      </div>
+    </form>
   </div>
 </div>
 

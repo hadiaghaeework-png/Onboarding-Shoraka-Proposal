@@ -330,3 +330,158 @@ test('پیش‌نمایش: ورود با یوزر و پسورد، توکن نا�
   assert.equal(raw.doLogout(login.token).ok, true);
   assert.throws(() => raw.getBootstrap(login.token), /AUTH_EXPIRED/);
 });
+
+test('پیش‌نمایش: هوش مصنوعی، صف، تأیید سوال، ویرایش و نمایش فقط سوال تأییدشده در آزمون', () => {
+  const { api, raw } = loadMock('admin');
+  const data = api.getAiData();
+  assert.equal(data.settings.hasKey, true);
+  assert.equal(data.settings.keyHint, '••••7Qm2');
+  assert.equal(data.settings.models.length, 4);
+  assert.equal(data.settings.triggerInstalled, true);
+  assert.match(data.settings.keyHint, /^••••/);
+  assert.equal(JSON.stringify(data.queue).indexOf('AIza'), -1);
+  assert.deepEqual({ ...data.queue.summary }, { pending: 2, running: 0, ready: 1, error: 1 });
+  assert.deepEqual({ ...data.questions.summary }, { pending: 1, approved: 2, rejected: 1, total: 4 });
+  const seededError = data.queue.items.find((j) => j.jobId === 'j-vid-0004');
+  assert.match(seededError.error, /زیرنویس پیدا نشد/);
+
+  // فقط سوال‌های تأییدشده در آزمون‌اند؛ در انتظار و ردشده نه
+  const quiz0 = api.getQuiz('i-mlm-script');
+  assert.equal(quiz0.questions.length, 2);
+  assert.equal(quiz0.passScore, 70);
+  const quiz0Text = JSON.stringify(quiz0);
+  assert.equal(quiz0Text.indexOf('کدام جمله در معرفی مدل شبکه بازاریابی'), -1, 'سوال در انتظار در آزمون نیست');
+  assert.equal(quiz0Text.indexOf('در پایان هر تماس چه چیزی'), -1, 'سوال ردشده در آزمون نیست');
+  assert.equal('answer' in quiz0.questions[0], false);
+
+  // پردازش دو کار در انتظار صف نمونه: هر بار فقط یک کار
+  const r1 = api.runAiQueueNow();
+  assert.equal(r1.processed, true);
+  assert.equal(r1.status, 'ready');
+  assert.equal(r1.jobId, 'j-acc-0002');
+  assert.equal(r1.count, 3);
+  const r2 = api.runAiQueueNow();
+  assert.equal(r2.status, 'ready');
+  assert.equal(r2.jobId, 'j-acc-0003');
+  assert.equal(r2.count, 4);
+  const qAfter = api.getAiData().questions;
+  assert.equal(qAfter.summary.pending, 1 + 3 + 4);
+  assert.equal(api.runAiQueueNow().reason, 'empty');
+
+  // کار خطا: ویدیو بدون زیرنویس پیام روشن می‌دهد و سوالی اضافه نمی‌شود
+  api.enqueueQuestionJob({ itemId: 'i-mlm-video', count: 2 });
+  const beforeBad = api.getAiData().questions.summary.total;
+  const rBad = api.runAiQueueNow();
+  assert.equal(rBad.processed, true);
+  assert.equal(rBad.status, 'error');
+  assert.match(rBad.error, /زیرنویس پیدا نشد/);
+  assert.equal(api.getAiData().questions.summary.total, beforeBad);
+
+  // کار جدید برای درس دارای آزمون هوش مصنوعی + جلوگیری از کار تکراری + تلاش دوباره
+  const queued = api.enqueueQuestionJob({ itemId: 'i-mlm-script', count: 2 });
+  assert.equal(queued.job.status, 'pending');
+  assert.throws(() => api.enqueueQuestionJob({ itemId: 'i-mlm-script', count: 2 }), /از قبل یک کار/);
+  assert.throws(() => api.enqueueQuestionJob({ itemId: 'i-mlm-script', count: 0 }), /تعداد سوال/);
+  const failedJob = api.getAiData().queue.items.find((j) => j.status === 'error' && j.itemId === 'i-mlm-video');
+  assert.equal(api.retryQuestionJob(failedJob.jobId).job.status, 'pending');
+  assert.throws(() => api.retryQuestionJob('j-missing'), /پیدا نشد/);
+  // پردازش به ترتیب زمان درخواست: ابتدا کار تلاش‌دوباره‌شده ویدیو (خطا)، بعد کار درس
+  assert.equal(api.runAiQueueNow().status, 'error');
+  const rGood = api.runAiQueueNow();
+  assert.equal(rGood.status, 'ready');
+  assert.equal(rGood.count, 2);
+  const pendingNew = api.getAiData().questions.items.filter((q) => q.jobId === queued.job.jobId);
+  assert.equal(pendingNew.length, 2);
+  assert.equal(pendingNew.every((q) => q.status === 'pending_review'), true);
+  assert.match(pendingNew[0].source, /^دفترچه سناریو تماس\.pdf — بخش /);
+
+  // قبل از تأیید: هنوز همان ۲ سوال قبلی در آزمون است
+  assert.equal(api.getQuiz('i-mlm-script').questions.length, 2);
+
+  // تأیید یکی از سوال‌های جدید: در آزمون می‌آید
+  const oneId = pendingNew[0].questionId;
+  const oldText = pendingNew[0].question;
+  const ap = api.reviewQuestions({ ids: [oneId], action: 'approve' });
+  assert.equal(ap.updated, 1);
+  assert.equal(ap.status, 'approved');
+  const quiz1 = api.getQuiz('i-mlm-script');
+  assert.equal(quiz1.questions.length, 3);
+  assert.ok(quiz1.questions.some((q) => q.q === pendingNew[0].question));
+  const approvedRow = api.getAiData().questions.items.find((q) => q.questionId === oneId);
+  assert.equal(approvedRow.approvedBy, 'hadi');
+  assert.ok(approvedRow.approvedAt);
+
+  // رد سوال دیگر: در آزمون نمی‌آید
+  assert.equal(api.reviewQuestions({ ids: [pendingNew[1].questionId], action: 'reject' }).updated, 1);
+  assert.equal(api.getQuiz('i-mlm-script').questions.length, 3);
+  assert.equal(JSON.stringify(api.getQuiz('i-mlm-script')).indexOf(pendingNew[1].question), -1);
+
+  // ویرایش سوال تأییدشده: اعتبارسنجی و اعمال فوری در آزمون
+  const edit = {
+    questionId: oneId, question: 'سوال ویرایش‌شده در پیش‌نمایش؟',
+    options: ['گزینه یک', 'گزینه دو', 'گزینه سه', 'گزینه چهار'], answerIndex: 2,
+    explanation: 'توضیح ویرایش‌شده', source: 'دفترچه سناریو تماس.pdf — بخش ۹'
+  };
+  assert.throws(() => api.saveQuestionEdit({ ...edit, options: ['یک', 'دو', 'سه'] }), /دقیقاً ۴ گزینه/);
+  assert.throws(() => api.saveQuestionEdit({ ...edit, answerIndex: 7 }), /گزینه درست/);
+  assert.throws(() => api.saveQuestionEdit({ ...edit, source: '' }), /منبع سوال/);
+  assert.throws(() => api.saveQuestionEdit({ ...edit, options: ['یک', 'یک', 'سه', 'چهار'] }), /تکراری/);
+  assert.equal(api.saveQuestionEdit(edit).ok, true);
+  const quiz2 = api.getQuiz('i-mlm-script');
+  const editedQ = quiz2.questions.find((q) => q.q === edit.question);
+  assert.ok(editedQ);
+  assert.deepEqual([...editedQ.options], edit.options);
+  assert.equal(JSON.stringify(api.getQuiz('i-mlm-script')).indexOf(oldText), -1);
+  const sub = api.submitQuiz('i-mlm-script', [0, 1, 2]);
+  assert.equal(sub.total, 3);
+  assert.equal(sub.correct, 3);
+  assert.equal(sub.passed, true);
+
+  // لغو تأیید: سوال از آزمون می‌رود
+  assert.equal(api.reviewQuestions({ ids: [oneId], action: 'pending' }).updated, 1);
+  assert.equal(api.getQuiz('i-mlm-script').questions.length, 2);
+
+  // تأیید گروهی چند سوال
+  const bulkIds = api.getAiData().questions.items.filter((q) => q.status === 'pending_review').slice(0, 3).map((q) => q.questionId);
+  assert.equal(bulkIds.length, 3);
+  assert.equal(api.reviewQuestions({ ids: bulkIds, action: 'approve' }).updated, 3);
+  assert.equal(api.reviewQuestions({ ids: bulkIds, action: 'approve' }).updated, 3);
+  assert.throws(() => api.reviewQuestions({ ids: ['q-none'], action: 'approve' }), /پیدا نشد/);
+  assert.throws(() => api.reviewQuestions({ ids: [], action: 'approve' }), /حداقل یک سوال/);
+
+  // تنظیمات: کلید نامعتبر، مدل نامعتبر، ذخیره کلید و حذف کلید
+  assert.throws(() => api.saveAiSettings({ apiKey: 'short' }), /کلید Gemini معتبر نیست/);
+  assert.throws(() => api.saveAiSettings({ model: 'bad-model' }), /مدل انتخاب‌شده/);
+  const saved = api.saveAiSettings({ apiKey: 'AIzaSyPreviewOnlyKey_1234567890', model: 'gemini-3.8-flash' });
+  assert.equal(saved.settings.hasKey, true);
+  assert.equal(saved.settings.keyHint.endsWith('7890'), true);
+  assert.equal(saved.settings.model, 'gemini-3.8-flash');
+  assert.equal(JSON.stringify(saved).indexOf('AIzaSyPreviewOnlyKey'), -1);
+  const cleared = api.saveAiSettings({ clearKey: true });
+  assert.equal(cleared.settings.hasKey, false);
+  assert.equal(cleared.settings.keyHint, '');
+  assert.throws(() => api.enqueueQuestionJob({ itemId: 'i-mlm-script', count: 1 }), /کلید Gemini ثبت نشده/);
+  assert.throws(() => api.runAiQueueNow(), /کلید Gemini ثبت نشده/);
+  assert.equal(api.installAiTrigger().settings.triggerInstalled, true);
+});
+
+test('پیش‌نمایش: هوش مصنوعی فقط برای مدیر است و سوال تأییدنشده در آزمون کارشناس نمی‌آید', () => {
+  const { api } = loadMock('learner');
+  assert.throws(() => api.getAiData(), /دسترسی/);
+  assert.throws(() => api.saveAiSettings({ apiKey: 'x' }), /دسترسی/);
+  assert.throws(() => api.enqueueQuestionJob({ itemId: 'i-mlm-script', count: 1 }), /دسترسی/);
+  assert.throws(() => api.runAiQueueNow(), /دسترسی/);
+  assert.throws(() => api.reviewQuestions({ ids: ['q-mlm-0003'], action: 'approve' }), /دسترسی/);
+  assert.throws(() => api.saveQuestionEdit({ questionId: 'q-mlm-0003' }), /دسترسی/);
+  assert.throws(() => api.installAiTrigger(), /دسترسی/);
+  const quiz = api.getQuiz('i-mlm-script');
+  assert.equal(quiz.questions.length, 2, 'فقط دو سوال تأییدشده');
+  assert.equal(JSON.stringify(quiz).indexOf('کدام جمله در معرفی مدل شبکه بازاریابی'), -1);
+  assert.equal(JSON.stringify(quiz).indexOf('در پایان هر تماس چه چیزی'), -1);
+  // آزمون هوش مصنوعی در فهرست آزمون‌های کارشناس می‌آید
+  const prog = api.getMyProgress();
+  assert.ok(prog.quizzes.some((q) => q.itemId === 'i-mlm-script' && q.passScore === 70));
+  // مدیر تیم هم دسترسی به هوش مصنوعی ندارد
+  const mgr = loadMock('team_manager').api;
+  assert.throws(() => mgr.getAiData(), /دسترسی/);
+});

@@ -95,6 +95,60 @@ q('اگر مشتری گفت وقت ندارد، بهترین کار چیست؟',
 q('در پایان تماس چه چیزی را ثبت می‌کنید؟', ['خلاصه توافق و پیامد تماس', 'فقط نام مشتری', 'چیزی ثبت نمی‌شود'], 0)
 ]);
 
+/* ---------------- هوش مصنوعی: داده نمونه (کاملاً شبیه‌سازی‌شده، بدون تماس واقعی) ---------------- */
+var AI_MODELS = [
+{ id: 'gemini-3.5-flash-lite', label: 'Gemini 3.5 Flash-Lite — پیشنهادی، رایگان و کم‌مصرف' },
+{ id: 'gemini-3.1-flash-lite', label: 'Gemini 3.1 Flash-Lite — رایگان' },
+{ id: 'gemini-3.8-flash', label: 'Gemini 3.8 Flash — رایگان با سهمیه کمتر' },
+{ id: 'gemini-2.5-flash-lite', label: 'Gemini 2.5 Flash-Lite — نسخه قدیمی‌تر' }
+];
+var AI_STATE = { hasKey: true, keyHint: '••••7Qm2', model: 'gemini-3.5-flash-lite', triggerInstalled: true, cooldownUntil: '', seq: 5 };
+var AI_QUEUE = [
+{ jobId: 'j-mlm-0001', itemId: 'i-mlm-script', itemName: 'دفترچه سناریو تماس.pdf', status: 'ready', questionCount: 4, resultCount: 4, attempts: 1, requestedBy: 'hadi', requestedAt: '2026-12-26T08:00:00.000Z', startedAt: '2026-12-26T08:00:10.000Z', finishedAt: '2026-12-26T08:00:40.000Z', nextAttemptAt: '', model: 'gemini-3.5-flash-lite', error: '' },
+{ jobId: 'j-acc-0002', itemId: 'i-acc-extra1', itemName: 'پرسش‌های متداول مشتریان.pdf', status: 'pending', questionCount: 3, resultCount: 0, attempts: 0, requestedBy: 'hadi', requestedAt: '2026-12-26T09:10:00.000Z', startedAt: '', finishedAt: '', nextAttemptAt: '', model: 'gemini-3.5-flash-lite', error: '' },
+{ jobId: 'j-acc-0003', itemId: 'i-acc-policy', itemName: 'شیوه‌نامه پاسخگویی به مشتری.pdf', status: 'pending', questionCount: 4, resultCount: 0, attempts: 0, requestedBy: 'hadi', requestedAt: '2026-12-26T09:12:00.000Z', startedAt: '', finishedAt: '', nextAttemptAt: '', model: 'gemini-3.5-flash-lite', error: '' },
+{ jobId: 'j-vid-0004', itemId: 'i-acc-calc', itemName: 'آموزش محاسبه خسارت.mp4', status: 'error', questionCount: 3, resultCount: 0, attempts: 1, requestedBy: 'hadi', requestedAt: '2026-12-26T07:40:00.000Z', startedAt: '2026-12-26T07:40:05.000Z', finishedAt: '2026-12-26T07:40:06.000Z', nextAttemptAt: '', model: 'gemini-3.5-flash-lite', error: 'برای این ویدیو زیرنویس پیدا نشد. یک فایل .vtt یا .srt با نام هم‌سان کنار ویدیو بگذارید (مثلاً «آموزش محاسبه خسارت.vtt»).' }
+];
+function aiQ(questionId, question, options, answerIndex, explanation, source, status, approvedAt) {
+return { questionId: questionId, itemId: 'i-mlm-script', itemName: 'دفترچه سناریو تماس.pdf', question: question, options: options, answerIndex: answerIndex, explanation: explanation, source: 'دفترچه سناریو تماس.pdf — ' + source, status: status, jobId: 'j-mlm-0001', model: 'gemini-3.5-flash-lite', createdAt: '2026-12-26T08:00:40.000Z', updatedAt: approvedAt || '2026-12-26T08:00:40.000Z', approvedBy: approvedAt ? 'hadi' : '', approvedAt: approvedAt || '' };
+}
+var AI_QUESTIONS = [
+aiQ('q-mlm-0001', 'در تماس اول با مشتری جدید، بهترین شروع چیست؟', ['معرفی کوتاه خود و گفتن دلیل تماس', 'خواندن کامل شرایط قرارداد', 'درخواست شماره کارت بانکی', 'قطع تماس و ارسال پیامک'], 0, 'شروع تماس باید کوتاه باشد و دلیل تماس را روشن بگوید.', 'بخش ۱', 'approved', '2026-12-26T09:00:00.000Z'),
+aiQ('q-mlm-0002', 'وقتی مشتری می‌گوید فعلاً وقت ندارد، چه کاری درست است؟', ['بلندتر صحبت کردن', 'تعیین زمان تماس بعدی', 'پایان دادن به تماس', 'تکرار کامل معرفی محصول'], 1, 'احترام به وقت مشتری و تعیین زمان بعدی شانس تماس موفق را بیشتر می‌کند.', 'بخش ۲', 'approved', '2026-12-26T09:01:00.000Z'),
+aiQ('q-mlm-0003', 'کدام جمله در معرفی مدل شبکه بازاریابی مناسب‌تر است؟', ['بیان شفاف مزایا و شرایط همکاری', 'وعده درآمد قطعی و بدون ریسک', 'مقایسه منفی با رقبا', 'پنهان کردن شرایط قرارداد'], 0, 'معرفی باید شفاف و بدون وعده قطعی باشد.', 'بخش ۳', 'pending_review', ''),
+aiQ('q-mlm-0004', 'در پایان هر تماس چه چیزی باید ثبت شود؟', ['فقط نام مشتری', 'خلاصه توافق و نتیجه تماس', 'هیچ موردی لازم نیست', 'شماره تماس دوستان مشتری'], 1, 'ثبت خلاصه توافق پیگیری تماس بعدی را ساده می‌کند.', 'بخش ۲', 'rejected', '2026-12-26T09:02:00.000Z')
+];
+function aiApprovedFor(itemId) {
+return AI_QUESTIONS.filter(function (q) { return q.itemId === itemId && q.status === 'approved'; }).map(function (q) {
+return { q: q.question, options: q.options.slice(), answer: q.answerIndex, explanation: q.explanation, source: q.source, questionId: q.questionId, ai: true };
+});
+}
+function combinedQuiz(itemId, includeInactive) {
+var z = QUIZZES[itemId];
+if (z && !z.active && !includeInactive) return null;
+var ai = aiApprovedFor(itemId);
+var base = z ? z.questions : [];
+if (!base.length && !ai.length) return null;
+var it = itemById(itemId);
+return { itemId: itemId, itemName: (z && z.itemName) || (ai[0] && ai[0].itemName) || (it && it.name) || '', passScore: z ? z.passScore : 70, active: z ? z.active : true, questions: base.concat(ai) };
+}
+function aiSettingsPayload() {
+return { hasKey: AI_STATE.hasKey, keyHint: AI_STATE.hasKey ? AI_STATE.keyHint : '', model: AI_STATE.model, models: AI_MODELS.map(function (m) { return { id: m.id, label: m.label }; }), triggerInstalled: AI_STATE.triggerInstalled };
+}
+function aiQueueSummary() {
+var s = { pending: 0, running: 0, ready: 0, error: 0 };
+AI_QUEUE.forEach(function (j) { if (s[j.status] !== undefined) s[j.status]++; });
+return s;
+}
+function aiQuestionSummary() {
+var s = { pending: 0, approved: 0, rejected: 0, total: AI_QUESTIONS.length };
+AI_QUESTIONS.forEach(function (q) { if (q.status === 'pending_review') s.pending++; else if (q.status === 'approved') s.approved++; else if (q.status === 'rejected') s.rejected++; });
+return s;
+}
+function requireAiKey() {
+if (!AI_STATE.hasKey) err('کلید Gemini ثبت نشده است. ابتدا در بخش هوش مصنوعی کلید را وارد و ذخیره کنید.');
+}
+
 var USERS = [
 { userId: 'u-hadi', username: 'hadi', password: 'Admin@123', fullName: 'هادی آقایی', name: 'هادی آقایی', email: 'hadi@bimebazar.com', role: 'admin', teams: ['account', 'mlm', 'bnpl', 'telesales'], status: 'active', active: true, mustChangePassword: false },
 { userId: 'u-maryam', username: 'maryam', password: 'Manager@123', fullName: 'مریم رضایی', name: 'مریم رضایی', email: 'maryam@bimebazar.com', role: 'team_manager', teams: ['account', 'mlm'], status: 'active', active: true, mustChangePassword: false },
@@ -249,7 +303,13 @@ function itemById(id) { return ITEMS.find(function (x) { return x.id === id; }) 
 function teamByKey(k) { return TEAMS.find(function (t) { return t.key === k; }) || null; }
 function activeQuizzes() {
 var out = {};
-Object.keys(QUIZZES).forEach(function (id) { if (QUIZZES[id].active) out[id] = QUIZZES[id]; });
+Object.keys(QUIZZES).forEach(function (id) { if (QUIZZES[id].active) out[id] = combinedQuiz(id, false); });
+var ids = {};
+AI_QUESTIONS.forEach(function (q) {
+if (q.status !== 'approved' || ids[q.itemId]) return;
+ids[q.itemId] = true;
+if (!QUIZZES[q.itemId]) out[q.itemId] = combinedQuiz(q.itemId, false);
+});
 return out;
 }
 function toBool(v) { return typeof v === 'string' ? ['false', '0', 'no', 'خیر'].indexOf(v.trim().toLowerCase()) === -1 : !!v; }
@@ -346,7 +406,7 @@ return { items: items, quizzes: quizzes, total: total, done: done, percent: perc
 function listQuizzesRaw() {
 return Object.keys(QUIZZES).map(function (id) {
 var z = QUIZZES[id];
-return { itemId: id, itemName: z.itemName, passScore: z.passScore, active: z.active, questionCount: z.questions.length, error: '' };
+return { itemId: id, itemName: z.itemName, passScore: z.passScore, active: z.active, questionCount: z.questions.length, aiCount: aiApprovedFor(id).length, error: '' };
 });
 }
 function flatPaths() {
@@ -500,8 +560,8 @@ API.getQuiz = function (itemId) {
 if (!validId(itemId)) err('شناسه محتوا معتبر نیست.');
 var it = itemById(itemId);
 if (!it || (ME.role !== 'admin' && ME.teams.indexOf(it.teamKey) === -1)) err('به این محتوا دسترسی ندارید.');
-var z = QUIZZES[itemId];
-if (!z || !z.active) err('برای این محتوا آزمونی تعریف نشده است.');
+var z = combinedQuiz(itemId, false);
+if (!z) err('برای این محتوا آزمونی تعریف نشده است.');
 return { itemId: itemId, itemName: z.itemName, passScore: z.passScore, questions: z.questions.map(function (x) { return { q: x.q, options: x.options.slice() }; }) };
 };
 
@@ -509,8 +569,8 @@ API.submitQuiz = function (itemId, answers) {
 if (!Array.isArray(answers)) err('پاسخ‌ها معتبر نیستند.');
 var it = itemById(itemId);
 if (!it || (ME.role !== 'admin' && ME.teams.indexOf(it.teamKey) === -1)) err('به این محتوا دسترسی ندارید.');
-var z = QUIZZES[itemId];
-if (!z || !z.active) err('آزمون پیدا نشد.');
+var z = combinedQuiz(itemId, false);
+if (!z) err('آزمون پیدا نشد.');
 if (answers.length !== z.questions.length) err('تعداد پاسخ‌ها با تعداد سوالات برابر نیست.');
 var correct = 0;
 var cleanAns = z.questions.map(function (x, i) {
@@ -715,7 +775,7 @@ API.getQuizAdmin = function (itemId) {
 isAdmin();
 var z = QUIZZES[itemId];
 if (!z) err('آزمون پیدا نشد.');
-return { itemId: itemId, itemName: z.itemName, passScore: z.passScore, active: z.active, questions: z.questions.map(function (x) { return { q: x.q, options: x.options.slice(), answer: x.answer }; }) };
+return { itemId: itemId, itemName: z.itemName, passScore: z.passScore, active: z.active, questions: z.questions.map(function (x) { return { q: x.q, options: x.options.slice(), answer: x.answer }; }), aiApprovedCount: aiApprovedFor(itemId).length };
 };
 
 API.saveQuiz = function (payload) {
@@ -737,6 +797,181 @@ isAdmin();
 if (!QUIZZES[itemId]) err('آزمون پیدا نشد.');
 delete QUIZZES[itemId];
 return { ok: true };
+};
+
+/* ---------------- هوش مصنوعی: تنظیمات، صف، تأیید و ویرایش (شبیه‌سازی کامل، بدون شبکه) ---------------- */
+function mockAiGenerate(job) {
+var item = itemById(job.itemId);
+var name = job.itemName || (item && item.name) || 'درس';
+if (/\.mp4$/i.test(name)) {
+throw new Error('برای این ویدیو زیرنویس پیدا نشد. یک فایل .vtt یا .srt با نام هم‌سان کنار ویدیو بگذارید (مثلاً «' + name.replace(/\.mp4$/i, '') + '.vtt»).');
+}
+if (/\.(xlsx|docx|pptx|png|jpe?g)$/i.test(name)) {
+throw new Error('این نوع فایل برای ساخت سوال پشتیبانی نمی‌شود. فایل PDF، Google Doc، متن (txt یا md) یا ویدیو با زیرنویس انتخاب کنید.');
+}
+var topic = name.replace(/\.[A-Za-z0-9]+$/, '');
+var count = Math.max(1, Math.min(10, Number(job.questionCount) || 5));
+var templates = [
+['بر اساس «' + topic + '»، کدام مورد از نکته‌های اصلی درس است؟', ['رعایت مراحل و نکات گفته‌شده در درس', 'نادیده گرفتن شرایط مشتری', 'تغییر خودسرانه قوانین', 'حذف مستندسازی']],
+['در «' + topic + '»، اولین قدم درست بعد از شناخت نیاز مشتری چیست؟', ['ارائه راه‌حل متناسب با نیاز', 'فروش فوری بدون سوال', 'پایان دادن به گفتگو', 'ارجاع بدون بررسی']],
+['کدام رفتار در «' + topic + '» باعث اعتماد بیشتر مشتری می‌شود؟', ['گوش دادن فعال و پاسخ شفاف', 'وعده قطعی و غیرواقعی', 'صحبت با اصطلاحات پیچیده', 'عجله در بستن قرارداد']],
+['در «' + topic + '»، مستندسازی صحیح چه نتیجه‌ای دارد؟', ['پیگیری دقیق‌تر و کاهش خطا', 'افزایش دوباره‌کاری', 'کاهش مسئولیت‌پذیری', 'هیچ تاثیری ندارد']]
+];
+var nowIso = new Date().toISOString();
+for (var i = 0; i < count; i++) {
+var t = templates[i % templates.length];
+var opts = t[1].slice();
+var correct = i % 4;
+if (correct) { var moved = opts.splice(0, 1)[0]; opts.splice(correct, 0, moved); }
+AI_QUESTIONS.push({
+questionId: 'q-ai-' + (++AI_STATE.seq) + '-' + i, itemId: job.itemId, itemName: job.itemName,
+question: t[0] + (i >= templates.length ? ' (نمونه ' + (i + 1) + ')' : ''),
+options: opts, answerIndex: correct,
+explanation: 'پاسخ درست مستقیماً از متن درس «' + job.itemName + '» گرفته شده است.',
+source: job.itemName + ' — بخش ' + (i + 1),
+status: 'pending_review', jobId: job.jobId, model: AI_STATE.model,
+createdAt: nowIso, updatedAt: nowIso, approvedBy: '', approvedAt: ''
+});
+}
+return count;
+}
+
+API.getAiData = function () {
+isAdmin();
+var sortedJobs = AI_QUEUE.slice().sort(function (a, b) { return String(b.requestedAt).localeCompare(String(a.requestedAt)); }).slice(0, 100);
+var sortedQs = AI_QUESTIONS.slice().sort(function (a, b) { return String(b.createdAt).localeCompare(String(a.createdAt)); }).slice(0, 300);
+return {
+settings: aiSettingsPayload(),
+queue: { items: sortedJobs, summary: aiQueueSummary(), cooldownUntil: AI_STATE.cooldownUntil, maxAttempts: 5, maxPending: 10 },
+questions: { items: sortedQs, summary: aiQuestionSummary() },
+questionCountDefault: 5, questionCountMax: 10
+};
+};
+
+API.saveAiSettings = function (payload) {
+isAdmin();
+payload = payload || {};
+if (payload.model !== undefined && payload.model !== null && String(payload.model).trim() !== '') {
+var model = String(payload.model).trim();
+if (!AI_MODELS.some(function (m) { return m.id === model; })) err('مدل انتخاب‌شده معتبر نیست.');
+AI_STATE.model = model;
+}
+var keyInput = String(payload.apiKey === undefined || payload.apiKey === null ? '' : payload.apiKey).trim();
+if (keyInput) {
+if (keyInput.length < 20 || keyInput.length > 200 || !/^[A-Za-z0-9_\-]+$/.test(keyInput)) err('کلید Gemini معتبر نیست. کلید کامل را از Google AI Studio کپی و بدون فاصله وارد کنید.');
+AI_STATE.hasKey = true;
+AI_STATE.keyHint = '••••' + keyInput.slice(-4);
+} else if (payload.clearKey === true) {
+AI_STATE.hasKey = false;
+AI_STATE.keyHint = '';
+}
+return { ok: true, settings: aiSettingsPayload() };
+};
+
+API.installAiTrigger = function () {
+isAdmin();
+AI_STATE.triggerInstalled = true;
+return { ok: true, settings: aiSettingsPayload() };
+};
+
+API.enqueueQuestionJob = function (payload) {
+isAdmin();
+requireAiKey();
+payload = payload || {};
+if (!validId(payload.itemId)) err('محتوای درس معتبر نیست.');
+var count = parseInt(payload.count, 10);
+if (!isFinite(count)) count = 5;
+if (count < 1 || count > 10) err('تعداد سوال باید بین ۱ تا ۱۰ باشد.');
+var item = itemById(payload.itemId);
+if (!item || item.kind !== 'file') err('محتوای انتخاب‌شده در پوشه‌های تیم‌ها پیدا نشد. ابتدا محتوا را در درایو قرار دهید.');
+var active = AI_QUEUE.filter(function (j) { return j.status === 'pending' || j.status === 'running'; });
+if (active.some(function (j) { return j.itemId === payload.itemId; })) err('برای این درس از قبل یک کار در صف یا در حال ساخت وجود دارد. تا تمام‌شدن آن صبر کنید.');
+if (active.length >= 10) err('صف ساخت سوال پر است (حداکثر ۱۰ کار در انتظار یا در حال ساخت). کمی بعد دوباره تلاش کنید.');
+var job = { jobId: 'j-ai-' + (++AI_STATE.seq) + '-' + Date.now(), itemId: item.id, itemName: item.name, status: 'pending', questionCount: count, resultCount: 0, attempts: 0, requestedBy: ME.username, requestedAt: new Date().toISOString(), startedAt: '', finishedAt: '', nextAttemptAt: '', model: AI_STATE.model, error: '' };
+AI_QUEUE.push(job);
+return { ok: true, job: job };
+};
+
+API.retryQuestionJob = function (jobId) {
+isAdmin();
+var job = AI_QUEUE.find(function (j) { return j.jobId === jobId; });
+if (!job) err('کار صف پیدا نشد.');
+if (job.status === 'running') err('این کار همین حالا در حال ساخت است.');
+requireAiKey();
+job.status = 'pending'; job.resultCount = 0; job.attempts = 0; job.startedAt = ''; job.finishedAt = ''; job.nextAttemptAt = ''; job.error = ''; job.model = AI_STATE.model;
+return { ok: true, job: job };
+};
+
+API.runAiQueueNow = function () {
+isAdmin();
+requireAiKey();
+if (AI_STATE.cooldownUntil && Date.parse(AI_STATE.cooldownUntil) > Date.now()) {
+return { ok: true, processed: false, reason: 'cooldown', nextAttemptAt: AI_STATE.cooldownUntil, message: 'محدودیت Gemini فعال است؛ پردازش صف بعد از زمان اعلام‌شده ادامه پیدا می‌کند.' };
+}
+var now = Date.now();
+var pending = AI_QUEUE.filter(function (j) { return j.status === 'pending' && (!j.nextAttemptAt || Date.parse(j.nextAttemptAt) <= now); }).sort(function (a, b) { return String(a.requestedAt).localeCompare(String(b.requestedAt)); });
+if (!pending.length) return { ok: true, processed: false, reason: 'empty', message: 'کاری در صف نیست.' };
+var job = pending[0];
+job.status = 'running'; job.attempts = (job.attempts || 0) + 1; job.startedAt = new Date().toISOString(); job.finishedAt = ''; job.error = ''; job.model = AI_STATE.model;
+var before = AI_QUESTIONS.length;
+try {
+var made = mockAiGenerate(job);
+job.status = 'ready'; job.resultCount = made; job.finishedAt = new Date().toISOString();
+return { ok: true, processed: true, jobId: job.jobId, status: 'ready', count: made, message: made + ' سوال ساخته شد و در انتظار تأیید مدیر است.' };
+} catch (e) {
+AI_QUESTIONS.length = before;
+var msg = (e && e.message) || 'ساخت سوال ناموفق بود.';
+job.status = 'error'; job.finishedAt = new Date().toISOString(); job.error = msg;
+return { ok: false, processed: true, jobId: job.jobId, status: 'error', error: msg, message: msg };
+}
+};
+
+API.reviewQuestions = function (payload) {
+isAdmin();
+payload = payload || {};
+var map = { approve: 'approved', reject: 'rejected', pending: 'pending_review' };
+var next = map[String(payload.action || '').trim()];
+if (!next) err('عملیات بررسی سوال معتبر نیست.');
+var ids = Array.isArray(payload.ids) ? payload.ids.slice() : (payload.id ? [payload.id] : []);
+ids = ids.map(function (x) { return String(x || '').trim(); }).filter(Boolean);
+if (!ids.length) err('حداقل یک سوال انتخاب کنید.');
+if (ids.length > 200) err('حداکثر ۲۰۰ سوال در یک بار مجاز است.');
+var nowIso = new Date().toISOString();
+var updated = 0;
+AI_QUESTIONS.forEach(function (q) {
+if (ids.indexOf(q.questionId) === -1) return;
+q.status = next;
+q.updatedAt = nowIso;
+if (next === 'approved' || next === 'rejected') { q.approvedBy = ME.username; q.approvedAt = nowIso; }
+else { q.approvedBy = ''; q.approvedAt = ''; }
+updated++;
+});
+if (!updated) err('سوال انتخاب‌شده پیدا نشد.');
+return { ok: true, updated: updated, status: next };
+};
+
+API.saveQuestionEdit = function (payload) {
+isAdmin();
+payload = payload || {};
+var qid = String(payload.questionId || '').trim();
+if (!qid) err('شناسه سوال معتبر نیست.');
+var question = clean(payload.question, 1000);
+if (!question) err('متن سوال لازم است.');
+var opts = Array.isArray(payload.options) ? payload.options.map(function (o) { return clean(o, 500); }) : [];
+if (opts.length !== 4) err('سوال باید دقیقاً ۴ گزینه داشته باشد.');
+if (opts.some(function (o) { return !o; })) err('گزینه خالی مجاز نیست.');
+var seen = {};
+opts.forEach(function (o) { var k = o.toLowerCase(); if (seen[k]) err('گزینه‌ها نباید تکراری باشند.'); seen[k] = true; });
+var ans = Number(payload.answerIndex !== undefined ? payload.answerIndex : payload.answer);
+if (!isFinite(ans) || Math.floor(ans) !== ans || ans < 0 || ans > 3) err('گزینه درست باید یکی از ۴ گزینه باشد.');
+var explanation = clean(payload.explanation, 1000);
+if (!explanation) err('توضیح کوتاه پاسخ لازم است.');
+var source = clean(payload.source, 300);
+if (!source) err('منبع سوال (نام فایل و بخش) لازم است.');
+var q = AI_QUESTIONS.find(function (x) { return x.questionId === qid; });
+if (!q) err('سوال پیدا نشد.');
+q.question = question; q.options = opts; q.answerIndex = ans; q.explanation = explanation; q.source = source; q.updatedAt = new Date().toISOString();
+return { ok: true, question: q };
 };
 
 API.saveUser = function (payload) {

@@ -20,6 +20,12 @@ state.pathTeamKey = '';
 state.pathItems = [];
 state.pathContent = [];
 state.uploadFile = null;
+state.ai = null;
+state.aiTeamKey = '';
+state.aiItems = [];
+state.aiItemsReq = 0;
+state.aiQuestionFilter = 'pending_review';
+state.aiForm = null;
 
 /* ---------------- ابزار جدول ---------------- */
 function rtable(headers, rows, emptyMsg) {
@@ -305,17 +311,19 @@ function refreshAdmin() {
 }
 
 function switchAdminTab(tab) {
-  state.adminTab = ['quizzes', 'users', 'paths', 'content'].indexOf(tab) !== -1 ? tab : 'quizzes';
+  var tabs = ['quizzes', 'users', 'paths', 'content', 'ai'];
+  state.adminTab = tabs.indexOf(tab) !== -1 ? tab : 'quizzes';
   document.querySelectorAll('#adminTabs button').forEach(function (b) {
     b.classList.toggle('active', b.dataset.tab === state.adminTab);
   });
-  ['quizzes', 'users', 'paths', 'content'].forEach(function (t) {
+  tabs.forEach(function (t) {
     $('admin-' + t).hidden = t !== state.adminTab;
   });
   if (state.adminTab === 'quizzes') resetQuizForm();
   else if (state.adminTab === 'users') initUsersPanel();
   else if (state.adminTab === 'paths') loadPathAdmin(state.pathTeamKey);
   else if (state.adminTab === 'content') fillUploadTeams();
+  else if (state.adminTab === 'ai') initAiPanel();
 }
 
 function renderAdmin() {
@@ -331,6 +339,7 @@ function renderAdmin() {
   if (!state.quizEditing) loadQuizItems(state.quizTeamKey);
   if (state.adminTab === 'paths') loadPathAdmin(state.pathTeamKey);
   if (state.adminTab === 'users') initUsersPanel();
+  if (state.adminTab === 'ai' && state.ai) renderAi();
 }
 
 function fillSelect(sel, options) {
@@ -348,7 +357,7 @@ function renderQuizList() {
       ? '<span class="pill danger">ساختار خراب: ' + esc(q.error) + '</span>'
       : (q.active ? '<span class="pill ok">فعال</span>' : '<span class="pill">غیرفعال</span>');
     return '<div class="list-card"><div class="l-info"><strong>' + esc(q.itemName || '—') + '</strong>' +
-      '<small>سوال‌ها: ' + faNum(q.questionCount) + ' • حدنصاب: ' + faPct(q.passScore) + ' ' + status + '</small></div>' +
+      '<small>سوال‌ها: ' + faNum(q.questionCount) + (q.aiCount ? ' + ' + faNum(q.aiCount) + ' هوش مصنوعی' : '') + ' • حدنصاب: ' + faPct(q.passScore) + ' ' + status + '</small></div>' +
       '<div class="l-actions"><button type="button" class="btn btn-soft btn-sm" data-action="quiz-edit" data-id="' + esc(q.itemId) + '">' + ico('edit', 'ico-sm') + 'ویرایش</button>' +
       '<button type="button" class="btn btn-danger btn-sm" data-action="quiz-delete" data-id="' + esc(q.itemId) + '">' + ico('trash', 'ico-sm') + 'حذف</button></div></div>';
   }).join('');
@@ -1080,10 +1089,395 @@ function clearFolderCache() {
   state.home = null;
 }
 
+/* ---------------- مدیریت: هوش مصنوعی، صف و تأیید سوال‌ها ---------------- */
+function aiQueueStatusLabel(s) {
+  return { pending: 'در انتظار', running: 'در حال ساخت', ready: 'آماده', error: 'خطا' }[s] || 'در انتظار';
+}
+
+function aiQuestionStatusLabel(s) {
+  return { pending_review: 'در انتظار تأیید', approved: 'تأییدشده', rejected: 'ردشده' }[s] || 'در انتظار تأیید';
+}
+
+function aiQueuePill(s) {
+  var cls = s === 'ready' ? 'ok' : (s === 'error' ? 'danger' : (s === 'running' ? 'brand' : 'warn'));
+  return '<span class="pill ' + cls + '">' + aiQueueStatusLabel(s) + '</span>';
+}
+
+function aiQuestionPill(s) {
+  var cls = s === 'approved' ? 'ok' : (s === 'rejected' ? 'danger' : 'warn');
+  return '<span class="pill ' + cls + '">' + aiQuestionStatusLabel(s) + '</span>';
+}
+
+function initAiPanel() {
+  if (!state.admin) return;
+  fillSelect($('aiTeamSelect'), state.admin.teams.map(function (t) { return { value: t.key, label: t.name }; }));
+  if (!state.aiTeamKey && state.admin.teams.length) state.aiTeamKey = state.admin.teams[0].key;
+  $('aiTeamSelect').value = state.aiTeamKey;
+  if (!state.ai) {
+    $('aiQueueList').innerHTML = skRows(2);
+    $('aiQList').innerHTML = skRows(2);
+    loadAi();
+  } else {
+    renderAi();
+  }
+  loadAiItems(state.aiTeamKey);
+}
+
+function loadAi() {
+  return callServer('getAiData').then(function (res) {
+    state.ai = res;
+    renderAi();
+    return res;
+  }).catch(function (e) {
+    $('aiSettingsMsg').hidden = false;
+    $('aiSettingsMsg').textContent = e.message;
+    $('aiQueueList').innerHTML = retryable('ai', loadAi, e.message);
+    $('aiQList').innerHTML = '';
+  });
+}
+
+function refreshAi() {
+  return callServer('getAiData').then(function (res) {
+    state.ai = res;
+    renderAi();
+  }).catch(function (e) { showToast(e.message, true); });
+}
+
+function loadAiItems(teamKey) {
+  var key = teamKey || state.aiTeamKey;
+  if (!key) { $('aiItemSelect').innerHTML = '<option value="">تیمی انتخاب نشده است</option>'; return; }
+  var seq = (state.aiItemsReq || 0) + 1;
+  state.aiItemsReq = seq;
+  state.aiItems = [];
+  $('aiItemSelect').innerHTML = '<option value="">در حال دریافت محتوا...</option>';
+  callServer('getTeamContent', key).then(function (res) {
+    if (seq !== state.aiItemsReq || key !== state.aiTeamKey) return;
+    state.aiItems = res.items || [];
+    if (!state.aiItems.length) { $('aiItemSelect').innerHTML = '<option value="">محتوایی در این تیم پیدا نشد</option>'; return; }
+    $('aiItemSelect').innerHTML = '<option value="">انتخاب درس...</option>' + state.aiItems.map(function (it) {
+      return '<option value="' + esc(it.id) + '">' + esc(it.path || it.name) + '</option>';
+    }).join('');
+  }).catch(function (e) {
+    if (seq !== state.aiItemsReq) return;
+    $('aiItemSelect').innerHTML = '<option value="">دریافت محتوا ممکن نشد</option>';
+    showToast(e.message, true);
+  });
+}
+
+function renderAi() {
+  var data = state.ai;
+  if (!data) return;
+  var s = data.settings || {};
+  $('aiKeyStatus').innerHTML = s.hasKey
+    ? '<span class="pill ok">کلید ثبت شده</span>'
+    : '<span class="pill danger">کلید ثبت نشده</span>';
+  $('aiKeyHint').textContent = s.hasKey
+    ? ('کلید ثبت‌شده: ' + (s.keyHint || '••••') + ' — برای تغییر، کلید جدید را وارد و ذخیره کنید. کلید کامل هیچ‌وقت نمایش داده نمی‌شود.')
+    : 'هنوز کلیدی ثبت نشده است. تا ثبت کلید، دکمه ساخت سوال غیرفعال است.';
+
+  var sel = $('aiModel');
+  var models = s.models || [];
+  if (sel.options.length !== models.length) {
+    fillSelect(sel, models.map(function (m) { return { value: m.id, label: m.label }; }));
+  }
+  if (s.model) sel.value = s.model;
+
+  $('aiNoKeyHint').hidden = !!s.hasKey;
+  $('aiGenerateBtn').disabled = !s.hasKey;
+  $('aiRunNowBtn').disabled = !s.hasKey;
+  $('aiTriggerStatus').textContent = s.triggerInstalled
+    ? 'زمان‌بند خودکار فعال است: هر ۵ دقیقه صف بررسی می‌شود و هر بار حداکثر یک درس ساخته می‌شود.'
+    : 'زمان‌بند خودکار ساخته نشده است. با دکمه زیر بسازید یا در اسکریپت گوگل تابع setupAcademy را یک بار اجرا کنید.';
+  $('aiTriggerBtn').hidden = !!s.triggerInstalled;
+
+  if (!$('aiCount').value) $('aiCount').value = data.questionCountDefault || 5;
+  $('aiCount').max = data.questionCountMax || 10;
+
+  var q = data.queue || {};
+  if (q.cooldownUntil) {
+    $('aiCooldown').hidden = false;
+    $('aiCooldown').textContent = 'محدودیت تعداد درخواست هوش مصنوعی فعال است. پردازش خودکار صف از ' + faDateTime(q.cooldownUntil) + ' ادامه پیدا می‌کند.';
+  } else {
+    $('aiCooldown').hidden = true;
+    $('aiCooldown').textContent = '';
+  }
+  renderAiQueue();
+  renderAiQuestions();
+}
+
+function renderAiQueue() {
+  var el = $('aiQueueList');
+  var items = (state.ai && state.ai.queue && state.ai.queue.items) || [];
+  if (!items.length) {
+    el.innerHTML = emptyState('spark', 'صف ساخت سوال خالی است', 'از بخش «ساخت سوال از درس» یک درس انتخاب کنید و «ساخت سوال» را بزنید.');
+    return;
+  }
+  el.innerHTML = items.map(function (j) {
+    var info = 'تعداد درخواستی: ' + faNum(j.questionCount) + ' سوال' + (j.resultCount ? ' • ساخته‌شده: ' + faNum(j.resultCount) : '') + ' • تلاش: ' + faNum(j.attempts);
+    var times = 'درخواست: ' + faDateTime(j.requestedAt) + (j.nextAttemptAt ? ' • تلاش بعدی: ' + faDateTime(j.nextAttemptAt) : '');
+    return '<div class="list-card"><div class="l-info"><strong>' + esc(j.itemName || 'درس') + ' ' + aiQueuePill(j.status) + '</strong>' +
+      '<small>' + info + '</small><small>' + times + '</small>' +
+      (j.model ? '<small>مدل: ' + esc(j.model) + '</small>' : '') +
+      (j.error ? '<small>پیام: ' + esc(j.error) + '</small>' : '') + '</div>' +
+      '<div class="l-actions">' + (j.status === 'error' ? '<button type="button" class="btn btn-soft btn-sm" data-action="ai-job-retry" data-id="' + esc(j.jobId) + '">' + ico('refresh', 'ico-sm') + 'تلاش دوباره</button>' : '') + '</div></div>';
+  }).join('');
+}
+
+function renderAiQuestions() {
+  var data = state.ai;
+  if (!data) return;
+  var summary = (data.questions && data.questions.summary) || { pending: 0, approved: 0, rejected: 0, total: 0 };
+  $('aiQSummary').textContent = 'در انتظار تأیید: ' + faNum(summary.pending) + ' • تأییدشده: ' + faNum(summary.approved) + ' • ردشده: ' + faNum(summary.rejected);
+  document.querySelectorAll('#aiQFilter [data-filter]').forEach(function (b) {
+    b.classList.toggle('active', b.dataset.filter === state.aiQuestionFilter);
+  });
+  var all = (data.questions && data.questions.items) || [];
+  var filter = state.aiQuestionFilter || 'pending_review';
+  var list = filter === 'all' ? all : all.filter(function (q) { return q.status === filter; });
+  var el = $('aiQList');
+  if (!list.length) {
+    el.innerHTML = emptyState('quiz', filter === 'pending_review' ? 'سوالی در انتظار تأیید نیست' : 'سوالی با این وضعیت پیدا نشد', 'سوال‌های تازه بعد از ساخت، اول در صف تأیید قرار می‌گیرند.');
+    return;
+  }
+  el.innerHTML = list.map(function (q) {
+    var opts = (q.options || []).map(function (o, i) {
+      var isRight = i === q.answerIndex;
+      return '<div class="opt-row"><span class="pill ' + (isRight ? 'ok' : '') + '">' + (isRight ? 'پاسخ درست' : 'گزینه ' + faNum(i + 1)) + '</span><span class="opt-text">' + esc(o) + '</span></div>';
+    }).join('');
+    var btns = '';
+    if (q.status !== 'approved') btns += '<button type="button" class="btn btn-primary btn-sm" data-action="ai-q-approve" data-id="' + esc(q.questionId) + '">' + ico('check', 'ico-sm') + 'تأیید</button>';
+    if (q.status !== 'rejected') btns += '<button type="button" class="btn btn-danger btn-sm" data-action="ai-q-reject" data-id="' + esc(q.questionId) + '">رد</button>';
+    if (q.status === 'approved') btns += '<button type="button" class="btn btn-soft btn-sm" data-action="ai-q-pending" data-id="' + esc(q.questionId) + '">لغو تأیید</button>';
+    btns += '<button type="button" class="btn btn-soft btn-sm" data-action="ai-q-edit" data-id="' + esc(q.questionId) + '">' + ico('edit', 'ico-sm') + 'ویرایش</button>';
+    return '<div class="q-block" data-question-row="' + esc(q.questionId) + '"><div class="q-head"><label class="check"><input type="checkbox" data-ai-pick value="' + esc(q.questionId) + '"><span>درس: ' + esc(q.itemName || '—') + '</span></label>' + aiQuestionPill(q.status) + '</div>' +
+      '<p><strong>' + esc(q.question) + '</strong></p>' +
+      '<div class="opts">' + opts + '</div>' +
+      '<small class="muted">توضیح: ' + esc(q.explanation) + '</small><br>' +
+      '<small class="muted">منبع: ' + esc(q.source) + '</small>' +
+      '<div class="form-actions">' + btns + '</div></div>';
+  }).join('');
+}
+
+function setAiMsg(id, msg) {
+  var el = $(id);
+  if (!el) return;
+  el.textContent = msg || '';
+  el.hidden = !msg;
+}
+
+function onAiSettingsSubmit(e) {
+  e.preventDefault();
+  var btn = $('aiSaveBtn');
+  var apiKey = $('aiApiKey').value.trim();
+  var model = $('aiModel').value;
+  btn.disabled = true;
+  setAiMsg('aiSettingsMsg', '');
+  callServer('saveAiSettings', { model: model, apiKey: apiKey }).then(function () {
+    btn.disabled = false;
+    $('aiApiKey').value = '';
+    showToast('تنظیمات هوش مصنوعی ذخیره شد.');
+    return refreshAi();
+  }).catch(function (err) {
+    btn.disabled = false;
+    setAiMsg('aiSettingsMsg', err.message);
+  });
+}
+
+function onAiClearKey() {
+  if (!window.confirm('کلید هوش مصنوعی حذف شود؟ تا ثبت کلید جدید، ساخت سوال غیرفعال می‌ماند.')) return;
+  var btn = $('aiClearKeyBtn');
+  btn.disabled = true;
+  setAiMsg('aiSettingsMsg', '');
+  callServer('saveAiSettings', { clearKey: true, model: $('aiModel').value }).then(function () {
+    btn.disabled = false;
+    $('aiApiKey').value = '';
+    showToast('کلید هوش مصنوعی حذف شد.');
+    return refreshAi();
+  }).catch(function (err) {
+    btn.disabled = false;
+    setAiMsg('aiSettingsMsg', err.message);
+  });
+}
+
+function onAiTrigger() {
+  var btn = $('aiTriggerBtn');
+  btn.disabled = true;
+  callServer('installAiTrigger').then(function () {
+    btn.disabled = false;
+    showToast('زمان‌بند خودکار ساخته شد.');
+    return refreshAi();
+  }).catch(function (err) {
+    btn.disabled = false;
+    showToast(err.message, true);
+  });
+}
+
+function onAiGenerateSubmit(e) {
+  e.preventDefault();
+  var itemId = $('aiItemSelect').value;
+  if (!itemId) { setAiMsg('aiGenMsg', 'ابتدا درس را انتخاب کنید.'); return; }
+  var count = Number($('aiCount').value);
+  if (!isFinite(count) || Math.floor(count) !== count || count < 1 || count > 10) { setAiMsg('aiGenMsg', 'تعداد سوال باید بین ۱ تا ۱۰ باشد.'); return; }
+  var btn = $('aiGenerateBtn');
+  btn.disabled = true;
+  setAiMsg('aiGenMsg', '');
+  callServer('enqueueQuestionJob', { itemId: itemId, count: count }).then(function () {
+    btn.disabled = false;
+    showToast('درس به صف ساخت سوال اضافه شد. نتیجه بعد از پردازش در همین صفحه دیده می‌شود.');
+    return refreshAi();
+  }).catch(function (err) {
+    btn.disabled = false;
+    setAiMsg('aiGenMsg', err.message);
+  });
+}
+
+function onAiRunNow() {
+  var btn = $('aiRunNowBtn');
+  btn.disabled = true;
+  btn.textContent = 'در حال پردازش...';
+  callServer('runAiQueueNow').then(function (r) {
+    btn.disabled = false;
+    btn.textContent = 'پردازش یک کار الان';
+    if (r && r.processed) {
+      if (r.status === 'ready') showToast(r.message || 'سوال‌ها ساخته شد و در انتظار تأیید است.');
+      else if (r.status === 'error') { showToast(r.error || r.message || 'ساخت سوال ناموفق بود.', true); setAiMsg('aiCooldown', ''); }
+      else showToast(r.message || 'کار در صف می‌ماند و تلاش بعدی خودکار است.');
+    } else {
+      showToast((r && r.message) || 'کاری برای پردازش نیست.', !!(r && r.reason && r.reason !== 'empty' && r.reason !== 'cooldown'));
+    }
+    return refreshAi();
+  }).catch(function (err) {
+    btn.disabled = false;
+    btn.textContent = 'پردازش یک کار الان';
+    showToast(err.message, true);
+  });
+}
+
+function onAiRetryJob(jobId) {
+  callServer('retryQuestionJob', jobId).then(function () {
+    showToast('کار دوباره در صف قرار گرفت.');
+    return refreshAi();
+  }).catch(function (err) { showToast(err.message, true); });
+}
+
+function setAiQuestionsStatus(ids, action, okMsg) {
+  if (!ids.length) { showToast('حداقل یک سوال انتخاب کنید.', true); return; }
+  callServer('reviewQuestions', { ids: ids, action: action }).then(function (r) {
+    showToast(okMsg + ' (' + faNum(r.updated) + ')');
+    return refreshAi();
+  }).catch(function (err) { showToast(err.message, true); });
+}
+
+function onAiApproveSelected() {
+  var ids = Array.prototype.slice.call(document.querySelectorAll('#aiQList [data-ai-pick]:checked')).map(function (el) { return el.value; });
+  setAiQuestionsStatus(ids, 'approve', 'سوال‌های انتخاب‌شده تأیید شد');
+}
+
+function onAiRejectSelected() {
+  var ids = Array.prototype.slice.call(document.querySelectorAll('#aiQList [data-ai-pick]:checked')).map(function (el) { return el.value; });
+  if (!ids.length) { showToast('حداقل یک سوال انتخاب کنید.', true); return; }
+  if (!window.confirm('سوال‌های انتخاب‌شده رد شوند؟ در آزمون کارشناس نمایش داده نمی‌شوند.')) return;
+  setAiQuestionsStatus(ids, 'reject', 'سوال‌های انتخاب‌شده رد شد');
+}
+
+function onAiApproveAll() {
+  var all = (state.ai && state.ai.questions && state.ai.questions.items) || [];
+  var ids = all.filter(function (q) { return q.status === 'pending_review'; }).map(function (q) { return q.questionId; });
+  if (!ids.length) { showToast('سوالی در انتظار تأیید نیست.', true); return; }
+  if (!window.confirm('همه ' + faNum(ids.length) + ' سوال در انتظار تأیید، تأیید شوند؟')) return;
+  setAiQuestionsStatus(ids, 'approve', 'همه سوال‌های در انتظار تأیید شدند');
+}
+
+function findAiQuestion(questionId) {
+  var all = (state.ai && state.ai.questions && state.ai.questions.items) || [];
+  return all.find(function (q) { return q.questionId === questionId; }) || null;
+}
+
+function openAiQuestionEdit(questionId) {
+  var q = findAiQuestion(questionId);
+  if (!q) { showToast('سوال پیدا نشد.', true); return; }
+  state.aiForm = {
+    questionId: q.questionId,
+    question: q.question,
+    options: (q.options || []).slice(),
+    answerIndex: Number(q.answerIndex) || 0,
+    explanation: q.explanation || '',
+    source: q.source || ''
+  };
+  $('qfQuestion').value = state.aiForm.question || '';
+  $('qfExplanation').value = state.aiForm.explanation || '';
+  $('qfSource').value = state.aiForm.source || '';
+  setAiMsg('qfError', '');
+  renderQfOptions();
+  openModal('questionModal');
+  try { $('qfQuestion').focus(); } catch (e) { /* بی‌اثر */ }
+}
+
+function renderQfOptions() {
+  var f = state.aiForm;
+  if (!f) return;
+  $('qfOptions').innerHTML = f.options.map(function (o, i) {
+    return '<div class="opt-row"><input type="radio" name="qfCorrect" data-qf-correct="' + i + '"' + (f.answerIndex === i ? ' checked' : '') + ' aria-label="این گزینه پاسخ درست است">' +
+      '<input type="text" data-qf-opt="' + i + '" maxlength="500" value="' + esc(o) + '" placeholder="گزینه ' + faNum(i + 1) + '"></div>';
+  }).join('');
+}
+
+function closeAiQuestionModal() {
+  closeModal('questionModal');
+  state.aiForm = null;
+}
+
+function onQuestionFormInput(e) {
+  if (!state.aiForm) return;
+  var t = e.target;
+  if (t.dataset && t.dataset.qfOpt !== undefined) state.aiForm.options[Number(t.dataset.qfOpt)] = t.value;
+}
+
+function onQuestionFormChange(e) {
+  if (!state.aiForm) return;
+  var t = e.target;
+  if (t.dataset && t.dataset.qfCorrect !== undefined) state.aiForm.answerIndex = Number(t.dataset.qfCorrect);
+}
+
+function onSaveQuestionEdit(e) {
+  e.preventDefault();
+  var f = state.aiForm;
+  if (!f) return;
+  var question = $('qfQuestion').value.trim();
+  var options = f.options.map(function (o) { return String(o || '').trim(); });
+  var explanation = $('qfExplanation').value.trim();
+  var source = $('qfSource').value.trim();
+  if (!question) { setAiMsg('qfError', 'متن سوال لازم است.'); return; }
+  if (options.length !== 4 || options.some(function (o) { return !o; })) { setAiMsg('qfError', 'هر چهار گزینه باید متن داشته باشند.'); return; }
+  if (!explanation) { setAiMsg('qfError', 'توضیح کوتاه پاسخ لازم است.'); return; }
+  if (!source) { setAiMsg('qfError', 'منبع سوال (نام فایل و بخش) لازم است.'); return; }
+  var btn = $('qfSaveBtn');
+  btn.disabled = true;
+  setAiMsg('qfError', '');
+  callServer('saveQuestionEdit', {
+    questionId: f.questionId, question: question, options: options,
+    answerIndex: f.answerIndex, explanation: explanation, source: source
+  }).then(function () {
+    btn.disabled = false;
+    closeAiQuestionModal();
+    showToast('سوال ویرایش شد.');
+    return refreshAi();
+  }).catch(function (err) {
+    btn.disabled = false;
+    setAiMsg('qfError', err.message);
+  });
+}
+
 /* ---------------- رویدادها ---------------- */
 function handleAdminAction(action, ds, btn) {
   if (action === 'quiz-edit') { editQuiz(ds.id); return true; }
   if (action === 'quiz-delete') { deleteQuiz(ds.id); return true; }
+  if (action === 'ai-filter') { state.aiQuestionFilter = ds.filter || 'pending_review'; renderAiQuestions(); return true; }
+  if (action === 'ai-job-retry') { onAiRetryJob(ds.id); return true; }
+  if (action === 'ai-q-approve') { setAiQuestionsStatus([ds.id], 'approve', 'سوال تأیید شد و در آزمون کارشناس نمایش داده می‌شود'); return true; }
+  if (action === 'ai-q-reject') { if (window.confirm('این سوال رد شود؟ در آزمون کارشناس نمایش داده نمی‌شود.')) setAiQuestionsStatus([ds.id], 'reject', 'سوال رد شد'); return true; }
+  if (action === 'ai-q-pending') { setAiQuestionsStatus([ds.id], 'pending', 'سوال به حالت در انتظار تأیید برگشت'); return true; }
+  if (action === 'ai-q-edit') { openAiQuestionEdit(ds.id); return true; }
   if (action === 'user-edit') { openUserModal(findUserInPage(ds.userId)); return true; }
   if (action === 'user-delete') { deleteUser(ds.userId); return true; }
   if (action === 'report-team') {
@@ -1253,6 +1647,7 @@ function bindEvents() {
     if ($('exportModal').classList.contains('open')) { e.preventDefault(); closeSheetModal($('exportModal')); }
     else if ($('activeUsersModal').classList.contains('open')) { e.preventDefault(); closeSheetModal($('activeUsersModal')); }
     else if ($('expertModal').classList.contains('open')) { e.preventDefault(); closeSheetModal($('expertModal')); }
+    else if ($('questionModal').classList.contains('open')) { e.preventDefault(); closeAiQuestionModal(); }
     else if ($('userModal').classList.contains('open')) { e.preventDefault(); closeUserModal(); }
     else if ($('importModal').classList.contains('open')) { e.preventDefault(); closeImportModal(); }
   });
@@ -1267,6 +1662,37 @@ function bindEvents() {
 
   $('uploadFile').addEventListener('change', onPickFile);
   $('uploadForm').addEventListener('submit', onUploadSubmit);
+
+  /* هوش مصنوعی: تنظیمات، صف و تأیید سوال‌ها */
+  $('aiSettingsForm').addEventListener('submit', onAiSettingsSubmit);
+  $('aiClearKeyBtn').addEventListener('click', onAiClearKey);
+  $('aiKeyToggle').addEventListener('click', function () {
+    var inp = $('aiApiKey');
+    var show = inp.type === 'password';
+    inp.type = show ? 'text' : 'password';
+    this.textContent = show ? 'مخفی کردن' : 'نمایش';
+  });
+  $('aiTriggerBtn').addEventListener('click', onAiTrigger);
+  $('aiTeamSelect').addEventListener('change', function () {
+    state.aiTeamKey = this.value;
+    loadAiItems(this.value);
+  });
+  $('aiGenForm').addEventListener('submit', onAiGenerateSubmit);
+  $('aiRunNowBtn').addEventListener('click', onAiRunNow);
+  $('aiRefreshBtn').addEventListener('click', refreshAi);
+  $('aiApproveSelectedBtn').addEventListener('click', onAiApproveSelected);
+  $('aiRejectSelectedBtn').addEventListener('click', onAiRejectSelected);
+  $('aiApproveAllBtn').addEventListener('click', onAiApproveAll);
+  $('questionModalCloseBtn').addEventListener('click', closeAiQuestionModal);
+  $('qfCancelBtn').addEventListener('click', closeAiQuestionModal);
+  $('questionModal').addEventListener('click', function (e) { if (e.target === this) closeAiQuestionModal(); });
+  $('questionModal').addEventListener('keydown', function (e) {
+    if (e.key === 'Escape') { e.preventDefault(); closeAiQuestionModal(); }
+    else trapFocusIn($('questionModal').querySelector('.sheet'), e);
+  });
+  $('qfOptions').addEventListener('input', onQuestionFormInput);
+  $('qfOptions').addEventListener('change', onQuestionFormChange);
+  $('questionForm').addEventListener('submit', onSaveQuestionEdit);
 
   $('exportBtn').addEventListener('click', function () { onExportExcel(''); });
   $('remindBtn').addEventListener('click', onRemind);

@@ -143,43 +143,97 @@ function loadQuizMeta_() {
 
   const cfg = getConfig_();
   const map = {};
+  const inactive = {};
   const sheet = ensureSheet_(cfg.QUIZ_SHEET, QUIZ_HEADERS);
   if (sheet && sheet.getLastRow() > 1) {
     const rows = sheet.getDataRange().getValues();
     for (let i = 1; i < rows.length; i++) {
       const id = String(rows[i][0] || '').trim();
       if (!id) continue;
-      if (!toBoolCell_(rows[i][4], true)) continue;
+      if (!toBoolCell_(rows[i][4], true)) { inactive[id] = true; continue; }
       map[id] = { passScore: clampPass_(rows[i][3]), itemName: cleanText_(rows[i][1], 200) };
     }
   }
+  // سوال‌های تأییدشده هوش مصنوعی هم آزمون می‌سازند، حتی اگر در برگ Quizzes ردیفی نداشته باشند.
+  const approved = approvedAiQuestionsByItem_();
+  Object.keys(approved).forEach(function (itemId) {
+    if (map[itemId] || inactive[itemId]) return;
+    map[itemId] = { passScore: 70, itemName: approved[itemId].itemName || 'آزمون', aiOnly: true };
+  });
   cachePut_('quizmeta_v1', map, cfg.CACHE_SECONDS);
   return map;
 }
 
-function findQuiz_(itemId, includeInactive) {
+function findBaseQuizRow_(itemId) {
   const cfg = getConfig_();
   const sheet = ensureSheet_(cfg.QUIZ_SHEET, QUIZ_HEADERS);
   if (!sheet || sheet.getLastRow() < 2) return null;
   const rows = sheet.getDataRange().getValues();
   for (let i = 1; i < rows.length; i++) {
     if (String(rows[i][0] || '').trim() !== itemId) continue;
-    const active = toBoolCell_(rows[i][4], true);
-    if (!active && !includeInactive) continue;
     return {
       rowIndex: i + 1,
       itemId: itemId,
       itemName: cleanText_(rows[i][1], 200),
-      questions: parseQuestions_(rows[i][2]),
+      rawQuestions: rows[i][2],
       passScore: clampPass_(rows[i][3]),
-      active: active
+      active: toBoolCell_(rows[i][4], true)
     };
   }
   return null;
 }
 
+function baseQuestionsFromRow_(raw) {
+  const rawStr = String(raw === null || raw === undefined ? '' : raw).trim();
+  if (!rawStr || rawStr === '[]') return [];
+  return parseQuestions_(raw);
+}
+
+function combineQuizQuestions_(baseQuestions, aiQuestions) {
+  const out = baseQuestions.slice();
+  (aiQuestions || []).forEach(function (q) {
+    out.push({
+      q: q.q, options: q.options.slice(), answer: q.answer,
+      explanation: q.explanation || '', source: q.source || '', questionId: q.questionId || '', ai: true
+    });
+  });
+  return out;
+}
+
+function findQuiz_(itemId, includeInactive) {
+  const row = findBaseQuizRow_(itemId);
+  const approved = approvedAiQuestionsByItem_();
+  const aiList = approved[itemId] ? approved[itemId].questions : [];
+  if (row) {
+    if (!row.active && !includeInactive) return null;
+    const base = baseQuestionsFromRow_(row.rawQuestions);
+    const combined = combineQuizQuestions_(base, aiList);
+    if (!combined.length) return null;
+    return {
+      rowIndex: row.rowIndex,
+      itemId: itemId,
+      itemName: row.itemName || (approved[itemId] && approved[itemId].itemName) || '',
+      questions: combined,
+      aiCount: aiList.length,
+      passScore: row.passScore,
+      active: row.active
+    };
+  }
+  if (!aiList.length) return null;
+  return {
+    rowIndex: 0,
+    itemId: itemId,
+    itemName: (approved[itemId] && approved[itemId].itemName) || '',
+    questions: combineQuizQuestions_([], aiList),
+    aiCount: aiList.length,
+    passScore: 70,
+    active: true
+  };
+}
+
 function listQuizzesRaw_() {
   const sheet = ensureSheet_(getConfig_().QUIZ_SHEET, QUIZ_HEADERS);
+  const approved = approvedAiQuestionsByItem_();
   const out = [];
   if (sheet && sheet.getLastRow() > 1) {
     const rows = sheet.getDataRange().getValues();
@@ -188,13 +242,14 @@ function listQuizzesRaw_() {
       if (!id) continue;
       let count = 0;
       let error = '';
-      try { count = parseQuestions_(rows[i][2]).length; } catch (e) { error = e.message; }
+      try { count = baseQuestionsFromRow_(rows[i][2]).length; } catch (e) { error = e.message; }
       out.push({
         itemId: id,
         itemName: cleanText_(rows[i][1], 200),
         passScore: clampPass_(rows[i][3]),
         active: toBoolCell_(rows[i][4], true),
         questionCount: count,
+        aiCount: approved[id] ? approved[id].questions.length : 0,
         error: error
       });
     }

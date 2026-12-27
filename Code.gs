@@ -2,7 +2,7 @@
  * آکادمی یادگیری بیمه‌بازار | هسته سرور
  *
  * فایل‌های سرور: Code.gs (هسته و راه‌اندازی) ، Auth.gs (احراز هویت) ، Learning.gs (آزمون، مسیر، پیشرفت) ،
- * AdminServer.gs (مدیریت و گزارش) ، Users.gs (پنل کاربران)
+ * AdminServer.gs (مدیریت و گزارش) ، Users.gs (پنل کاربران) ، Ai.gs (Gemini) ، Questions.gs (صف و تأیید سوال‌ها)
  * راه‌اندازی ساده:
  *  ۱) پروژه Apps Script را بسازید و فایل‌ها را با clasp push (یا دستی) بریزید.
  *  ۲) تابع setupAcademy را یک بار اجرا کنید؛ پوشه‌های درایو، شیت داده‌ها، برگ‌ها و کاربر مدیر را خودکار می‌سازد.
@@ -24,6 +24,8 @@ const CONFIG = {
   USERS_SHEET: 'Users',
   PATHS_SHEET: 'Paths',
   VIEWS_SHEET: 'Views',
+  AI_QUEUE_SHEET: 'AIQueue',
+  QUESTIONS_SHEET: 'Questions',
   CACHE_SECONDS: 300,
   USERS_CACHE_SECONDS: 120,
   MAX_UPLOAD_BYTES: 5 * 1024 * 1024,
@@ -45,6 +47,8 @@ const ATTEMPTS_HEADERS = ['Timestamp', 'Email', 'ItemId', 'ItemName', 'Score', '
 const USER_HEADERS = ['userId', 'fullName', 'username', 'passwordHash', 'passwordSalt', 'passwordEnc', 'role', 'teams', 'status', 'mustChangePassword', 'createdAt', 'lastLoginAt', 'lastSeenAt'];
 const PATH_HEADERS = ['TeamKey', 'ItemId', 'Order', 'Title', 'Required'];
 const VIEW_HEADERS = ['Email', 'ItemId', 'ViewedAt'];
+const AI_QUEUE_HEADERS = ['JobId', 'ItemId', 'ItemName', 'Status', 'QuestionCount', 'ResultCount', 'Attempts', 'RequestedBy', 'RequestedAt', 'StartedAt', 'FinishedAt', 'NextAttemptAt', 'Model', 'Error'];
+const QUESTION_HEADERS = ['QuestionId', 'ItemId', 'ItemName', 'Question', 'OptionsJSON', 'AnswerIndex', 'Explanation', 'Source', 'Status', 'JobId', 'Model', 'CreatedAt', 'UpdatedAt', 'ApprovedBy', 'ApprovedAt'];
 
 const SETUP_NEEDED_PREFIX = 'SETUP_NEEDED:';
 const ACADEMY_ROOT_NAME = 'آکادمی شوراکا';
@@ -80,6 +84,8 @@ function getConfig_() {
     USERS_SHEET: CONFIG.USERS_SHEET,
     PATHS_SHEET: CONFIG.PATHS_SHEET,
     VIEWS_SHEET: CONFIG.VIEWS_SHEET,
+    AI_QUEUE_SHEET: CONFIG.AI_QUEUE_SHEET,
+    QUESTIONS_SHEET: CONFIG.QUESTIONS_SHEET,
     CACHE_SECONDS: CONFIG.CACHE_SECONDS,
     USERS_CACHE_SECONDS: CONFIG.USERS_CACHE_SECONDS,
     MAX_UPLOAD_BYTES: CONFIG.MAX_UPLOAD_BYTES,
@@ -395,6 +401,8 @@ function academySheetSpecs_() {
     { name: cfg.PATHS_SHEET, headers: PATH_HEADERS },
     { name: cfg.VIEWS_SHEET, headers: VIEW_HEADERS },
     { name: cfg.ATTEMPTS_ARCHIVE_SHEET, headers: ATTEMPTS_HEADERS },
+    { name: cfg.AI_QUEUE_SHEET, headers: AI_QUEUE_HEADERS },
+    { name: cfg.QUESTIONS_SHEET, headers: QUESTION_HEADERS },
     { name: cfg.USERS_SHEET, headers: USER_HEADERS }
   ];
 }
@@ -492,6 +500,8 @@ function setupAcademy() {
   invalidateUsersCache_();
   cacheRemove_(['quizmeta_v1', 'paths_v1']);
   const admin = setupInitialAdmin_();
+  let aiTrigger = false;
+  try { aiTrigger = ensureAiTrigger_(); } catch (e) { aiTrigger = false; }
   const adminNote = admin.created
     ? (admin.generatedPassword
       ? ' کاربر مدیر ' + admin.username + ' ساخته شد. پسورد موقت: ' + admin.password + ' (در اولین ورود باید عوض شود).'
@@ -507,6 +517,7 @@ function setupAcademy() {
     adminUsername: admin.username,
     adminCreated: admin.created,
     adminPassword: (admin.created && admin.generatedPassword) ? admin.password : '',
+    aiTrigger: aiTrigger,
     message: message
   };
 }

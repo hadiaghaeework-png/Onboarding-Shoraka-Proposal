@@ -24,8 +24,8 @@ const QUESTIONS = [
   { q: 'سوال ۴', options: ['الف', 'ب'], answer: 1 }
 ];
 
-function world() {
-  const env = createEnv();
+function world(options) {
+  const env = createEnv(options);
   env.setup();
   env.addUser(SARA, 'سارا', 'learner', ['account', 'mlm']);
   env.addUser(REZA, 'رضا', 'learner', ['mlm']);
@@ -96,6 +96,8 @@ const SHEET_HEADERS = {
   Paths: ['TeamKey', 'ItemId', 'Order', 'Title', 'Required'],
   Views: ['Email', 'ItemId', 'ViewedAt'],
   AttemptsArchive: ['Timestamp', 'Email', 'ItemId', 'ItemName', 'Score', 'Passed', 'AnswersJSON'],
+  AIQueue: ['JobId', 'ItemId', 'ItemName', 'Status', 'QuestionCount', 'ResultCount', 'Attempts', 'RequestedBy', 'RequestedAt', 'StartedAt', 'FinishedAt', 'NextAttemptAt', 'Model', 'Error'],
+  Questions: ['QuestionId', 'ItemId', 'ItemName', 'Question', 'OptionsJSON', 'AnswerIndex', 'Explanation', 'Source', 'Status', 'JobId', 'Model', 'CreatedAt', 'UpdatedAt', 'ApprovedBy', 'ApprovedAt'],
   Users: USER_HEADERS
 };
 

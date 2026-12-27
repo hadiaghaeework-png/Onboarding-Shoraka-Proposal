@@ -106,6 +106,7 @@ function makeDriveItem(drive, opts) {
     getLastUpdated: function () { return new Date(this.updated.getTime()); },
     getSize: function () { return this.size; },
     getBlob: function () {
+      if (item.readError) throw new Error(item.readError);
       const content = String(item.content || '');
       return {
         name: item.name, mimeType: item.mimeType, bytes: Array.from(Buffer.from(content, 'utf8')),
@@ -196,7 +197,11 @@ function createEnv(options) {
     currentEmail: 'hadi@bimebazar.com',
     lock: { locked: false, count: 0 },
     htmlFail: '',
-    spreadsheetSeq: 0
+    spreadsheetSeq: 0,
+    triggers: [],
+    urlFetches: [],
+    gemini: null,
+    advancedDrive: !!opts.advancedDrive
   };
 
   const cacheService = {
@@ -207,7 +212,8 @@ function createEnv(options) {
 
   const propsService = {
     getProperty: function (k) { return state.props.has(k) ? state.props.get(k) : null; },
-    setProperty: function (k, v) { state.props.set(k, String(v)); }
+    setProperty: function (k, v) { state.props.set(k, String(v)); },
+    deleteProperty: function (k) { state.props.delete(k); }
   };
 
   const spreadsheetApp = {
@@ -289,7 +295,115 @@ function createEnv(options) {
     sendEmail: function (opts) { state.emails.push(opts); }
   };
 
-  const scriptApp = { getService: function () { return { getUrl: function () { return 'https://script.google.com/macros/s/test/exec'; } }; } };
+  const scriptApp = {
+    getService: function () { return { getUrl: function () { return 'https://script.google.com/macros/s/test/exec'; } }; },
+    getProjectTriggers: function () { return state.triggers.slice(); },
+    deleteTrigger: function (t) { const i = state.triggers.indexOf(t); if (i !== -1) state.triggers.splice(i, 1); },
+    newTrigger: function (handler) {
+      const trigger = {
+        handler: String(handler),
+        minutes: 0,
+        getHandlerFunction: function () { return trigger.handler; },
+        getHandler: function () { return trigger.handler; }
+      };
+      const builder = {
+        timeBased: function () { return builder; },
+        everyMinutes: function (n) { trigger.minutes = Number(n) || 0; return builder; },
+        create: function () { state.triggers.push(trigger); return trigger; }
+      };
+      return builder;
+    }
+  };
+
+  function fakeGemini(url, options) {
+    // شبیه‌ساز پیش‌فرض Gemini؛ هیچ تماس شبکه‌ای انجام نمی‌شود.
+    const payload = options && options.payload ? String(options.payload) : '';
+    const countMatch = /دقیقاً (\d+) سوال/.exec(payload);
+    const count = countMatch ? Math.max(1, Math.min(10, Number(countMatch[1]))) : 2;
+    const nameMatch = /فایل: ([^\n]+)/.exec(payload);
+    const fileName = nameMatch ? nameMatch[1].trim() : 'درس';
+    const questions = [];
+    for (let i = 0; i < count; i++) {
+      questions.push({
+        question: 'سوال نمونه ' + (i + 1) + ' درباره ' + fileName + '؟',
+        options: ['گزینه درست ' + (i + 1), 'گزینه دوم', 'گزینه سوم', 'گزینه چهارم'],
+        answerIndex: 0,
+        explanation: 'توضیح کوتاه سوال ' + (i + 1) + '.',
+        source: 'بخش ' + (i + 1)
+      });
+    }
+    return { code: 200, body: JSON.stringify({ candidates: [{ content: { parts: [{ text: JSON.stringify({ questions: questions }) }] } }] }), headers: {} };
+  }
+
+  const urlFetchApp = {
+    fetch: function (url, options) {
+      const opt = options || {};
+      state.urlFetches.push({ url: String(url), method: String(opt.method || 'get').toLowerCase(), headers: Object.assign({}, opt.headers || {}), payload: String(opt.payload || '') });
+      let result;
+      try { result = typeof state.gemini === 'function' ? state.gemini(String(url), opt) : fakeGemini(String(url), opt); }
+      catch (e) { throw new Error('simulated network failure: ' + (e && e.message ? e.message : e)); }
+      if (typeof result === 'string') result = { code: 200, body: result, headers: {} };
+      result = result || {};
+      const code = Number(result.code || 0) || 200;
+      return {
+        getResponseCode: function () { return code; },
+        getContentText: function () { return String(result.body === undefined ? '' : result.body); },
+        getHeaders: function () { return result.headers || {}; }
+      };
+    }
+  };
+
+  const documentApp = {
+    openById: function (id) {
+      const item = state.drive.items.get(id);
+      if (!item) throw new Error('Document not found: ' + id);
+      if (item.readError) throw new Error(item.readError);
+      return { getBody: function () { return { getText: function () { return String(item.content || ''); } }; } };
+    }
+  };
+
+  function buildAdvancedDrive() {
+    if (!state.advancedDrive) return undefined;
+    const FOLDER = 'application/vnd.google-apps.folder';
+    const DOC = 'application/vnd.google-apps.document';
+    function metaOf(item) {
+      return { id: item.id, name: item.name, mimeType: item.mimeType, parents: (item.parents || []).slice(), modifiedTime: item.updated.toISOString(), size: String(item.size || 0), webViewLink: 'https://drive.google.com/open?id=' + item.id, thumbnailLink: '' };
+    }
+    return {
+      Files: {
+        get: function (id) {
+          const item = state.drive.items.get(id);
+          if (!item) throw new Error('File not found: ' + id);
+          return metaOf(item);
+        },
+        list: function (params) {
+          const p = params || {};
+          const q = String(p.q || '');
+          const parentMatch = /'([^']+)' in parents/.exec(q);
+          const parentId = parentMatch ? parentMatch[1] : '';
+          let items = state.drive.list().filter(function (x) { return !x.trashed && (!parentId || (x.parents || []).indexOf(parentId) !== -1); });
+          if (q.indexOf("mimeType = '" + FOLDER + "'") !== -1) items = items.filter(function (x) { return x.mimeType === FOLDER; });
+          if (q.indexOf("mimeType != '" + FOLDER + "'") !== -1) items = items.filter(function (x) { return x.mimeType !== FOLDER; });
+          const nameMatch = /name contains '([^']*)'/.exec(q);
+          if (nameMatch) items = items.filter(function (x) { return String(x.name).toLowerCase().indexOf(nameMatch[1].toLowerCase()) !== -1; });
+          return { files: items.map(metaOf), nextPageToken: undefined };
+        },
+        copy: function (resource, fileId, options) {
+          const src = state.drive.items.get(fileId);
+          if (!src) throw new Error('File not found: ' + fileId);
+          if (src.readError) throw new Error(src.readError);
+          if (src.convertError) throw new Error(src.convertError);
+          const id = state.drive.nextId('tempdoc');
+          const text = src.ocrText !== undefined ? src.ocrText : (src.content || '');
+          const item = makeDriveItem(state.drive, { id: id, name: (resource && resource.title) || ('copy-' + src.name), mimeType: DOC, parents: [], size: 0, content: text });
+          item.temp = true;
+          state.drive.items.set(id, item);
+          return { id: id, name: item.name, mimeType: DOC };
+        }
+      }
+    };
+  }
+  const advancedDrive = buildAdvancedDrive();
 
   function wrapHtmlOutput(html) {
     return {
@@ -337,11 +451,14 @@ function createEnv(options) {
     Utilities: utilities,
     MailApp: mailApp,
     ScriptApp: scriptApp,
+    UrlFetchApp: urlFetchApp,
+    DocumentApp: documentApp,
     HtmlService: htmlService
   };
+  if (advancedDrive) sandbox.Drive = advancedDrive;
 
   const ctx = vm.createContext(sandbox);
-  const SERVER_FILES = ['Code.gs', 'Auth.gs', 'Learning.gs', 'AdminServer.gs', 'Users.gs'];
+  const SERVER_FILES = ['Code.gs', 'Auth.gs', 'Learning.gs', 'AdminServer.gs', 'Users.gs', 'Ai.gs', 'Questions.gs'];
   function serverSource() {
     return SERVER_FILES.map(function (f) { return fs.readFileSync(path.join(ROOT, f), 'utf8'); }).join('\n');
   }
@@ -352,7 +469,9 @@ function createEnv(options) {
     'deleteUser', 'getTeamPath', 'savePath', 'uploadContent', 'archiveAttempts', 'sendReminderEmails',
     'getReports', 'getSession', 'doLogout', 'changePassword', 'getUserPassword', 'setUserPassword',
     'listUsers', 'generatePassword', 'previewUserImport', 'importUsers',
-    'heartbeat', 'getExpertProfile', 'exportReports'];
+    'heartbeat', 'getExpertProfile', 'exportReports',
+    'getAiData', 'saveAiSettings', 'enqueueQuestionJob', 'runAiQueueNow', 'retryQuestionJob',
+    'installAiTrigger', 'reviewQuestions', 'saveQuestionEdit'];
   function installWrappers() {
     TOKEN_FUNCS.forEach(function (name) {
       if (typeof ctx[name] !== 'function') return;
@@ -399,8 +518,10 @@ function createEnv(options) {
       Array.from(state.cache.keys()).forEach(function (k) {
         if (k.indexOf('sess_v2_') !== 0) state.cache.delete(k);
       });
-      try { vm.runInContext('_cfgMemo = null', ctx); } catch (e) { /* بی‌اهمیت */ }
+      try { vm.runInContext('_cfgMemo = null; _aiApprovedMemo = null', ctx); } catch (e) { /* بی‌اهمیت */ }
     },
+    setGemini: function (handler) { state.gemini = handler || null; },
+    addTrigger: function (handler) { const t = state.triggers.find(function (x) { return x.handler === handler; }); return t || null; },
     // دنیای نمونه: پوشه اصلی، چهار تیم و چند فایل
     setup: function setup() {
       const root = state.drive.addFolder('آکادمی', null, 'rootFolder01');

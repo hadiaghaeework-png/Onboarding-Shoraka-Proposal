@@ -550,7 +550,7 @@ async function runRole(browser, role, vp) {
       });
       await snap(page, role, vp, 'admin-quizzes');
 
-      for (const tab of ['users', 'paths', 'content']) {
+      for (const tab of ['users', 'paths', 'content', 'ai']) {
         await page.locator(`#adminTabs [data-tab="${tab}"]`).click();
         await waitIdle(page);
         if (tab === 'paths') {
@@ -560,11 +560,159 @@ async function runRole(browser, role, vp) {
           });
         } else if (tab === 'content') {
           await page.waitForFunction(() => document.querySelectorAll('#uploadTeam option').length > 0);
+        } else if (tab === 'ai') {
+          await page.waitForFunction(() => {
+            const pane = document.querySelector('#admin-ai');
+            return pane && !pane.hidden && document.querySelectorAll('#aiQueueList .list-card').length >= 4 &&
+              document.querySelectorAll('#aiModel option').length === 4 &&
+              document.querySelectorAll('#aiQList .q-block').length === 1 &&
+              String(document.querySelector('#aiQSummary').textContent || '').length > 0;
+          });
         } else {
           await page.waitForFunction(() => document.querySelector('#adminUserList').children.length > 0);
         }
         await page.waitForTimeout(100);
         await snap(page, role, vp, 'admin-' + tab);
+      }
+
+      /* ---------- مرحله ۶: هوش مصنوعی (فقط دسکتاپ ۱۲۸۰ برای جریان کامل) ---------- */
+      if (vp.width === 1280) {
+        const waitAiSummary = (re) => page.waitForFunction((src) => new RegExp(src).test(document.querySelector('#aiQSummary').textContent || ''), re.source);
+        const aiIssues = [];
+        if (!/کلید ثبت شده/.test(await page.locator('#aiKeyStatus').innerText())) aiIssues.push('وضعیت کلید ثبت‌شده نمایش داده نشد');
+        if (await page.locator('#aiGenerateBtn').isDisabled()) aiIssues.push('با وجود کلید، دکمه ساخت سوال غیرفعال است');
+        if ((await page.locator('#aiModel option').count()) !== 4) aiIssues.push('گزینه‌های مدل کامل نیست');
+        if ((await page.locator('#aiQueueList .list-card').count()) < 4) aiIssues.push('کارهای نمونه صف نمایش داده نشدند');
+        if ((await page.locator('#aiQList .q-block').count()) !== 1) aiIssues.push('سوال در انتظار تأیید نمونه نمایش داده نشد');
+        const errCard = await page.locator('#aiQueueList .list-card').filter({ hasText: 'آموزش محاسبه خسارت' }).innerText();
+        if (!/زیرنویس پیدا نشد/.test(errCard)) aiIssues.push('پیام خطای کار ناموفق نمایش داده نشد');
+        if ((await page.locator('#aiQueueList [data-action="ai-job-retry"]').count()) < 1) aiIssues.push('دکمه تلاش دوباره برای کار خطا نیست');
+        record(role, vp, 'admin-ai-panel', aiIssues);
+
+        // فیلتر تأییدشده‌ها: فقط سوال تأییدشده
+        await page.locator('#aiQFilter [data-filter="approved"]').click();
+        await page.waitForFunction(() => document.querySelectorAll('#aiQList .q-block').length === 2);
+        const fIssues = [];
+        const approvedText = await page.locator('#aiQList').innerText();
+        if (/کدام جمله در معرفی مدل/.test(approvedText)) fIssues.push('سوال در انتظار در فیلتر تأییدشده دیده شد');
+        if (/در پایان هر تماس چه چیزی/.test(approvedText)) fIssues.push('سوال ردشده در فیلتر تأییدشده دیده شد');
+        record(role, vp, 'admin-ai-filter-approved', fIssues);
+        await page.locator('#aiQFilter [data-filter="pending_review"]').click();
+        await page.waitForFunction(() => document.querySelectorAll('#aiQList .q-block').length === 1);
+
+        // پردازش یک کار (شبیه‌سازی Gemini، بدون شبکه): ۳ سوال از کار اول و ۴ سوال از کار دوم
+        await page.locator('#aiRunNowBtn').click();
+        await waitAiSummary(/در انتظار تأیید: ۴/);
+        await page.waitForFunction(() => {
+          const c = [...document.querySelectorAll('#aiQueueList .list-card')].find((x) => /پرسش‌های متداول مشتریان/.test(x.textContent));
+          return c && /آماده/.test(c.textContent);
+        });
+        await page.locator('#aiRunNowBtn').click();
+        await waitAiSummary(/در انتظار تأیید: ۸/);
+        const qAfterRun = await page.locator('#aiQList .q-block').count();
+        record(role, vp, 'admin-ai-queue-process', qAfterRun === 8 ? [] : ['تعداد سوال در انتظار بعد از پردازش دو کار: ' + qAfterRun]);
+        await snap(page, role, vp, 'admin-ai-queue-ready');
+
+        // تأیید یک سوال
+        await page.locator('#aiQList [data-action="ai-q-approve"]').first().click();
+        await waitAiSummary(/تأییدشده: ۳/);
+        const approveIssues = [];
+        if (!/در انتظار تأیید: ۷/.test(await page.locator('#aiQSummary').innerText())) approveIssues.push('شمارش در انتظار بعد از تأیید یکی کم نشد');
+        record(role, vp, 'admin-ai-approve-one', approveIssues);
+
+        // تأیید گروهی انتخاب‌شده‌ها
+        await page.locator('#aiQList [data-ai-pick]').first().check();
+        await page.locator('#aiApproveSelectedBtn').click();
+        await waitAiSummary(/تأییدشده: ۴/);
+        // رد گروهی انتخاب‌شده‌ها
+        await page.locator('#aiQList [data-ai-pick]').first().check();
+        page.once('dialog', (d) => d.accept());
+        await page.locator('#aiRejectSelectedBtn').click();
+        await waitAiSummary(/ردشده: ۲/);
+        const bulkIssues = [];
+        if (!/در انتظار تأیید: ۵/.test(await page.locator('#aiQSummary').innerText())) bulkIssues.push('شمارش در انتظار بعد از تأیید/رد گروهی درست نیست');
+        record(role, vp, 'admin-ai-bulk-review', bulkIssues);
+
+        // ویرایش سوال در مودال
+        await page.locator('#aiQList [data-action="ai-q-edit"]').first().click();
+        await page.waitForFunction(() => document.querySelector('#questionModal').classList.contains('open'));
+        const modalInfo = await page.evaluate(() => {
+          const modal = document.querySelector('#questionModal');
+          const sheet = modal.querySelector('.user-sheet');
+          const r = sheet.getBoundingClientRect();
+          return { overflow: document.body.style.overflow, focusIn: modal.contains(document.activeElement), left: r.left, right: r.right, vw: document.documentElement.clientWidth };
+        });
+        const editIssues = [];
+        if (modalInfo.overflow !== 'hidden') editIssues.push('اسکرول صفحه پشت مودال قفل نشد');
+        if (!modalInfo.focusIn) editIssues.push('فوکوس اولیه داخل مودال ویرایش سوال نیست');
+        if (modalInfo.left < -1 || modalInfo.right > modalInfo.vw + 1) editIssues.push('مودال ویرایش سوال بیرون از کادر صفحه است');
+        await page.fill('#qfQuestion', 'سوال ویرایش‌شده در تست مرورگر؟');
+        await page.fill('#qfExplanation', 'توضیح ویرایش‌شده در تست مرورگر');
+        await page.locator('#qfSaveBtn').click();
+        await page.waitForFunction(() => !document.querySelector('#questionModal').classList.contains('open'));
+        await page.waitForFunction(() => /سوال ویرایش‌شده در تست مرورگر؟/.test(document.querySelector('#aiQList').textContent || ''));
+        record(role, vp, 'admin-ai-edit-modal', editIssues);
+        // بستن مودال با Escape
+        await page.locator('#aiQList [data-action="ai-q-edit"]').first().click();
+        await page.waitForFunction(() => document.querySelector('#questionModal').classList.contains('open'));
+        await page.keyboard.press('Escape');
+        await page.waitForFunction(() => !document.querySelector('#questionModal').classList.contains('open'));
+        record(role, vp, 'admin-ai-edit-escape', []);
+
+        // تأیید همه در انتظار
+        page.once('dialog', (d) => d.accept());
+        await page.locator('#aiApproveAllBtn').click();
+        await waitAiSummary(/در انتظار تأیید: ۰/);
+        const allIssues = [];
+        if (!/سوالی در انتظار تأیید نیست/.test(await page.locator('#aiQList').innerText())) allIssues.push('پیام خالی بودن صف تأیید دیده نشد');
+        record(role, vp, 'admin-ai-approve-all', allIssues);
+
+        // ساخت سوال جدید از فرم: انتخاب تیم و درس و افزودن به صف
+        await page.selectOption('#aiTeamSelect', 'mlm');
+        await page.waitForFunction(() => !!document.querySelector('#aiItemSelect option[value="i-mlm-script"]'));
+        await page.selectOption('#aiItemSelect', 'i-mlm-script');
+        await page.fill('#aiCount', '2');
+        await page.locator('#aiGenerateBtn').click();
+        await page.waitForFunction(() => [...document.querySelectorAll('#aiQueueList .list-card')].some((c) => /دفترچه سناریو تماس\.pdf/.test(c.textContent) && /در انتظار/.test(c.textContent)));
+        await page.locator('#aiRunNowBtn').click();
+        await waitAiSummary(/در انتظار تأیید: ۲/);
+        const genIssues = [];
+        const newCardText = await page.locator('#aiQueueList .list-card').filter({ hasText: 'دفترچه سناریو تماس.pdf' }).first().innerText();
+        if (!/آماده/.test(newCardText)) genIssues.push('کار ساخته‌شده از فرم آماده نشد');
+        if (!/ساخته‌شده: ۲/.test(newCardText)) genIssues.push('تعداد سوال ساخته‌شده در صف دیده نشد');
+        record(role, vp, 'admin-ai-generate', genIssues);
+        await snap(page, role, vp, 'admin-ai-reviewed');
+
+        // تلاش دوباره برای کار خطا
+        await page.locator('#aiQueueList [data-action="ai-job-retry"]').first().click();
+        await page.waitForFunction(() => {
+          const c = [...document.querySelectorAll('#aiQueueList .list-card')].find((x) => /آموزش محاسبه خسارت/.test(x.textContent));
+          return c && /در انتظار/.test(c.textContent) && !/تلاش دوباره/.test(c.textContent);
+        });
+        record(role, vp, 'admin-ai-job-retry', []);
+
+        // حذف کلید: دکمه ساخت سوال غیرفعال و پیام روشن
+        page.once('dialog', (d) => d.accept());
+        await page.locator('#aiClearKeyBtn').click();
+        await page.waitForFunction(() => document.querySelector('#aiGenerateBtn').disabled && !document.querySelector('#aiNoKeyHint').hidden && /کلید ثبت نشده/.test(document.querySelector('#aiKeyStatus').textContent));
+        const noKeyIssues = [];
+        if (!(await page.locator('#aiRunNowBtn').isDisabled())) noKeyIssues.push('دکمه پردازش صف بدون کلید غیرفعال نشد');
+        if (!/هنوز کلیدی ثبت نشده/.test(await page.locator('#aiKeyHint').innerText())) noKeyIssues.push('پیام روشن نبودن کلید نمایش داده نشد');
+        record(role, vp, 'admin-ai-no-key', noKeyIssues);
+        await snap(page, role, vp, 'admin-ai-no-key');
+
+        // ثبت کلید جدید: کلید کامل هیچ‌جا در صفحه دیده نمی‌شود
+        const newKey = 'AIzaSyBrowserTestKey_1234567890';
+        await page.fill('#aiApiKey', newKey);
+        await page.locator('#aiSaveBtn').click();
+        await page.waitForFunction(() => !document.querySelector('#aiGenerateBtn').disabled && /کلید ثبت شده/.test(document.querySelector('#aiKeyStatus').textContent));
+        const keyIssues = [];
+        const aiText = await page.locator('#admin-ai').innerText();
+        if (aiText.includes(newKey)) keyIssues.push('کلید کامل در صفحه دیده شد');
+        if (!/••••7890/.test(await page.locator('#aiKeyHint').innerText())) keyIssues.push('راهنمای کلید ماسک‌شده به‌روز نشد');
+        if ((await page.inputValue('#aiApiKey')) !== '') keyIssues.push('مقدار کلید بعد از ذخیره در فرم ماند');
+        record(role, vp, 'admin-ai-key-save', keyIssues);
+        await snap(page, role, vp, 'admin-ai-default-2');
       }
 
       /* ---------- مرحله ۲: مودال ویرایش، جست‌وجو، فیلتر تیم و پیش‌نمایش ورود گروهی ---------- */
