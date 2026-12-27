@@ -6,8 +6,9 @@
   "scripts": {
     "preview": "node tools/build-preview.mjs",
     "check": "node tools/static-check.mjs",
-    "test": "node --test tests/server.test.js tests/preview-mock.test.js",
-    "test:browser": "node tests/browser-preview.mjs"
+    "test": "node --test tests/server.test.js tests/preview-mock.test.js tests/render-index.test.js tests/deploy.test.js",
+    "test:browser": "node tests/browser-preview.mjs",
+    "deploy": "node tools/deploy.mjs"
   },
   "devDependencies": {
     "playwright": "^1.66.1"

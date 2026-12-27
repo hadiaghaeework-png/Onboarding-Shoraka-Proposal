@@ -1,2 +1,5 @@
 node_modules/
 artifacts/
+.clasp.json
+.clasprc.json
+.clasp.deployment.json

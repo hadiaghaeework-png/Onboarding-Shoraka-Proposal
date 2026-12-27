@@ -65,8 +65,9 @@ class FakeSheet {
 }
 
 class FakeSpreadsheet {
-  constructor(id) { this.id = id; this.sheets = []; this.url = 'https://docs.google.com/spreadsheets/d/' + id; }
+  constructor(id, name) { this.id = id; this.name = name || ''; this.sheets = []; this.url = 'https://docs.google.com/spreadsheets/d/' + id; }
   getId() { return this.id; }
+  getName() { return this.name; }
   getUrl() { return this.url; }
   getSheets() {
     if (!this.sheets.length) this.sheets.push(new FakeSheet('Sheet1'));
@@ -74,6 +75,11 @@ class FakeSpreadsheet {
   }
   getSheetByName(name) { return this.sheets.find(function (s) { return s.name === name; }) || null; }
   insertSheet(name) { const s = new FakeSheet(name); s.sheetId = this.sheets.length; this.sheets.push(s); return s; }
+  deleteSheet(sheet) {
+    const i = this.sheets.indexOf(sheet);
+    if (i === -1) throw new Error('Sheet not found');
+    this.sheets.splice(i, 1);
+  }
 }
 
 class FakeIterator {
@@ -107,11 +113,15 @@ function makeDriveItem(drive, opts) {
       };
     },
     setTrashed: function (v) { this.trashed = !!v; return this; },
+    moveTo: function (folder) { item.parents = [folder.id]; return this; },
     getUrl: function () { return 'https://drive.google.com/open?id=' + this.id; }
   };
   if (opts.mimeType === 'application/vnd.google-apps.folder') {
     item.getFolders = function () {
       return new FakeIterator(drive.list().filter(function (x) { return x.mimeType === 'application/vnd.google-apps.folder' && x.parents.indexOf(item.id) !== -1; }));
+    };
+    item.createFolder = function (name) {
+      return drive.addFolder(name, item.id);
     };
     item.getFiles = function () {
       return new FakeIterator(drive.list().filter(function (x) { return x.mimeType !== 'application/vnd.google-apps.folder' && x.parents.indexOf(item.id) !== -1; }));
@@ -143,6 +153,11 @@ class FakeDrive {
     this.items.set(id, item);
     return item;
   }
+  getFoldersByName(name) {
+    return new FakeIterator(this.list().filter(function (x) {
+      return x.mimeType === 'application/vnd.google-apps.folder' && x.name === name;
+    }));
+  }
   addFile(name, mimeType, parentId, forcedId, size) {
     const id = forcedId || this.nextId('file');
     const item = makeDriveItem(this, { id: id, name: name, mimeType: mimeType, parents: parentId ? [parentId] : [], size: size || 1024 });
@@ -169,15 +184,19 @@ class FakeDrive {
   }
 }
 
-function createEnv() {
+function createEnv(options) {
+  const opts = options || {};
   const state = {
+    noApp: !!opts.noApp,
     sheets: new Map(),
     props: new Map(),
     cache: new Map(),
     drive: new FakeDrive(),
     emails: [],
     currentEmail: 'hadi@bimebazar.com',
-    lock: { locked: false, count: 0 }
+    lock: { locked: false, count: 0 },
+    htmlFail: '',
+    spreadsheetSeq: 0
   };
 
   const cacheService = {
@@ -192,9 +211,17 @@ function createEnv() {
   };
 
   const spreadsheetApp = {
-    create: function () { const ss = new FakeSpreadsheet('sheet' + (state.sheets.size + 1)); state.sheets.set(ss.getId(), ss); state.lastSpreadsheet = ss; return ss; },
+    create: function (name) {
+      state.spreadsheetSeq++;
+      const id = 'sheet' + state.spreadsheetSeq;
+      const ss = new FakeSpreadsheet(id, name || '');
+      state.sheets.set(id, ss);
+      state.lastSpreadsheet = ss;
+      state.drive.addFile(name || 'spreadsheet', 'application/vnd.google-apps.spreadsheet', null, id, 0);
+      return ss;
+    },
     openById: function (id) {
-      const ss = state.sheets.get(id) || state.lastSpreadsheet;
+      const ss = state.sheets.get(id);
       if (!ss) throw new Error('Spreadsheet not found: ' + id);
       return ss;
     }
@@ -202,7 +229,9 @@ function createEnv() {
 
   const driveApp = {
     getFileById: function (id) { return state.drive.getFileById(id); },
-    getFolderById: function (id) { return state.drive.getFolderById(id); }
+    getFolderById: function (id) { return state.drive.getFolderById(id); },
+    createFolder: function (name) { return state.drive.addFolder(name, null); },
+    getFoldersByName: function (name) { return state.drive.getFoldersByName(name); }
   };
 
   const session = {
@@ -262,6 +291,41 @@ function createEnv() {
 
   const scriptApp = { getService: function () { return { getUrl: function () { return 'https://script.google.com/macros/s/test/exec'; } }; } };
 
+  function wrapHtmlOutput(html) {
+    return {
+      content: String(html === null || html === undefined ? '' : html),
+      title: '',
+      getContent: function () { return this.content; },
+      setTitle: function (t) { this.title = t; return this; },
+      addMetaTag: function () { return this; }
+    };
+  }
+  function readHtmlFile(name) {
+    const file = path.join(ROOT, String(name) + '.html');
+    if (!fs.existsSync(file)) throw new Error('File not found: ' + name + '.html');
+    return fs.readFileSync(file, 'utf8');
+  }
+  const htmlService = {
+    createHtmlOutput: function (html) { return wrapHtmlOutput(html); },
+    createHtmlOutputFromFile: function (name) {
+      if (state.htmlFail === 'include') throw new Error('simulated include failure');
+      return wrapHtmlOutput(readHtmlFile(name));
+    },
+    createTemplateFromFile: function (name) {
+      return {
+        evaluate: function () {
+          if (state.htmlFail === 'evaluate') throw new Error('simulated template failure');
+          let html = readHtmlFile(name);
+          html = html.replace(/<\?!?=\s*include\(['"]([A-Za-z0-9_]+)['"]\);?\s*\?>/g, function (_, inc) {
+            if (state.htmlFail === 'include') throw new Error('simulated include failure');
+            return readHtmlFile(inc);
+          });
+          return wrapHtmlOutput(html);
+        }
+      };
+    }
+  };
+
   const sandbox = {
     console: console,
     CacheService: { getScriptCache: function () { return cacheService; } },
@@ -273,14 +337,14 @@ function createEnv() {
     Utilities: utilities,
     MailApp: mailApp,
     ScriptApp: scriptApp,
-    HtmlService: { createTemplateFromFile: function () { throw new Error('HtmlService در تست استفاده نمی‌شود'); } }
+    HtmlService: htmlService
   };
 
   const ctx = vm.createContext(sandbox);
-  const source = ['Code.gs', 'Auth.gs', 'Learning.gs', 'Admin.gs', 'Users.gs']
-    .map(function (f) { return fs.readFileSync(path.join(ROOT, f), 'utf8'); })
-    .join('\n');
-  vm.runInContext(source, ctx, { filename: 'server-bundle.js' });
+  const SERVER_FILES = ['Code.gs', 'Auth.gs', 'Learning.gs', 'AdminServer.gs', 'Users.gs'];
+  function serverSource() {
+    return SERVER_FILES.map(function (f) { return fs.readFileSync(path.join(ROOT, f), 'utf8'); }).join('\n');
+  }
 
   const raw = {};
   const TOKEN_FUNCS = ['getBootstrap', 'getHome', 'getLibraryPage', 'markViewed', 'getQuiz', 'submitQuiz',
@@ -289,15 +353,22 @@ function createEnv() {
     'getReports', 'getSession', 'doLogout', 'changePassword', 'getUserPassword', 'setUserPassword',
     'listUsers', 'generatePassword', 'previewUserImport', 'importUsers',
     'heartbeat', 'getExpertProfile', 'exportReports'];
-  TOKEN_FUNCS.forEach(function (name) {
-    if (typeof ctx[name] !== 'function') return;
-    raw[name] = ctx[name];
-    ctx[name] = function () {
-      const args = Array.prototype.slice.call(arguments);
-      return raw[name].apply(null, [state.currentToken || ''].concat(args));
-    };
-  });
-  raw.doLogin = ctx.doLogin;
+  function installWrappers() {
+    TOKEN_FUNCS.forEach(function (name) {
+      if (typeof ctx[name] !== 'function') return;
+      raw[name] = ctx[name];
+      ctx[name] = function () {
+        const args = Array.prototype.slice.call(arguments);
+        return raw[name].apply(null, [state.currentToken || ''].concat(args));
+      };
+    });
+    raw.doLogin = ctx.doLogin;
+  }
+  function loadAppFiles() {
+    vm.runInContext(serverSource(), ctx, { filename: 'server-bundle.js' });
+    installWrappers();
+  }
+  if (!state.noApp) loadAppFiles();
 
   function usernameFrom(identifier) {
     return String(identifier || '').trim().toLowerCase().split('@')[0];
@@ -316,6 +387,7 @@ function createEnv() {
     ctx: ctx,
     raw: raw,
     state: state,
+    loadAppFiles: loadAppFiles,
     drive: state.drive,
     get token() { return state.currentToken || ''; },
     setEmail: function (email) { buildSessionFor(email); },

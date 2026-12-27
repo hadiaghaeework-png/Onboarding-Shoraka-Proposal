@@ -1291,6 +1291,7 @@ function bindEvents() {
   /* ورود، خروج و تغییر پسورد */
   $('loginForm').addEventListener('submit', onLoginSubmit);
   $('toggleLoginPassword').addEventListener('click', toggleLoginPassword);
+  $('loginSetupRetryBtn').addEventListener('click', function () { location.reload(); });
   $('logoutBtn').addEventListener('click', logout);
   $('changePassForm').addEventListener('submit', onChangePassSubmit);
   $('cpCancel').addEventListener('click', logout);
@@ -1335,13 +1336,36 @@ function renderDemoAccounts() {
   }).join('');
 }
 
+function isSetupNeededMessage(msg) {
+  return String(msg || '').indexOf('SETUP_NEEDED:') === 0;
+}
+
+function cleanSetupMessage(msg) {
+  return String(msg || '').replace(/^SETUP_NEEDED:\s*/, '');
+}
+
+function showLoginSetup(msg) {
+  var box = $('loginSetup');
+  if (!box) return;
+  var text = $('loginSetupText');
+  if (msg) {
+    if (text) text.textContent = cleanSetupMessage(msg);
+    box.hidden = false;
+  } else {
+    if (text) text.textContent = '';
+    box.hidden = true;
+  }
+}
+
 function showLogin(msg) {
   var shell = $('appShell');
   if (shell) shell.hidden = true;
   var screen = $('loginScreen');
   if (screen) screen.hidden = false;
   $('changePassOverlay').classList.remove('open');
-  setLoginError(msg || '');
+  var setup = isSetupNeededMessage(msg);
+  setLoginError(setup ? '' : (msg || ''));
+  showLoginSetup(setup ? msg : '');
   setLoginLoading(false);
   $('loginPassword').value = '';
   renderDemoAccounts();
@@ -1376,6 +1400,7 @@ function enterApp() {
     setView('home');
   }).catch(function (e) {
     if (!readToken()) return;
+    if (e && e.setupNeeded) { showLogin(e.message); return; }
     showBanner('اتصال به سامانه ممکن نشد.', true);
     $('homeHeroText').textContent = 'بارگذاری اطلاعات ممکن نشد.';
     $('homeStats').innerHTML = '';
@@ -1419,7 +1444,13 @@ function onLoginSubmit(e) {
     afterLogin(res);
   }).catch(function (err) {
     setLoginLoading(false);
-    setLoginError(cleanServerMessage(err));
+    if (err && err.setupNeeded) {
+      setLoginError('');
+      showLoginSetup(err.message);
+    } else {
+      showLoginSetup('');
+      setLoginError(cleanServerMessage(err));
+    }
     $('loginPassword').value = '';
     $('loginPassword').focus();
   });
@@ -1478,6 +1509,7 @@ function logout() {
 }
 
 function bootAuth() {
+  window.__academyBooted = true;
   updateThemeUi();
   var token = readToken();
   if (!token) { showLogin(''); return; }

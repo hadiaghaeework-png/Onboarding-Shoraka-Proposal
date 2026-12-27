@@ -111,7 +111,9 @@ function handleAuthFailure(e) {
     if (typeof showLogin === 'function') showLogin('نشست شما منقضی شده است. دوباره وارد شوید.');
     return new Error('نشست شما منقضی شده است. دوباره وارد شوید.');
   }
-  return new Error(cleanServerMessage(e));
+  var err = new Error(cleanServerMessage(e));
+  err.setupNeeded = raw.indexOf('SETUP_NEEDED:') === 0;
+  return err;
 }
 
 /* ضربان حضور: هر ۶۰ ثانیه و فقط وقتی تب فعال است */
@@ -142,10 +144,18 @@ function callServer(fn) {
     });
   }
   return new Promise(function (resolve, reject) {
-    google.script.run
+    if (!window.google || !window.google.script || !window.google.script.run) {
+      reject(new Error('اتصال به سرور برنامه ممکن نشد. این صفحه را از داخل وب‌اپ پروژه باز کنید و دوباره تلاش کنید.'));
+      return;
+    }
+    var runner = google.script.run
       .withSuccessHandler(resolve)
-      .withFailureHandler(function (e) { reject(handleAuthFailure(e)); })
-      [fn].apply(null, args);
+      .withFailureHandler(function (e) { reject(handleAuthFailure(e)); });
+    if (typeof runner[fn] !== 'function') {
+      reject(new Error('تابع سرور پیدا نشد. صفحه را دوباره باز کنید.'));
+      return;
+    }
+    runner[fn].apply(null, args);
   });
 }
 

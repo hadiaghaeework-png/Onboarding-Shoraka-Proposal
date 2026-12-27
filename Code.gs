@@ -1,13 +1,17 @@
 /*******************************************************
  * آکادمی یادگیری بیمه‌بازار | هسته سرور
  *
- * فایل‌های سرور: Code.gs (هسته) ، Learning.gs (آزمون، مسیر، پیشرفت) ، Admin.gs (مدیریت و گزارش)
- * پیش از استقرار:
- *  ۱) در Project Settings > Script properties مقدار ROOT_FOLDER_ID و ADMIN_USERNAME و ADMIN_PASSWORD را بگذارید.
- *  ۲) تابع setupAcademy را یک بار اجرا کنید.
+ * فایل‌های سرور: Code.gs (هسته و راه‌اندازی) ، Auth.gs (احراز هویت) ، Learning.gs (آزمون، مسیر، پیشرفت) ،
+ * AdminServer.gs (مدیریت و گزارش) ، Users.gs (پنل کاربران)
+ * راه‌اندازی ساده:
+ *  ۱) پروژه Apps Script را بسازید و فایل‌ها را با clasp push (یا دستی) بریزید.
+ *  ۲) تابع setupAcademy را یک بار اجرا کنید؛ پوشه‌های درایو، شیت داده‌ها، برگ‌ها و کاربر مدیر را خودکار می‌سازد.
  *  ۳) وب‌اپ را با Execute as: User deploying the web app و Access: Anyone منتشر کنید.
  *  ۴) Advanced Drive API اختیاری است؛ در نبود آن از DriveApp استفاده می‌شود.
  * ورود فقط با یوزر و پسورد شیت Users است؛ لایه احراز هویت در Auth.gs است.
+ *
+ * اگر برنامه راه‌اندازی نشده باشد یا خطایی رخ دهد، doGet به‌جای صفحه سفید یک صفحه فارسی
+ * با راهنمای اجرای setupAcademy و دکمه «تلاش دوباره» نشان می‌دهد.
  *******************************************************/
 
 const CONFIG = {
@@ -41,6 +45,11 @@ const ATTEMPTS_HEADERS = ['Timestamp', 'Email', 'ItemId', 'ItemName', 'Score', '
 const USER_HEADERS = ['userId', 'fullName', 'username', 'passwordHash', 'passwordSalt', 'passwordEnc', 'role', 'teams', 'status', 'mustChangePassword', 'createdAt', 'lastLoginAt', 'lastSeenAt'];
 const PATH_HEADERS = ['TeamKey', 'ItemId', 'Order', 'Title', 'Required'];
 const VIEW_HEADERS = ['Email', 'ItemId', 'ViewedAt'];
+
+const SETUP_NEEDED_PREFIX = 'SETUP_NEEDED:';
+const ACADEMY_ROOT_NAME = 'آکادمی شوراکا';
+const ACADEMY_SPREADSHEET_NAME = 'داده‌های آکادمی شوراکا';
+const DEFAULT_ADMIN_USERNAME = 'admin';
 
 const ALLOWED_UPLOAD_MIMES = [
   'application/pdf',
@@ -145,15 +154,216 @@ function withLock_(fn) {
 /* ---------------- نقطه ورود ---------------- */
 
 function doGet() {
-  return HtmlService.createTemplateFromFile('Index')
-    .evaluate()
-    .setTitle('آکادمی یادگیری | بیمه‌بازار')
+  const title = 'آکادمی یادگیری | بیمه‌بازار';
+  let state = null;
+  try {
+    state = diagnoseSetup_();
+  } catch (e) {
+    logServerError_('doGet setup check', e);
+    return renderAcademyPage_(renderErrorPage_(e), title);
+  }
+  if (!state.ready) return renderAcademyPage_(renderSetupPage_(state), title);
+  try {
+    return HtmlService.createTemplateFromFile('Index')
+      .evaluate()
+      .setTitle(title)
+      .addMetaTag('viewport', 'width=device-width, initial-scale=1, viewport-fit=cover');
+  } catch (e) {
+    logServerError_('doGet render', e);
+    return renderAcademyPage_(renderErrorPage_(e), title);
+  }
+}
+
+function renderAcademyPage_(html, title) {
+  return HtmlService.createHtmlOutput(html)
+    .setTitle(title)
     .addMetaTag('viewport', 'width=device-width, initial-scale=1, viewport-fit=cover');
 }
 
+function logServerError_(where, error) {
+  try { console.error(where + ': ' + ((error && error.stack) || error)); } catch (e) { /* بی‌اثر */ }
+}
+
 function include(filename) {
-  if (!/^[A-Za-z0-9_]+$/.test(String(filename || ''))) throw new Error('نام فایل نامعتبر است.');
-  return HtmlService.createHtmlOutputFromFile(filename).getContent();
+  const name = String(filename || '');
+  if (!/^[A-Za-z0-9_]+$/.test(name)) throw new Error('نام فایل نامعتبر است.');
+  try {
+    return HtmlService.createHtmlOutputFromFile(name).getContent();
+  } catch (e) {
+    throw new Error('فایل ' + name + '.html در پروژه Apps Script پیدا نشد یا خوانده نشد. وجود فایل‌های Index، Styles، App و Admin را بررسی کنید.');
+  }
+}
+
+/* ---------------- راه‌اندازی، خودترمیمی و صفحه راهنما ---------------- */
+
+function setupNeeded_(detail) {
+  return new Error(SETUP_NEEDED_PREFIX + ' ' + (detail || 'راه‌اندازی اولیه انجام نشده است. تابع setupAcademy را یک بار در ویرایشگر Apps Script اجرا کنید و صفحه را دوباره باز کنید.'));
+}
+
+function isSetupNeededMessage_(msg) {
+  return String(msg || '').indexOf(SETUP_NEEDED_PREFIX) === 0;
+}
+
+function escapeHtml_(value) {
+  return String(value === null || value === undefined ? '' : value).replace(/[&<>"']/g, function (c) {
+    return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c];
+  });
+}
+
+function academyPageShell_(title, bodyHtml) {
+  return '<!DOCTYPE html><html lang="fa" dir="rtl"><head><meta charset="utf-8">' +
+    '<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">' +
+    '<meta name="theme-color" content="#5b4bff"><title>' + escapeHtml_(title) + '</title><style>' +
+    '*{box-sizing:border-box}html,body{margin:0;min-height:100%;font-family:Tahoma,"Segoe UI",system-ui,sans-serif;background:#f3f5fb;color:#141a2e;line-height:1.9}' +
+    'body{background-image:radial-gradient(900px 420px at 100% -10%,rgba(91,75,255,.14),transparent 60%),radial-gradient(700px 380px at -10% 20%,rgba(124,107,255,.12),transparent 60%);padding:24px 16px}' +
+    '.wrap{max-width:720px;margin:0 auto}' +
+    '.card{background:#fff;border:1px solid #e2e7f2;border-radius:22px;box-shadow:0 18px 44px rgba(31,42,80,.14);padding:26px 22px}' +
+    '.brand{display:flex;align-items:center;gap:12px;margin-bottom:18px}' +
+    '.mark{width:46px;height:46px;border-radius:14px;background:linear-gradient(135deg,#4b3fe4,#5b4bff 55%,#7c6bff);display:grid;place-items:center;color:#fff;font-size:22px;flex:none}' +
+    '.brand strong{display:block;font-size:16px}.brand small{display:block;color:#6b7590;font-size:12px}' +
+    'h1{font-size:21px;margin:0 0 8px;line-height:1.6}p{margin:0 0 12px;color:#3b4561;font-size:14px}' +
+    '.steps{margin:14px 0 18px;padding:0 20px 0 0;font-size:14px}.steps li{margin-bottom:8px}' +
+    '.check{list-style:none;margin:14px 0;padding:0;display:grid;gap:8px}' +
+    '.check li{display:flex;gap:10px;align-items:flex-start;background:#f7f8fd;border:1px solid #e2e7f2;border-radius:12px;padding:9px 12px;font-size:13px}' +
+    '.badge{flex:none;width:22px;height:22px;border-radius:50%;display:grid;place-items:center;font-size:12px;font-weight:700;margin-top:3px}' +
+    '.badge.ok{background:#dcf5e7;color:#0f8a4f}.badge.no{background:#fde7ea;color:#c62a3a}' +
+    '.check b{display:block;color:#141a2e;font-size:13px}.check span.check-text{display:block;color:#6b7590;font-size:12px;line-height:1.7}' +
+    '.actions{display:flex;flex-wrap:wrap;gap:10px;margin-top:18px}' +
+    'button,a.btn{font:inherit;font-weight:700;font-size:14px;min-height:46px;padding:0 20px;border-radius:13px;border:0;cursor:pointer;display:inline-flex;align-items:center;justify-content:center;text-decoration:none}' +
+    '.primary{background:#5b4bff;color:#fff}.primary:hover{background:#4b3fe4}' +
+    '.soft{background:#eef1fa;color:#141a2e;border:1px solid #cfd6e8}' +
+    '.note{font-size:12px;color:#6b7590;margin-top:14px}' +
+    'code{font-family:Consolas,monospace;direction:ltr;display:inline-block;background:#eef1fa;border-radius:6px;padding:1px 6px;font-size:12.5px}' +
+    'details{margin-top:14px;font-size:12px;color:#6b7590}summary{cursor:pointer}' +
+    'pre{white-space:pre-wrap;word-break:break-word;background:#f7f8fd;border:1px solid #e2e7f2;border-radius:10px;padding:10px;direction:ltr;text-align:left;font-size:12px}' +
+    '</style></head><body><div class="wrap"><div class="card">' +
+    '<div class="brand"><span class="mark">✦</span><div><strong>آکادمی شوراکا</strong><small>بیمه‌بازار</small></div></div>' +
+    bodyHtml + '<noscript><p class="note">برای تلاش دوباره، صفحه را در مرورگر خود باز کنید.</p></noscript>' +
+    '</div></div><script>(function(){var b=document.getElementById("retryBtn");if(b)b.addEventListener("click",function(){location.reload();});})();</script></body></html>';
+}
+
+function renderSetupPage_(state) {
+  const items = (state.items || []).map(function (it) {
+    return '<li><span class="badge ' + (it.ok ? 'ok' : 'no') + '">' + (it.ok ? '✓' : '✗') + '</span><span><b>' + escapeHtml_(it.title) + '</b><span class="check-text">' + escapeHtml_(it.text) + '</span></span></li>';
+  }).join('');
+  const body =
+    '<h1>برنامه هنوز راه‌اندازی نشده است</h1>' +
+    '<p>برای استفاده از آکادمی فقط یک بار تابع <code>setupAcademy</code> را در Apps Script اجرا کنید. این تابع شیت داده‌ها، برگ‌های لازم، پوشه‌های تیم و کاربر مدیر را خودکار می‌سازد.</p>' +
+    '<ul class="check">' + items + '</ul>' +
+    '<ol class="steps">' +
+    '<li>صفحه پروژه Apps Script را باز کنید (script.google.com).</li>' +
+    '<li>بالای صفحه، در لیست توابع، <code>setupAcademy</code> را انتخاب کنید و دکمه Run را بزنید.</li>' +
+    '<li>اگر پنجره اجازه گوگل باز شد، Allow را بزنید و صبر کنید تا پیام پایان کار را ببینید.</li>' +
+    '<li>به این صفحه برگردید و دکمه «تلاش دوباره» را بزنید.</li>' +
+    '</ol>' +
+    '<div class="actions"><button type="button" class="primary" id="retryBtn">تلاش دوباره</button>' +
+    (state.spreadsheetUrl ? '<a class="btn soft" href="' + escapeHtml_(state.spreadsheetUrl) + '" target="_blank" rel="noopener">باز کردن شیت داده‌ها</a>' : '') + '</div>' +
+    '<p class="note">پس از راه‌اندازی، ورود با مقدار ADMIN_USERNAME و ADMIN_PASSWORD انجام می‌شود. اگر این دو مقدار در Script Properties نبوده باشند، setupAcademy کاربر <code>admin</code> و یک پسورد موقت می‌سازد و در خروجی اجرا نشان می‌دهد.</p>';
+  return academyPageShell_('راه‌اندازی آکادمی شوراکا', body);
+}
+
+function renderErrorPage_(error) {
+  const detail = (error && error.message) ? error.message : String(error || '');
+  const body =
+    '<h1>باز کردن برنامه ممکن نشد</h1>' +
+    '<p>صفحه برنامه ساخته نشد. این مشکل معمولاً با بررسی فایل‌ها و اجرای دوباره <code>setupAcademy</code> برطرف می‌شود.</p>' +
+    '<ol class="steps">' +
+    '<li>در Apps Script بررسی کنید این فایل‌ها وجود داشته باشند: <code>Code.gs</code>، <code>Auth.gs</code>، <code>Learning.gs</code>، <code>AdminServer.gs</code>، <code>Users.gs</code>، <code>Index.html</code>، <code>Styles.html</code>، <code>App.html</code>، <code>Admin.html</code>.</li>' +
+    '<li>تابع <code>setupAcademy</code> را یک بار اجرا کنید.</li>' +
+    '<li>دوباره دکمه «تلاش دوباره» را بزنید.</li>' +
+    '</ol>' +
+    '<div class="actions"><button type="button" class="primary" id="retryBtn">تلاش دوباره</button></div>' +
+    (detail ? '<details><summary>جزئیات فنی خطا</summary><pre>' + escapeHtml_(detail) + '</pre></details>' : '');
+  return academyPageShell_('خطا در باز کردن آکادمی شوراکا', body);
+}
+
+function diagnoseSetup_() {
+  const cfg = getConfig_();
+  const items = [];
+  const state = { ready: false, items: items, spreadsheetId: '', spreadsheetUrl: '' };
+
+  let ss = null;
+  if (!cfg.SPREADSHEET_ID) {
+    items.push({ key: 'spreadsheet', ok: false, title: 'شیت داده‌ها', text: 'ساخته نشده است. setupAcademy آن را خودکار می‌سازد.' });
+  } else {
+    try {
+      ss = SpreadsheetApp.openById(cfg.SPREADSHEET_ID);
+      state.spreadsheetId = ss.getId();
+      try { state.spreadsheetUrl = ss.getUrl(); } catch (e) { state.spreadsheetUrl = ''; }
+      items.push({ key: 'spreadsheet', ok: true, title: 'شیت داده‌ها', text: 'وجود دارد.' });
+    } catch (e) {
+      items.push({ key: 'spreadsheet', ok: false, title: 'شیت داده‌ها', text: 'پیدا نشد یا باز نشد. setupAcademy دوباره آن را می‌سازد.' });
+    }
+  }
+
+  let usersOk = false;
+  let adminOk = false;
+  if (ss) {
+    try {
+      const users = ss.getSheetByName(cfg.USERS_SHEET);
+      if (!users || users.getLastRow() === 0) {
+        items.push({ key: 'users', ok: false, title: 'برگ کاربران', text: 'برگ Users وجود ندارد. setupAcademy آن را می‌سازد.' });
+      } else {
+        const rows = users.getDataRange().getValues();
+        const header = rows[0].map(function (h) { return String(h || '').trim(); });
+        usersOk = header[2] === 'username';
+        if (!usersOk) {
+          items.push({ key: 'users', ok: false, title: 'برگ کاربران', text: 'ستون‌های برگ Users با نسخه جدید هم‌خوان نیست. اگر داده مهمی ندارد، این برگ را پاک کنید و setupAcademy را دوباره اجرا کنید.' });
+        } else {
+          for (let i = 1; i < rows.length; i++) {
+            const role = String(rows[i][6] || '').trim();
+            const status = String(rows[i][8] || 'active').trim().toLowerCase();
+            if (role === 'admin' && status !== 'disabled') { adminOk = true; break; }
+          }
+          items.push({ key: 'admin', ok: adminOk, title: 'کاربر مدیر', text: adminOk ? 'ساخته شده است.' : 'هنوز ساخته نشده است. setupAcademy آن را از ADMIN_USERNAME و ADMIN_PASSWORD می‌سازد.' });
+        }
+      }
+    } catch (e) {
+      items.push({ key: 'users', ok: false, title: 'برگ کاربران', text: 'خواندن برگ Users ممکن نشد.' });
+    }
+  }
+
+  let folderOk = false;
+  if (!cfg.ROOT_FOLDER_ID) {
+    items.push({ key: 'folder', ok: false, title: 'پوشه تیم‌ها', text: 'ساخته نشده است. setupAcademy آن را در گوگل‌درایو می‌سازد.' });
+  } else {
+    try {
+      const root = DriveApp.getFolderById(cfg.ROOT_FOLDER_ID);
+      const names = [];
+      const it = root.getFolders();
+      while (it.hasNext()) names.push(String(it.next().getName()).toLowerCase());
+      const missing = TEAM_CONFIG.filter(function (team) {
+        return !team.aliases.some(function (a) { return names.indexOf(String(a).toLowerCase()) !== -1; });
+      });
+      folderOk = missing.length === 0;
+      items.push({ key: 'folder', ok: folderOk, title: 'پوشه تیم‌ها', text: folderOk ? 'هر چهار پوشه تیم وجود دارند.' : 'بعضی پوشه‌های تیم وجود ندارند. setupAcademy آن‌ها را خودکار می‌سازد.' });
+    } catch (e) {
+      items.push({ key: 'folder', ok: false, title: 'پوشه تیم‌ها', text: 'پوشه اصلی درایو پیدا نشد یا قابل دسترسی نیست. setupAcademy دوباره آن را می‌سازد.' });
+    }
+  }
+
+  // اگر شیت و برگ کاربران سالم است، برگ‌های دیگر را همین حالا بساز (خودترمیمی بدون خطا).
+  if (ss && usersOk) {
+    try {
+      academySheetSpecs_().forEach(function (spec) { ensureSheetOn_(ss, spec.name, spec.headers); });
+    } catch (e) { /* setupAcademy دوباره درست می‌کند */ }
+  }
+
+  state.ready = !!(ss && usersOk && adminOk && folderOk);
+  return state;
+}
+
+function assertAcademyReady_() {
+  const cfg = getConfig_();
+  if (!cfg.SPREADSHEET_ID) throw setupNeeded_('شیت داده‌ها هنوز ساخته نشده است. تابع setupAcademy را یک بار اجرا کنید.');
+  let ss;
+  try { ss = SpreadsheetApp.openById(cfg.SPREADSHEET_ID); }
+  catch (e) { throw setupNeeded_('شیت داده‌ها پیدا نشد. تابع setupAcademy را یک بار اجرا کنید.'); }
+  const users = ss.getSheetByName(cfg.USERS_SHEET);
+  if (!users || users.getLastRow() < 2) throw setupNeeded_('هنوز کاربر مدیری ساخته نشده است. تابع setupAcademy را یک بار اجرا کنید.');
+  const header = users.getRange(1, 1, 1, USER_HEADERS.length).getValues()[0].map(function (h) { return String(h || '').trim(); });
+  if (header[2] !== 'username') throw setupNeeded_('برگ Users با نسخه جدید هم‌خوان نیست. اگر داده مهمی ندارد، آن را پاک کنید و setupAcademy را دوباره اجرا کنید.');
+  return true;
 }
 
 /* ---------------- کش ---------------- */
@@ -177,55 +387,166 @@ function cacheRemove_(keys) {
 
 /* ---------------- شیت‌ها ---------------- */
 
-function setupAcademy() {
+function academySheetSpecs_() {
   const cfg = getConfig_();
-  let ss;
-  if (cfg.SPREADSHEET_ID) {
-    ss = SpreadsheetApp.openById(cfg.SPREADSHEET_ID);
-  } else {
-    ss = SpreadsheetApp.create('داده‌های آکادمی یادگیری');
-    PropertiesService.getScriptProperties().setProperty('ACADEMY_SPREADSHEET_ID', ss.getId());
+  return [
+    { name: cfg.QUIZ_SHEET, headers: QUIZ_HEADERS },
+    { name: cfg.ATTEMPTS_SHEET, headers: ATTEMPTS_HEADERS },
+    { name: cfg.PATHS_SHEET, headers: PATH_HEADERS },
+    { name: cfg.VIEWS_SHEET, headers: VIEW_HEADERS },
+    { name: cfg.ATTEMPTS_ARCHIVE_SHEET, headers: ATTEMPTS_HEADERS },
+    { name: cfg.USERS_SHEET, headers: USER_HEADERS }
+  ];
+}
+
+function sheetHeadersFor_(name) {
+  const found = academySheetSpecs_().filter(function (spec) { return spec.name === name; })[0];
+  return found ? found.headers : [];
+}
+
+function findFolderByName_(name) {
+  try {
+    const it = DriveApp.getFoldersByName(name);
+    if (it && it.hasNext()) return it.next();
+  } catch (e) { /* بی‌اثر */ }
+  return null;
+}
+
+function ensureRootFolder_() {
+  const props = PropertiesService.getScriptProperties();
+  const cfg = getConfig_();
+  let root = null;
+  if (cfg.ROOT_FOLDER_ID) {
+    try { root = DriveApp.getFolderById(cfg.ROOT_FOLDER_ID); } catch (e) { root = null; }
+  }
+  if (!root) root = findFolderByName_(ACADEMY_ROOT_NAME);
+  if (!root) root = DriveApp.createFolder(ACADEMY_ROOT_NAME);
+  if (props.getProperty('ROOT_FOLDER_ID') !== root.getId()) {
+    props.setProperty('ROOT_FOLDER_ID', root.getId());
     _cfgMemo = null;
   }
+  const existing = {};
+  try {
+    const it = root.getFolders();
+    while (it.hasNext()) {
+      const f = it.next();
+      existing[String(f.getName()).toLowerCase()] = true;
+    }
+  } catch (e) { /* بی‌اثر */ }
+  TEAM_CONFIG.forEach(function (team) {
+    const found = team.aliases.some(function (a) { return !!existing[String(a).toLowerCase()]; });
+    if (!found) {
+      try {
+        root.createFolder(team.name);
+        existing[String(team.name).toLowerCase()] = true;
+      } catch (e) { /* در اجرای بعدی */ }
+    }
+  });
+  return root;
+}
 
-  ensureSheetOn_(ss, cfg.QUIZ_SHEET, QUIZ_HEADERS);
-  ensureSheetOn_(ss, cfg.ATTEMPTS_SHEET, ATTEMPTS_HEADERS);
-  ensureSheetOn_(ss, cfg.PATHS_SHEET, PATH_HEADERS);
-  ensureSheetOn_(ss, cfg.VIEWS_SHEET, VIEW_HEADERS);
-  ensureSheetOn_(ss, cfg.ATTEMPTS_ARCHIVE_SHEET, ATTEMPTS_HEADERS);
-
-  const users = ensureSheetOn_(ss, cfg.USERS_SHEET, USER_HEADERS);
-  // به‌روزرسانی سرستون شیت قدیمی Users (نسخه قبل از ورود با یوزر و پسورد)
-  const headerNow = users.getRange(1, 1, 1, USER_HEADERS.length).getValues()[0].map(function (h) { return String(h || '').trim(); });
-  if (headerNow.join('|') !== USER_HEADERS.join('|')) {
-    users.getRange(1, 1, 1, USER_HEADERS.length).setValues([USER_HEADERS]);
+function ensureAcademySpreadsheet_(root) {
+  const props = PropertiesService.getScriptProperties();
+  const cfg = getConfig_();
+  let ss = null;
+  let created = false;
+  if (cfg.SPREADSHEET_ID) {
+    try { ss = SpreadsheetApp.openById(cfg.SPREADSHEET_ID); } catch (e) { ss = null; }
   }
+  if (!ss) {
+    ss = SpreadsheetApp.create(ACADEMY_SPREADSHEET_NAME);
+    created = true;
+    props.setProperty('ACADEMY_SPREADSHEET_ID', ss.getId());
+    _cfgMemo = null;
+  }
+  if (created && root) {
+    try { DriveApp.getFileById(ss.getId()).moveTo(root); } catch (e) { /* در ریشه درایو می‌ماند */ }
+  }
+  return { ss: ss, created: created };
+}
+
+function removeEmptyDefaultSheets_(ss) {
+  try {
+    const keep = academySheetSpecs_().map(function (spec) { return spec.name; });
+    ss.getSheets().forEach(function (sh) {
+      if (keep.indexOf(sh.getName()) === -1 && sh.getLastRow() === 0) {
+        try { ss.deleteSheet(sh); } catch (e) { /* بی‌اثر */ }
+      }
+    });
+  } catch (e) { /* بی‌اثر */ }
+}
+
+function ensureAcademySheets_(ss) {
+  academySheetSpecs_().forEach(function (spec) {
+    ensureSheetOn_(ss, spec.name, spec.headers);
+  });
+}
+
+function setupAcademy() {
+  const root = ensureRootFolder_();
+  const made = ensureAcademySpreadsheet_(root);
+  const ss = made.ss;
+  ensureAcademySheets_(ss);
+  if (made.created) removeEmptyDefaultSheets_(ss);
   ensurePasswordKey_();
   invalidateUsersCache_();
-  const admin = setupInitialAdmin_();
-
   cacheRemove_(['quizmeta_v1', 'paths_v1']);
+  const admin = setupInitialAdmin_();
+  const adminNote = admin.created
+    ? (admin.generatedPassword
+      ? ' کاربر مدیر ' + admin.username + ' ساخته شد. پسورد موقت: ' + admin.password + ' (در اولین ورود باید عوض شود).'
+      : ' کاربر مدیر ' + admin.username + ' ساخته شد و باید پسورد اولیه را در اولین ورود عوض کند.')
+    : ' کاربر مدیر ' + admin.username + ' از قبل وجود دارد.';
+  const message = 'ساختار داده‌های آکادمی آماده شد.' + adminNote + ' نشانی شیت: ' + ss.getUrl();
+  try { console.log(message); } catch (e) { /* بی‌اثر */ }
   return {
     ok: true,
     spreadsheetUrl: ss.getUrl(),
+    spreadsheetId: ss.getId(),
+    rootFolderId: root.getId(),
     adminUsername: admin.username,
     adminCreated: admin.created,
-    message: 'ساختار داده‌های آکادمی آماده شد.' + (admin.created
-      ? ' کاربر مدیر ' + admin.username + ' ساخته شد و باید پسورد اولیه را در اولین ورود عوض کند.'
-      : ' کاربر مدیر ' + admin.username + ' از قبل وجود دارد.')
+    adminPassword: (admin.created && admin.generatedPassword) ? admin.password : '',
+    message: message
   };
 }
 
 function ensureSheetOn_(ss, name, headers) {
-  const sheet = ss.getSheetByName(name) || ss.insertSheet(name);
-  if (sheet.getLastRow() === 0) sheet.appendRow(headers);
+  let sheet = ss.getSheetByName(name);
+  if (!sheet) sheet = ss.insertSheet(name);
+  const list = headers || [];
+  if (!list.length) return sheet;
+  if (sheet.getLastRow() === 0) {
+    sheet.getRange(1, 1, 1, list.length).setValues([list]);
+    return sheet;
+  }
+  // سرستون‌ها و داده‌های موجود هرگز بازنویسی نمی‌شوند؛ فقط خانه‌های خالی سرستون پر می‌شود.
+  const current = sheet.getRange(1, 1, 1, list.length).getValues()[0].map(function (h) {
+    return String(h === null || h === undefined ? '' : h).trim();
+  });
+  let changed = false;
+  for (let i = 0; i < list.length; i++) {
+    if (!current[i]) { current[i] = list[i]; changed = true; }
+  }
+  if (changed) sheet.getRange(1, 1, 1, list.length).setValues([current]);
   return sheet;
 }
 
 function getSpreadsheet_() {
-  const id = getConfig_().SPREADSHEET_ID;
-  if (!id) throw new Error('ابتدا تابع setupAcademy را اجرا کنید.');
-  return SpreadsheetApp.openById(id);
+  const cfg = getConfig_();
+  let ss = null;
+  if (cfg.SPREADSHEET_ID) {
+    try { ss = SpreadsheetApp.openById(cfg.SPREADSHEET_ID); } catch (e) { ss = null; /* شیت حذف شده؛ از نو ساخته می‌شود */ }
+  }
+  if (ss) {
+    ensureAcademySheets_(ss);
+    return ss;
+  }
+  const root = ensureRootFolder_();
+  const made = ensureAcademySpreadsheet_(root);
+  ensureAcademySheets_(made.ss);
+  if (made.created) removeEmptyDefaultSheets_(made.ss);
+  return made.ss;
 }
 
 function ensureSheet_(name, headers) {
@@ -417,10 +738,18 @@ function mapDriveResult_(f) {
   };
 }
 
-function allTeamFolders_() {
+function getRootFolderMeta_() {
   const cfg = getConfig_();
-  if (!cfg.ROOT_FOLDER_ID) throw new Error('شناسه پوشه اصلی تنظیم نشده است. آن را در تنظیمات پروژه بگذارید.');
-  const folders = listChildFolders_(cfg.ROOT_FOLDER_ID);
+  if (cfg.ROOT_FOLDER_ID) {
+    try { return driveGetMeta_(cfg.ROOT_FOLDER_ID); } catch (e) { /* پوشه حذف شده؛ دوباره ساخته می‌شود */ }
+  }
+  const root = ensureRootFolder_();
+  return { id: root.getId(), name: root.getName(), mimeType: FOLDER_MIME, parents: [] };
+}
+
+function allTeamFolders_() {
+  const root = getRootFolderMeta_();
+  const folders = listChildFolders_(root.id);
   return TEAM_CONFIG.map(function (team) {
     const folder = folders.find(function (f) {
       return team.aliases.some(function (alias) { return String(f.name).toLowerCase() === alias.toLowerCase(); });

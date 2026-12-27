@@ -1,5 +1,5 @@
 /**
- * تست واحد توابع سرور (Code.gs، Learning.gs، Admin.gs) با Node.
+ * تست واحد توابع سرور (Code.gs، Learning.gs، AdminServer.gs) با Node.
  * اجرا: node --test tests/
  */
 'use strict';
@@ -87,16 +87,300 @@ test('اعتبارسنجی سوال‌های آزمون', function () {
 
 /* ---------------- هویت و دسترسی ---------------- */
 
-test('setupAcademy شش شیت و یک مدیر می‌سازد و دوباره مدیر تکراری نمی‌گذارد', function () {
+/* ---------------- راه‌اندازی خودکار و صفحه خطا ---------------- */
+
+const USER_HEADERS = ['userId', 'fullName', 'username', 'passwordHash', 'passwordSalt', 'passwordEnc', 'role', 'teams', 'status', 'mustChangePassword', 'createdAt', 'lastLoginAt', 'lastSeenAt'];
+const SHEET_HEADERS = {
+  Quizzes: ['ItemId', 'ItemName', 'QuestionsJSON', 'PassScore', 'Active'],
+  Attempts: ['Timestamp', 'Email', 'ItemId', 'ItemName', 'Score', 'Passed', 'AnswersJSON'],
+  Paths: ['TeamKey', 'ItemId', 'Order', 'Title', 'Required'],
+  Views: ['Email', 'ItemId', 'ViewedAt'],
+  AttemptsArchive: ['Timestamp', 'Email', 'ItemId', 'ItemName', 'Score', 'Passed', 'AnswersJSON'],
+  Users: USER_HEADERS
+};
+
+function headersOf(env, sheetName) {
+  const sheet = env.sheet(sheetName);
+  const len = SHEET_HEADERS[sheetName].length;
+  return sheet.getRange(1, 1, 1, len).getValues()[0].join('|');
+}
+
+function teamFolderNames(env, rootId) {
+  const root = env.drive.getFolderById(rootId);
+  const names = [];
+  const it = root.getFolders();
+  while (it.hasNext()) names.push(it.next().getName());
+  return names;
+}
+
+test('setupAcademy روی محیط خالی: پوشه‌ها، شیت، برگ‌ها، مدیر و کلید رمز را خودکار می‌سازد', function () {
   const env = createEnv();
-  env.setup();
-  const ss = env.state.lastSpreadsheet;
-  ['Users', 'Quizzes', 'Attempts', 'Paths', 'Views', 'AttemptsArchive'].forEach(function (name) {
-    assert.ok(ss.getSheetByName(name), 'شیت ' + name);
+  // نه شیتی هست، نه پوشه‌ای، نه Script Property
+  const res = env.ctx.setupAcademy();
+  assert.equal(res.ok, true);
+  assert.match(res.spreadsheetUrl, /^https:\/\/docs\.google\.com\/spreadsheets\/d\//);
+  assert.equal(env.getProp('ACADEMY_SPREADSHEET_ID'), res.spreadsheetId);
+  assert.equal(env.getProp('ROOT_FOLDER_ID'), res.rootFolderId);
+  assert.ok(env.getProp('PASSWORD_ENC_KEY'));
+  assert.equal(env.state.sheets.size, 1, 'فقط یک شیت داده ساخته می‌شود');
+
+  const root = env.drive.getFolderById(res.rootFolderId);
+  assert.equal(root.getName(), 'آکادمی شوراکا');
+  const folders = teamFolderNames(env, res.rootFolderId);
+  ['Account', 'MLM', 'BNPL', 'Tele Sales'].forEach(function (name) {
+    assert.ok(folders.indexOf(name) !== -1, 'پوشه تیم ' + name);
   });
+  assert.equal(env.drive.getFileById(res.spreadsheetId).parents[0], res.rootFolderId, 'شیت داخل پوشه اصلی ساخته می‌شود');
+
+  const ss = env.state.sheets.get(res.spreadsheetId);
+  assert.ok(ss);
+  Object.keys(SHEET_HEADERS).forEach(function (name) {
+    assert.ok(ss.getSheetByName(name), 'برگ ' + name);
+    assert.equal(headersOf(env, name), SHEET_HEADERS[name].join('|'), 'سرستون‌های ' + name);
+  });
+
+  // بدون ADMIN_USERNAME/ADMIN_PASSWORD: کاربر admin و پسورد موقت ساخته می‌شود
+  assert.equal(res.adminUsername, 'admin');
+  assert.equal(res.adminCreated, true);
+  assert.ok(res.adminPassword && res.adminPassword.length >= 8);
+  assert.match(res.adminPassword, /[a-z]/);
+  assert.match(res.adminPassword, /[0-9]/);
+  assert.equal(env.getProp('ADMIN_USERNAME'), 'admin');
+  assert.equal(env.getProp('ADMIN_PASSWORD'), res.adminPassword);
+  assert.match(res.message, /پسورد موقت/);
   assert.equal(env.sheet('Users').getLastRow(), 2); // سرستون + مدیر
-  env.ctx.setupAcademy();
-  assert.equal(env.sheet('Users').getLastRow(), 2);
+
+  const login = env.raw.doLogin('admin', res.adminPassword);
+  assert.equal(login.user.role, 'admin');
+  assert.equal(login.user.username, 'admin');
+  assert.equal(login.mustChangePassword, true);
+  assert.deepEqual(Array.from(login.user.teams), ['account', 'mlm', 'bnpl', 'telesales']);
+});
+
+test('setupAcademy با ADMIN_USERNAME/ADMIN_PASSWORD از Script Properties همان‌ها را استفاده می‌کند', function () {
+  const env = createEnv();
+  env.setProp('ADMIN_USERNAME', 'hadi');
+  env.setProp('ADMIN_PASSWORD', 'Admin@12345');
+  const res = env.ctx.setupAcademy();
+  assert.equal(res.adminUsername, 'hadi');
+  assert.equal(res.adminCreated, true);
+  assert.equal(res.adminPassword, '');
+  assert.match(res.message, /کاربر مدیر hadi ساخته شد/);
+  assert.equal(env.raw.doLogin('hadi', 'Admin@12345').user.role, 'admin');
+  // پسورد ضعیف از Script Properties رد می‌شود
+  const env2 = createEnv();
+  env2.setProp('ADMIN_USERNAME', 'hadi');
+  env2.setProp('ADMIN_PASSWORD', 'weak');
+  assert.match(codeOf(function () { env2.ctx.setupAcademy(); }), /ADMIN_PASSWORD|پسورد/);
+});
+
+test('اجرای دوباره setupAcademy بی‌خطر است و داده‌ها، مدیر و Script Properties را خراب نمی‌کند', function () {
+  const env = createEnv();
+  const first = env.ctx.setupAcademy();
+  const login = env.raw.doLogin('admin', first.adminPassword);
+  env.raw.changePassword(login.token, first.adminPassword, 'Owner@12345');
+
+  // داده نمونه: کاربر، آزمون، تلاش، بازدید و مسیر
+  const folders = teamFolderNames(env, first.rootFolderId);
+  assert.ok(folders.length >= 4);
+  const root = env.drive.getFolderById(first.rootFolderId);
+  let accountId = '';
+  const it = root.getFolders();
+  while (it.hasNext()) { const f = it.next(); if (f.getName() === 'Account') accountId = f.getId(); }
+  env.drive.addFile('راهنمای شروع.pdf', 'application/pdf', accountId, 'acctFile0001', 1024);
+  env.addUser('sara', 'سارا', 'learner', ['account', 'mlm'], true, 'Pass@1234');
+  env.addQuiz('acctFile0001', 'آزمون راهنما', QUESTIONS, 70, true);
+  env.setEmail('sara');
+  env.ctx.submitQuiz('acctFile0001', [0, 1, 0, 1]);
+  env.ctx.markViewed('acctFile0001');
+
+  const before = {};
+  const rowsBefore = {};
+  ['Users', 'Quizzes', 'Attempts', 'Paths', 'Views', 'AttemptsArchive'].forEach(function (name) {
+    rowsBefore[name] = env.sheet(name).getDataRange().getValues();
+  });
+  ['ROOT_FOLDER_ID', 'ACADEMY_SPREADSHEET_ID', 'PASSWORD_ENC_KEY', 'ADMIN_USERNAME', 'ADMIN_PASSWORD'].forEach(function (key) {
+    before[key] = env.getProp(key);
+  });
+
+  const second = env.ctx.setupAcademy();
+  assert.equal(second.ok, true);
+  assert.equal(second.adminCreated, false, 'مدیر تکراری ساخته نمی‌شود');
+  assert.equal(second.adminUsername, 'admin');
+  assert.equal(second.adminPassword, '');
+  assert.match(second.message, /از قبل وجود دارد/);
+  assert.equal(second.spreadsheetId, first.spreadsheetId);
+  assert.equal(second.rootFolderId, first.rootFolderId);
+  assert.equal(env.state.sheets.size, 1, 'شیت دوم ساخته نمی‌شود');
+  assert.equal(env.drive.getFolderById(first.rootFolderId).getFolders().hasNext(), true);
+  assert.equal(teamFolderNames(env, first.rootFolderId).length, 4, 'پوشه تکراری ساخته نمی‌شود');
+  Object.keys(before).forEach(function (key) {
+    assert.equal(env.getProp(key), before[key], 'Script Property ' + key + ' عوض نمی‌شود');
+  });
+  Object.keys(rowsBefore).forEach(function (name) {
+    assert.deepEqual(env.sheet(name).getDataRange().getValues(), rowsBefore[name], 'داده‌های ' + name + ' دست‌نخورده می‌مانند');
+  });
+  assert.equal(env.sheet('Users').getLastRow(), 3); // سرستون + مدیر + سارا
+  env.raw.doLogin('admin', 'Owner@12345');
+  env.raw.doLogin('sara', 'Pass@1234');
+});
+
+test('ورود قبل از راه‌اندازی پیام روشن SETUP_NEEDED می‌دهد و شیت خالی نمی‌سازد', function () {
+  const env = createEnv();
+  assert.match(codeOf(function () { env.raw.doLogin('admin', 'Admin@12345'); }), /^SETUP_NEEDED:/);
+  assert.equal(env.state.sheets.size, 0, 'ورود ناموفق نباید شیت بسازد');
+  // شیت هست ولی مدیر ساخته نشده
+  const env2 = createEnv();
+  env2.setProp('ADMIN_USERNAME', 'hadi');
+  env2.setProp('ADMIN_PASSWORD', '');
+  env2.ctx.setupAcademy();
+  const env3 = createEnv();
+  const ss = env3.ctx.getSpreadsheet_(); // خودترمیمی: شیت و برگ‌ها ساخته می‌شوند
+  assert.ok(ss.getSheetByName('Users'));
+  env3.setProp('ACADEMY_SPREADSHEET_ID', ss.getId());
+  assert.equal(env3.ctx.getSpreadsheet_().getId(), ss.getId());
+  assert.match(codeOf(function () { env3.raw.doLogin('admin', 'Admin@12345'); }), /^SETUP_NEEDED:/);
+});
+
+test('نبود شیت: doGet صفحه راهنمای فارسی با دکمه تلاش دوباره نشان می‌دهد، نه صفحه سفید', function () {
+  const env = createEnv();
+  const out = env.ctx.doGet();
+  const html = out.getContent();
+  assert.ok(html.length > 500, 'صفحه خروجی نباید خالی باشد');
+  assert.match(html, /dir="rtl"/);
+  assert.match(html, /<html lang="fa"/);
+  assert.match(html, /هنوز راه‌اندازی نشده است/);
+  assert.match(html, /setupAcademy/);
+  assert.match(html, /تلاش دوباره/);
+  assert.match(html, /id="retryBtn"/);
+  assert.match(html, /location\.reload\(\)/);
+  assert.equal(html.indexOf('id="loginScreen"') === -1, true, 'صفحه راه‌اندازی نباید صفحه ورود ناقص نشان دهد');
+  assert.match(out.title, /آکادمی/);
+  assert.equal(env.state.sheets.size, 0, 'doGet در حالت نبود شیت نباید چیزی بسازد');
+  // اگر فقط برگ مدیر ناقص باشد هم صفحه راهنما با همان مورد نشان داده می‌شود
+  const env2 = createEnv();
+  env2.setProp('ADMIN_USERNAME', 'hadi');
+  env2.setProp('ADMIN_PASSWORD', 'Admin@12345');
+  env2.ctx.setupAcademy();
+  const ss = env2.state.sheets.get(env2.getProp('ACADEMY_SPREADSHEET_ID'));
+  ss.deleteSheet(ss.getSheetByName('Paths'));
+  const ready = env2.ctx.doGet().getContent();
+  assert.match(ready, /id="loginScreen"/, 'برگ ناقص خودکار ساخته می‌شود و برنامه باز می‌شود');
+  assert.ok(ss.getSheetByName('Paths'), 'برگ Paths در doGet خودکار ساخته شد');
+  // نبود کاربر مدیر: صفحه راهنما با مورد کاربر مدیر
+  const users = ss.getSheetByName('Users');
+  for (let r = users.getLastRow(); r >= 2; r--) users.deleteRow(r);
+  const setupHtml = env2.ctx.doGet().getContent();
+  assert.match(setupHtml, /هنوز راه‌اندازی نشده است/);
+  assert.match(setupHtml, /کاربر مدیر/);
+});
+
+test('خطای doGet، include یا قالب: صفحه خطای فارسی با تلاش دوباره به‌جای صفحه سفید', function () {
+  const env = world();
+  const ok = env.ctx.doGet().getContent();
+  assert.match(ok, /id="loginScreen"/);
+  assert.match(ok, /id="bootError"/);
+  assert.match(ok, /id="loginSetup"/);
+  assert.equal(/<\?/.test(ok), false);
+
+  env.state.htmlFail = 'include';
+  const badInclude = env.ctx.doGet().getContent();
+  assert.match(badInclude, /باز کردن برنامه ممکن نشد/);
+  assert.match(badInclude, /setupAcademy/);
+  assert.match(badInclude, /id="retryBtn"/);
+  assert.equal(badInclude.indexOf('id="loginScreen"') === -1, true);
+  assert.ok(badInclude.replace(/<[^>]+>/g, '').trim().length > 80, 'صفحه خطا خالی نیست');
+
+  env.state.htmlFail = 'evaluate';
+  const badTemplate = env.ctx.doGet().getContent();
+  assert.match(badTemplate, /باز کردن برنامه ممکن نشد/);
+  assert.match(badTemplate, /جزئیات فنی خطا/);
+  assert.match(badTemplate, /simulated template failure/);
+  assert.match(badTemplate, /id="retryBtn"/);
+  assert.equal(badTemplate.indexOf('AdminServer.gs') !== -1, true, 'راهنمای نام فایل‌ها با نام جدید');
+  assert.equal(badTemplate.indexOf('Admin.gs<') === -1, true);
+});
+
+test('نبود یک برگ: توابع سرور برگ را خودکار با سرستون درست می‌سازند و شیت داده را هم دوباره می‌سازند', function () {
+  const env = world();
+  const ss = env.state.lastSpreadsheet;
+  ['Quizzes', 'Attempts', 'Paths', 'Views', 'AttemptsArchive'].forEach(function (name) {
+    ss.deleteSheet(ss.getSheetByName(name));
+  });
+  env.setEmail(ADMIN);
+  const adm = env.ctx.getAdminData();
+  assert.equal(adm.quizzes.length, 0);
+  ['Quizzes', 'Attempts', 'Paths', 'Views', 'AttemptsArchive'].forEach(function (name) {
+    assert.ok(env.sheet(name), 'برگ ' + name + ' خودکار ساخته شد');
+    assert.equal(headersOf(env, name), SHEET_HEADERS[name].join('|'));
+  });
+  env.ctx.saveQuiz({ itemId: 'acctFile0001', itemName: 'آزمون تازه', questions: QUESTIONS });
+  assert.equal(env.sheet('Quizzes').getLastRow(), 2);
+  env.setEmail(SARA);
+  assert.ok(env.ctx.getHome());
+  env.ctx.markViewed('acctFile0001');
+  assert.equal(env.sheet('Views').getLastRow(), 2);
+
+  // حذف کل شیت داده: اولین فراخوانی بعدی آن را با برگ‌های کامل دوباره می‌سازد
+  const oldId = env.getProp('ACADEMY_SPREADSHEET_ID');
+  env.state.sheets.delete(oldId);
+  env.clearCache();
+  const fresh = env.ctx.getSpreadsheet_();
+  assert.notEqual(fresh.getId(), oldId);
+  assert.equal(env.getProp('ACADEMY_SPREADSHEET_ID'), fresh.getId());
+  Object.keys(SHEET_HEADERS).forEach(function (name) {
+    assert.ok(fresh.getSheetByName(name), 'برگ ' + name + ' در شیت تازه');
+    assert.equal(fresh.getSheetByName(name).getRange(1, 1, 1, SHEET_HEADERS[name].length).getValues()[0].join('|'), SHEET_HEADERS[name].join('|'));
+  });
+});
+
+test('tools/install.gs در پروژه خالی همه‌چیز را می‌سازد و برنامه اصلی دوباره نمی‌سازد', function () {
+  const env = createEnv({ noApp: true });
+  const installSource = fs.readFileSync(path.join(__dirname, '..', 'tools', 'install.gs'), 'utf8');
+  require('node:vm').runInContext(installSource, env.ctx, { filename: 'install.gs' });
+  const res = env.ctx.setupAcademy();
+  assert.equal(res.ok, true);
+  assert.equal(res.adminUsername, 'admin');
+  assert.ok(res.adminPassword && res.adminPassword.length >= 8);
+  assert.equal(env.getProp('ACADEMY_SPREADSHEET_ID'), res.spreadsheetId);
+  assert.equal(env.getProp('ROOT_FOLDER_ID'), res.rootFolderId);
+  assert.ok(env.getProp('PASSWORD_ENC_KEY'));
+  assert.equal(env.getProp('ADMIN_USERNAME'), 'admin');
+  assert.equal(env.getProp('ADMIN_PASSWORD'), res.adminPassword);
+  const ss = env.state.sheets.get(res.spreadsheetId);
+  Object.keys(SHEET_HEADERS).forEach(function (name) {
+    const sh = ss.getSheetByName(name);
+    assert.ok(sh, 'برگ ' + name);
+    assert.equal(sh.getRange(1, 1, 1, SHEET_HEADERS[name].length).getValues()[0].join('|'), SHEET_HEADERS[name].join('|'), 'سرستون‌های ' + name);
+  });
+  assert.equal(ss.getSheetByName('Users').getLastRow(), 2);
+  assert.equal(env.drive.getFileById(res.spreadsheetId).parents[0], res.rootFolderId);
+  ['Account', 'MLM', 'BNPL', 'Tele Sales'].forEach(function (name) {
+    assert.ok(teamFolderNames(env, res.rootFolderId).indexOf(name) !== -1, 'پوشه تیم ' + name);
+  });
+
+  env.loadAppFiles();
+  const login = env.raw.doLogin('admin', res.adminPassword);
+  assert.equal(login.user.role, 'admin');
+  assert.equal(login.mustChangePassword, true);
+  env.raw.changePassword(login.token, res.adminPassword, 'Owner@12345');
+
+  const again = env.ctx.setupAcademy();
+  assert.equal(again.ok, true);
+  assert.equal(again.adminCreated, false);
+  assert.equal(again.spreadsheetId, res.spreadsheetId);
+  assert.equal(again.rootFolderId, res.rootFolderId);
+  assert.equal(env.state.sheets.size, 1);
+  assert.equal(ss.getSheetByName('Users').getLastRow(), 2);
+  assert.equal(env.raw.doLogin('admin', 'Owner@12345').user.role, 'admin');
+  const html = env.ctx.doGet().getContent();
+  assert.match(html, /id="loginScreen"/);
+  // اجرای دوباره install.gs هم بی‌خطر است
+  require('node:vm').runInContext(installSource, env.ctx, { filename: 'install-again.gs' });
+  const third = env.ctx.setupAcademy();
+  assert.equal(third.adminCreated, false);
+  assert.equal(env.state.sheets.size, 1);
+  assert.equal(env.raw.doLogin('admin', 'Owner@12345').user.role, 'admin');
 });
 
 test('شناسایی کاربر از توکن نشست و رد توکن نامعتبر، منقضی و غیرفعال', function () {
@@ -190,16 +474,6 @@ test('mustChangePassword، تغییر پسورد و نمایش/تغییر پسو
   assert.throws(function () { env.ctx.setUserPassword(saraId, 'Hacked@123'); }, /دسترسی لازم/);
   // لاگین آخرین بازدید را ثبت می‌کند
   assert.ok(env.ctx.getUserByUsername_('sara').lastLoginAt);
-});
-
-test('setupAcademy بدون ADMIN_USERNAME/ADMIN_PASSWORD خطای روشن می‌دهد', function () {
-  const env = createEnv();
-  env.setup();
-  const env2 = createEnv();
-  env2.setProp('ROOT_FOLDER_ID', 'rootFolder01');
-  env2.state.drive.addFolder('آکادمی', null, 'rootFolder01');
-  env2.setProp('ADMIN_USERNAME', '');
-  assert.match(codeOf(function () { env2.ctx.setupAcademy(); }), /ADMIN_USERNAME|ADMIN_PASSWORD/);
 });
 
 test('getBootstrap تیم‌های مجاز و پرچم گزارش را برمی‌گرداند', function () {

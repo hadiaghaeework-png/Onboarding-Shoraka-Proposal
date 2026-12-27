@@ -52,6 +52,38 @@
       } catch (e) { document.documentElement.setAttribute('data-theme', 'light'); }
     })();
   </script>
+  <script>
+    (function () {
+      var bootErrorShown = false;
+      window.__academyBooted = false;
+      window.__academyShowFatal = function (message) {
+        if (bootErrorShown) return;
+        bootErrorShown = true;
+        try {
+          var box = document.getElementById('bootError');
+          if (!box) return;
+          var detail = document.getElementById('bootErrorText');
+          if (detail) detail.textContent = message ? String(message) : '';
+          box.hidden = false;
+        } catch (e) { /* بی‌اثر */ }
+      };
+      window.addEventListener('error', function (ev) {
+        var msg = ev && (ev.message || (ev.error && ev.error.message));
+        window.__academyShowFatal(msg);
+      });
+      window.addEventListener('unhandledrejection', function (ev) {
+        var reason = ev && ev.reason;
+        window.__academyShowFatal((reason && (reason.message || reason)) || '');
+      });
+      document.addEventListener('DOMContentLoaded', function () {
+        var btn = document.getElementById('bootRetryBtn');
+        if (btn) btn.addEventListener('click', function () { location.reload(); });
+        setTimeout(function () {
+          if (!window.__academyBooted) window.__academyShowFatal('');
+        }, 6000);
+      });
+    })();
+  </script>
   <?!= include('Styles'); ?>
 </head>
 <body>
@@ -91,6 +123,15 @@
 
 <a class="skip" href="#main">رفتن به محتوای اصلی</a>
 
+<div class="fatal-panel" id="bootError" role="alert" hidden>
+  <div class="fatal-card">
+    <h1>باز کردن برنامه ممکن نشد</h1>
+    <p>صفحه برنامه کامل بارگذاری نشد. یک بار صفحه را دوباره باز کنید. اگر مشکل ادامه داشت، از مدیر سامانه بخواهید تابع <code>setupAcademy</code> را در پروژه اجرا کند.</p>
+    <p class="fatal-detail" id="bootErrorText"></p>
+    <button type="button" class="btn btn-primary" id="bootRetryBtn">تلاش دوباره</button>
+  </div>
+</div>
+
 <div class="login-screen" id="loginScreen">
   <div class="login-card">
     <div class="login-brand">
@@ -107,6 +148,15 @@
       <div class="login-error" id="loginError" role="alert" hidden></div>
       <button type="submit" class="btn btn-primary login-submit" id="loginBtn">ورود</button>
     </form>
+    <div class="login-setup" id="loginSetup" role="alert" hidden>
+      <strong>راه‌اندازی اولیه کامل نشده است</strong>
+      <p id="loginSetupText"></p>
+      <ol>
+        <li>در صفحه پروژه تابع <code>setupAcademy</code> را انتخاب و اجرا کنید.</li>
+        <li>به این صفحه برگردید و دکمه زیر را بزنید.</li>
+      </ol>
+      <button type="button" class="btn btn-primary btn-sm" id="loginSetupRetryBtn">تلاش دوباره</button>
+    </div>
     <div class="login-demo" id="demoAccounts" hidden></div>
   </div>
 </div>

@@ -172,7 +172,7 @@ else ok.push('همه کلاس‌های استفاده‌شده در JS در CSS 
 
 /* 9) رشته‌های انگلیسی قابل نمایش در مارک‌آپ */
 const textOnly = htmlNoScript.replace(/<[^>]+>/g, ' ').replace(/&[a-z]+;/g, ' ');
-const eng = [...new Set((textOnly.match(/[A-Za-z]{3,}/g) || []))].filter((w) => !['Account', 'MLM', 'BNPL', 'Tele', 'Sales', 'Vazirmatn', 'Tahoma'].includes(w));
+const eng = [...new Set((textOnly.match(/[A-Za-z]{3,}/g) || []))].filter((w) => !['Account', 'MLM', 'BNPL', 'Tele', 'Sales', 'Vazirmatn', 'Tahoma', 'setupAcademy'].includes(w));
 if (eng.length) fail(`کلمات انگلیسی در متن صفحه: ${eng.join(', ')}`);
 else ok.push('متن صفحه فقط فارسی است (نام تیم‌ها استثناست)');
 

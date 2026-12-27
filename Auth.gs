@@ -400,7 +400,7 @@ function loadUsersIndex_() {
   if (sheet && sheet.getLastRow() > 1) {
     const rows = sheet.getDataRange().getValues();
     const header = rows[0].map(function (h) { return String(h || '').trim(); });
-    if (header[2] !== 'username') throw new Error('ستون‌های شیت Users به‌روز نیستند. تابع setupAcademy را دوباره اجرا کنید.');
+    if (header[2] !== 'username') throw setupNeeded_('برگ Users با نسخه جدید هم‌خوان نیست. اگر داده مهمی ندارد، این برگ را پاک کنید و setupAcademy را دوباره اجرا کنید.');
     for (let i = 1; i < rows.length; i++) {
       const rec = userRecordFromRow_(rows[i], i + 1);
       if (rec.userId && rec.username) records.push(rec);
@@ -594,6 +594,7 @@ function sessionInfo_(rec) {
 /* ---------------- API احراز هویت ---------------- */
 
 function doLogin(username, password) {
+  assertAcademyReady_();
   const cfg = getConfig_();
   const uname = normalizeUsername_(username);
   if (!uname || !password) throw new Error('یوزر یا پسورد اشتباه است.');
@@ -744,31 +745,47 @@ function loadUsers_() {
 
 /* ---------------- راه‌اندازی مدیر اول ---------------- */
 
+function generateAdminPassword_() {
+  const letters = 'abcdefghjkmnpqrstuvwxyz';
+  const digits = '23456789';
+  let s = '';
+  for (let i = 0; i < 6; i++) s += letters.charAt(Math.floor(Math.random() * letters.length));
+  s += '-';
+  for (let i = 0; i < 4; i++) s += digits.charAt(Math.floor(Math.random() * digits.length));
+  return s;
+}
+
 function setupInitialAdmin_() {
   const props = PropertiesService.getScriptProperties();
-  const usernameRaw = props.getProperty('ADMIN_USERNAME');
-  const passwordRaw = props.getProperty('ADMIN_PASSWORD');
-  const username = normalizeUsername_(usernameRaw);
-  if (!username || !passwordRaw) {
-    throw new Error('برای راه‌اندازی، در Project Settings > Script properties دو مقدار ADMIN_USERNAME و ADMIN_PASSWORD را تنظیم کنید.');
+  let username = normalizeUsername_(props.getProperty('ADMIN_USERNAME'));
+  if (!username) {
+    username = DEFAULT_ADMIN_USERNAME;
+    props.setProperty('ADMIN_USERNAME', username);
   }
   validateUsername_(username);
   const existing = getUserByUsername_(username);
   if (existing) {
-    return { created: false, username: username };
+    return { created: false, username: username, password: '', generatedPassword: false };
   }
-  validatePassword_(passwordRaw);
+  let password = String(props.getProperty('ADMIN_PASSWORD') || '');
+  let generated = false;
+  if (!password) {
+    password = generateAdminPassword_();
+    props.setProperty('ADMIN_PASSWORD', password);
+    generated = true;
+  }
+  validatePassword_(password);
   const rec = newUserRecord_({
     username: username,
     fullName: 'مدیر سامانه',
-    password: passwordRaw,
+    password: password,
     role: 'admin',
     teams: TEAM_KEYS,
     status: 'active',
     mustChangePassword: true
   });
   saveUserRecord_(rec);
-  return { created: true, username: username };
+  return { created: true, username: username, password: password, generatedPassword: generated };
 }
 
 function updateOwnAdminPasswordIfLegacy_() {

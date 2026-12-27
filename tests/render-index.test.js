@@ -109,3 +109,57 @@ test('App.html و Admin.html خودشان تگ script دارند و Index آن�
   assert.equal(/<script[^>]*>\s*<\?[!=]\s*include\(/.test(readHtml('Index')), false,
     'include داخل تگ script در Index نباید باشد');
 });
+
+test('مرحله ۵: نام فایل‌های پروژه یکتا است و ارجاع‌ها به AdminServer.gs به‌روز است', () => {
+  const files = fs.readdirSync(root).filter((f) => /\.(gs|html)$/i.test(f));
+  const byBase = new Map();
+  for (const f of files) {
+    const base = f.replace(/\.(gs|html)$/i, '').toLowerCase();
+    if (!byBase.has(base)) byBase.set(base, []);
+    byBase.get(base).push(f);
+  }
+  const duplicates = [...byBase.entries()].filter(([, list]) => list.length > 1).map(([base, list]) => `${base}: ${list.join(' + ')}`);
+  assert.deepEqual(duplicates, [], 'نام فایل تکراری در پروژه Apps Script: ' + duplicates.join('، '));
+  assert.ok(files.includes('AdminServer.gs'), 'AdminServer.gs باید وجود داشته باشد');
+  assert.equal(files.includes('Admin.gs'), false, 'Admin.gs نباید وجود داشته باشد (تعارض با Admin.html)');
+
+  const includes = [...readHtml('Index').matchAll(/include\(['"]([A-Za-z0-9_]+)['"]\)/g)].map((m) => m[1]);
+  assert.deepEqual([...new Set(includes)].sort(), ['Admin', 'App', 'Styles']);
+  for (const name of includes) assert.ok(files.includes(name + '.html'), `فایل ${name}.html برای include وجود ندارد`);
+
+  const mock = fs.readFileSync(path.join(root, 'tests', 'apps-script-mock.js'), 'utf8');
+  assert.match(mock, /'AdminServer\.gs'/);
+  assert.equal(/'Admin\.gs'/.test(mock), false);
+  const wf = fs.readFileSync(path.join(root, '.github', 'workflows', 'build-preview.yml'), 'utf8');
+  assert.match(wf, /AdminServer\.gs/);
+  assert.equal(/Admin\.gs/.test(wf), false);
+  const code = fs.readFileSync(path.join(root, 'Code.gs'), 'utf8');
+  assert.match(code, /AdminServer\.gs/);
+  assert.equal(/Admin\.gs/.test(code), false);
+});
+
+test('مرحله ۵: Index صفحه خطای بارگذاری و راهنمای راه‌اندازی دارد و خطای اسکریپت صفحه سفید نمی‌دهد', () => {
+  const index = readHtml('Index');
+  for (const id of ['bootError', 'bootErrorText', 'bootRetryBtn', 'loginSetup', 'loginSetupText', 'loginSetupRetryBtn']) {
+    assert.ok(index.includes(`id="${id}"`), `شناسه ${id} در Index نیست`);
+  }
+  assert.match(index, /__academyShowFatal/);
+  assert.match(index, /addEventListener\('error'/);
+  assert.match(index, /addEventListener\('unhandledrejection'/);
+  assert.match(index, /setupAcademy/);
+  const admin = readHtml('Admin');
+  assert.match(admin, /window\.__academyBooted = true/);
+  assert.match(admin, /function showLoginSetup/);
+  assert.match(admin, /loginSetupRetryBtn/);
+  const app = readHtml('App');
+  assert.match(app, /err\.setupNeeded = raw\.indexOf\('SETUP_NEEDED:'\) === 0/);
+  assert.match(app, /window\.google\.script\.run/);
+  assert.match(app, /اتصال به سرور برنامه ممکن نشد/);
+  // راهنمای نصب و استقرار در ریشه پروژه
+  assert.ok(fs.existsSync(path.join(root, '.clasp.json.example')));
+  assert.ok(fs.existsSync(path.join(root, '.claspignore')));
+  assert.ok(fs.existsSync(path.join(root, 'tools', 'deploy.mjs')));
+  assert.ok(fs.existsSync(path.join(root, 'tools', 'install.gs')));
+  const pkg = JSON.parse(fs.readFileSync(path.join(root, 'package.json'), 'utf8'));
+  assert.equal(pkg.scripts.deploy, 'node tools/deploy.mjs');
+});

@@ -102,7 +102,7 @@ function deleteQuiz(token, itemId) {
   const user = getUserContext_(token);
   requireAdmin_(user);
   const id = requireId_(itemId, 'شناسه محتوا');
-  const sheet = getSpreadsheet_().getSheetByName(getConfig_().QUIZ_SHEET);
+  const sheet = ensureSheet_(getConfig_().QUIZ_SHEET, QUIZ_HEADERS);
   if (!sheet) throw new Error('شیت آزمون‌ها پیدا نشد.');
 
   withLock_(function () {
@@ -415,7 +415,7 @@ function resolveUserName_(users, value) {
 }
 
 function readSheetRows_(name) {
-  const sheet = getSpreadsheet_().getSheetByName(name);
+  const sheet = ensureSheet_(name, sheetHeadersFor_(name));
   if (!sheet || sheet.getLastRow() < 2) return [];
   return sheet.getDataRange().getValues();
 }

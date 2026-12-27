@@ -256,8 +256,8 @@
 
 | شناسه | کار انجام‌شده در مرحله ۲ | محل |
 |---|---|---|
-| P2-7 | `archiveAttempts(months)`: ردیف‌های قدیمی‌تر از N ماه (۱ تا ۶۰، پیش‌فرض ۱۲) با قفل و تأیید به شیت `AttemptsArchive` منتقل و از `Attempts` حذف می‌شوند؛ پاسخ فارسی با تعداد ردیف‌ها؛ دکمه در تب گزارش‌ها (فقط مدیر) | `Admin.gs`، `Admin.html` |
-| P2-9 | مسیر یادگیری: شیت `Paths`، توابع `getTeamPath`/`savePath`، پنل مدیریت مسیر (جابه‌جایی ترتیب، اجباری/اختیاری، حذف)؛ آپلود فایل تا ۵ مگابایت با بررسی نوع و حجم؛ خروجی CSV با BOM؛ یادآور ایمیلی با محدودیت روزانه؛ مرور پاسخ‌ها پس از ثبت آزمون | `Learning.gs`، `Admin.gs`، `Index.html`، `App.html`، `Admin.html` |
+| P2-7 | `archiveAttempts(months)`: ردیف‌های قدیمی‌تر از N ماه (۱ تا ۶۰، پیش‌فرض ۱۲) با قفل و تأیید به شیت `AttemptsArchive` منتقل و از `Attempts` حذف می‌شوند؛ پاسخ فارسی با تعداد ردیف‌ها؛ دکمه در تب گزارش‌ها (فقط مدیر) | `AdminServer.gs`، `Admin.html` |
+| P2-9 | مسیر یادگیری: شیت `Paths`، توابع `getTeamPath`/`savePath`، پنل مدیریت مسیر (جابه‌جایی ترتیب، اجباری/اختیاری، حذف)؛ آپلود فایل تا ۵ مگابایت با بررسی نوع و حجم؛ خروجی CSV با BOM؛ یادآور ایمیلی با محدودیت روزانه؛ مرور پاسخ‌ها پس از ثبت آزمون | `Learning.gs`، `AdminServer.gs`، `Index.html`، `App.html`، `Admin.html` |
 
 ### ب) بازطراحی کامل رابط کاربری
 
@@ -269,7 +269,7 @@
 
 ### ج) پاس کیفیت مرحله ۲
 
-- سرور به سه فایل با نام‌گذاری یکدست تقسیم شد: `Code.gs` (هسته، پیکربندی، احراز هویت، Drive، Sheets، راه‌اندازی)، `Learning.gs` (کتابخانه، آزمون، خانه، پیشرفت، مسیر)، `Admin.gs` (مدیریت، مسیر، آپلود، بایگانی، یادآور، گزارش).
+- سرور به سه فایل با نام‌گذاری یکدست تقسیم شد: `Code.gs` (هسته، پیکربندی، احراز هویت، Drive، Sheets، راه‌اندازی)، `Learning.gs` (کتابخانه، آزمون، خانه، پیشرفت، مسیر)، `AdminServer.gs` (مدیریت، مسیر، آپلود، بایگانی، یادآور، گزارش).
 - شیت‌های جدید `Paths`، `Views`، `AttemptsArchive` در `setupAcademy` ساخته می‌شوند؛ کش و قفل در همه نوشتن‌ها.
 - حذف کد مرده: `jsq()`، متغیرهای بی‌استفاده، `showNotice`/`alert`؛ اعتبارسنجی سرور و کلاینت هم‌راستا شد.
 - تست‌ها: `tests/server.test.js` (۲۹ تست سرور با شبیه‌ساز Apps Script)، `tests/preview-mock.test.js` (۷ تست شبیه‌ساز پیش‌نمایش)، `tests/render-index.test.js` (۲ تست خروجی نهایی Index بعد از includeها)، `tools/static-check.mjs` (نحو، خروجی نهایی Index، توازن تگ/CSS، شناسه‌ها، آیکون‌ها، رویدادها، متن فارسی، پوشش شبیه‌ساز).
@@ -279,7 +279,7 @@
 
 ### الف) تصمیم‌ها
 - **ورود با حساب Google حذف شد:** `Session.getActiveUser()` دیگر مبنای هویت نیست؛ `DEMO_MODE` و مهمان نمایشی هم حذف شدند. هر سه نقش از صفحه ورود خود برنامه با یوزر و پسورد وارد می‌شوند.
-- **`Auth.gs` جداگانه:** لایه احراز هویت در فایل چهارم سرور قرار گرفت (`Code.gs`, `Auth.gs`, `Learning.gs`, `Admin.gs`). توابع API هر فایل با `token` کار می‌کنند و منطق مشترک در `Auth.gs` است؛ افزودن قابلیت‌های مرحله بعد (اکسل، فیلتر تیم، گزارش‌های پیشرفته، AI) بدون دست‌زدن به لایه احراز هویت ممکن است.
+- **`Auth.gs` جداگانه:** لایه احراز هویت در فایل چهارم سرور قرار گرفت (`Code.gs`, `Auth.gs`, `Learning.gs`, `AdminServer.gs`). توابع API هر فایل با `token` کار می‌کنند و منطق مشترک در `Auth.gs` است؛ افزودن قابلیت‌های مرحله بعد (اکسل، فیلتر تیم، گزارش‌های پیشرفته، AI) بدون دست‌زدن به لایه احراز هویت ممکن است.
 - **پسورد:** هش SHA-256 نمکی با ۲۰۰ دور (`Utilities.computeDigest`) برای ورود؛ رمز AES-256-CBC با IV تصادفی و کلید تصادفی `PASSWORD_ENC_KEY` در Script Properties برای نمایش پسورد به مدیر. کلید هرگز در کد نیست و در `setupAcademy` ساخته می‌شود.
 - **ایندکس کاربران:** یک بار خواندن شیت و کش تکه‌ای در `CacheService` (۴۰ رکورد در هر کلید، متادیتای تعداد تکه‌ها) برای ۵۰۰ کاربر؛ هر تغییر کاربر کش را باطل می‌کند. `lastSeenAt` در هر ورود و حداکثر هر چند دقیقه یک بار در شیت نوشته می‌شود.
 - **نشست:** توکن ۳۲ بایتی تصادفی (hex) با `Utilities.getUuid()`؛ ذخیره در `CacheService` با اشاره به `userId` و انقضای مطلق ۸ ساعته. کلید کش تا سقف ۶ ساعته پلتفرم تمدید می‌شود ولی `expiresAt` مطلق ۸ ساعت است. `doLogout` کلید را حذف می‌کند و همه تماس‌های بعدی با آن توکن `AUTH_EXPIRED:` می‌گیرند.
@@ -294,7 +294,7 @@
 ### ب) تغییرات فایل‌ها
 - `Auth.gs` (جدید): هش/بررسی پسورد، AES، ایندکس و کش کاربران، `doLogin`/`doLogout`/`getSession`/`changePassword`، `getUserPassword`/`setUserPassword`، `setupInitialAdmin_`، منوهای نقش، به‌روزرسانی `lastSeenAt`.
 - `Code.gs`: `USER_HEADERS` جدید، حذف `DEMO_MODE` و احراز هویت قدیمی، `setupAcademy` جدید، حذف `loadUsers_`/`getUserContext_` قدیمی.
-- `Learning.gs` و `Admin.gs`: همه توابع عمومی `token` اول گرفتند و از `getUserContext_(token)` استفاده می‌کنند؛ `saveUser`/`deleteUser` با `userId`/`username`/`fullName`/`password`/`status` بازنویسی شدند؛ `getAdminData` کاربران عمومی (بدون هش/نمک/رمز) برمی‌گرداند.
+- `Learning.gs` و `AdminServer.gs`: همه توابع عمومی `token` اول گرفتند و از `getUserContext_(token)` استفاده می‌کنند؛ `saveUser`/`deleteUser` با `userId`/`username`/`fullName`/`password`/`status` بازنویسی شدند؛ `getAdminData` کاربران عمومی (بدون هش/نمک/رمز) برمی‌گرداند.
 - `Index.html`، `Styles.html`، `App.html`، `Admin.html`: صفحه ورود، فرم تغییر پسورد، هدر کاربر و خروج، مدیریت کاربران جدید، فاوآیکون‌ها، `callServer` با توکن و مدیریت `AUTH_EXPIRED`، حذف نوار نقش پیش‌نمایش.
 - `appsscript.json`، `tools/mock-server.js`، `tools/dev-server.js`، `tools/build-preview.mjs`، `tests/apps-script-mock.js`، `tests/server.test.js`، `tests/preview-mock.test.js`، `tests/browser-preview.mjs`، `README.md`، `docs/requirements.md`، `docs/review.md`.
 
@@ -315,7 +315,7 @@
 ## به‌روزرسانی پنل کاربران، جست‌وجو و ورود گروهی (۲۶ دسامبر ۲۰۲۶)
 
 ### الف) تصمیم‌ها
-- **فایل جدا برای پنل کاربران (`Users.gs`):** منطق فهرست/جست‌وجو/فیلتر/ورود گروهی از `Admin.gs` جدا شد تا هر فایل سرور کوچک و قابل نگهداری بماند؛ هر دو به `Auth.gs` و کش کاربران تکیه دارند. فایل باید در Apps Script با نام `Users` ساخته شود.
+- **فایل جدا برای پنل کاربران (`Users.gs`):** منطق فهرست/جست‌وجو/فیلتر/ورود گروهی از `AdminServer.gs` جدا شد تا هر فایل سرور کوچک و قابل نگهداری بماند؛ هر دو به `Auth.gs` و کش کاربران تکیه دارند. فایل باید در Apps Script با نام `Users` ساخته شود.
 - **صفحه‌بندی سمت سرور روی کش:** `listUsers` از ایندکس کش‌شده کاربران استفاده می‌کند، فیلتر و جست‌وجو را روی همان ایندکس انجام می‌دهد و فقط یک صفحه ۵۰تایی را برمی‌گرداند. `getAdminData` هم دیگر همه کاربران را نمی‌فرستد و فقط ۵۰ نفر اول + خلاصه + اطلاعات صفحه را می‌دهد تا پاسخ اولیه با ۵۰۰ کاربر سنگین نباشد.
 - **اعتماد نکردن به پیش‌نمایش کلاینت:** در `importUsers`، ورودی خام (لینک درایو یا متن CSV) دوباره سمت سرور خوانده و اعتبارسنجی می‌شود؛ حتی اگر کسی به `importUsers` داده دستی بدهد، نقش/تیم/یوزرنیم/پسورد دوباره چک و یوزرنیم lowercase می‌شود. تیم ناشناخته خطاست و هیچ تیمی خودکار ساخته نمی‌شود.
 - **خواندن اکسل بدون کتابخانه:** برای `xlsx` از تبدیل فایل به Google Sheet با Advanced Drive API (`Drive.Files.insert` با `convert: true`) و خواندن مقادیر و حذف فایل موقت استفاده می‌شد؛ برای CSV/برگه گوگل `Utilities.parseCsv`/`DriveApp`. نبود سرویس Advanced Drive فقط برای `xlsx` خطای روشن می‌دهد و مسیر CSV/برگه گوگل کار می‌کند.
@@ -325,7 +325,7 @@
 
 ### ب) تغییرات فایل‌ها
 - `Users.gs` (جدید): تولید پسورد خوانا، صفحه‌بندی/فیلتر/جست‌وجوی کاربران، خواندن CSV/Drive، تشخیص سرستون فارسی/انگلیسی، اعتبارسنجی ردیف‌ها، پیش‌نمایش و ساخت گروهی.
-- `Admin.gs`، `Auth.gs`: `getAdminData` صفحه‌بندی‌شده با `userSummary`/`usersPage`؛ برگرداندن `user` عمومی از `saveUser` و `setUserPassword`.
+- `AdminServer.gs`، `Auth.gs`: `getAdminData` صفحه‌بندی‌شده با `userSummary`/`usersPage`؛ برگرداندن `user` عمومی از `saveUser` و `setUserPassword`.
 - `Index.html`، `Styles.html`، `Admin.html`: پنل کاربران جدید، کارت‌های خلاصه، فیلترها، مودال‌های کاربر و ورود گروهی، منطق کلاینت و رویدادها؛ حذف فرم inline قدیمی.
 - تست/ابزار: `tests/apps-script-mock.js`، `tests/server.test.js`، `tests/preview-mock.test.js`، `tests/browser-preview.mjs`، `tests/fixtures/*.csv`، `tools/mock-server.js`، `tools/dev-server.js`، `.github/workflows/build-preview.yml`، `README.md`، `docs/requirements.md`، `docs/review.md`، `docs/ui-preview.html`.
 
@@ -356,7 +356,7 @@
 
 ### ب) تغییرات فایل‌ها
 - `Auth.gs`: `heartbeat`، `presenceForUser_`، `loadUsers_` با `fullName`/`online`/`lastSeenAt`، و کش حضور.
-- `Admin.gs`: بازنویسی `getReports`، افزودن `getExpertProfile`، ساخت پروفایل مشترک، `exportReports`، تبدیل تاریخ جلالی، نوشتن Google Sheet/CSV و رفع نام کاربر حذف‌شده.
+- `AdminServer.gs`: بازنویسی `getReports`، افزودن `getExpertProfile`، ساخت پروفایل مشترک، `exportReports`، تبدیل تاریخ جلالی، نوشتن Google Sheet/CSV و رفع نام کاربر حذف‌شده.
 - `Learning.gs`: افزودن `profile` به `getMyProgress` و نام جایگزین در فعالیت‌های خانه.
 - `Index.html`، `Styles.html`، `App.html`، `Admin.html`: فیلترها، مودال‌ها، پروفایل، کارت‌های گزارش، خروجی اکسل، جزئیات پیشرفت من، ضربان ۶۰ ثانیه‌ای و استایل‌های جدید.
 - تست/ابزار: `tests/server.test.js` (تست‌های محاسبه گزارش، دسترسی، نام حذف‌شده، حضور، خروجی و عملکرد)، `tests/preview-mock.test.js`، `tests/apps-script-mock.js` (شیت پیش‌فرض و `getSheetId`/`setName` برای خروجی)، `tests/browser-preview.mjs`، `tools/mock-server.js`، `docs/requirements.md`، `docs/review.md`، `docs/ui-preview.html`.
@@ -403,3 +403,35 @@
 - Playwright محلی در این محیط اجرا نشد (کتابخانه‌های مرورگر نصب نیست) و همه اجراهای مرورگر در GitHub Actions انجام شد.
 - اجرای اولیه تست ۵۰۰ کاربر و تست سایدبار چند timeout متناوب داشت. علت اصلی این بود که پیش‌نمایش تک‌فایلی از `file://` باز می‌شد و `localStorage` در Chromium روی این مبدأ بین رفرش‌ها پایدار نمی‌ماند؛ تست سایدبار حالا روی سرور محلی HTTP اجرا می‌شود (همان روش تست PWA) و تست‌ها پیش از تایپ/کلیک منتظر آماده شدن اسکریپت ورود می‌مانند. اجرای موفق نهایی روی همین کامیت ۲۶۳ بررسی و ۰ خطا داشت.
 - کامیت پایه مرحله ۴: `6eaabdbfbcbdeb5d0af47ebdbbe8a3bbe795a655`؛ اصلاحات بعدی تست و مستندات تا کامیت `0bbb2a0e87f10d82a1b7a2e3abf4dac5d3ee19f3` روی `main` است (پوش‌های موقت CI حذف شده‌اند و فقط `build-preview.yml` در `.github/workflows` مانده است).
+
+## مرحله ۵ — ساده‌سازی استقرار و آپدیت (راه‌اندازی خودکار، رفع صفحه سفید، clasp)
+
+### الف) علت واقعی صفحه سفید و رفع آن
+
+- **علت:** در Apps Script اگر ساختن قالب `Index` در `doGet` خطا بدهد (مثلاً فایل `Admin.html` به‌خاطر هم‌نام بودن با `Admin.gs` ساخته نشده باشد یا `include(...)` فایل HTML را پیدا نکند)، Apps Script به‌جای پیام خطا یک صفحه سفید به کاربر نشان می‌دهد. در حالت «شیت ساخته نشده» هم برنامه هیچ صفحه راهنمایی نداشت و فقط تماس‌های داخل صفحه ورود خطای سرور می‌دادند؛ یعنی کاربر دلیل را نمی‌دید. هم‌نامی `Admin.gs` با `Admin.html` خودش یکی از دلایل شکستن include و صفحه سفید بود.
+- **رفع سمت سرور:** `doGet` قبل از رندر، وضعیت راه‌اندازی را با `diagnoseSetup_` بررسی می‌کند (شیت داده، برگ `Users` با سرستون درست، دست‌کم یک کاربر مدیر فعال، پوشه اصلی و چهار پوشه تیم). اگر چیزی آماده نباشد، یک صفحه HTML مستقل فارسی (RTL) با چک‌لیست وضعیت، گام‌های اجرای `setupAcademy` و دکمه «تلاش دوباره» برمی‌گرداند؛ این صفحه به `Index`/`Styles`/`App`/`Admin` و به `google.script.run` وابسته نیست، پس همیشه نمایش داده می‌شود. اگر `doGet`، `include` یا ارزیابی قالب `Index` خطا بدهد، `doGet` خطا را می‌گیرد و صفحه «باز کردن برنامه ممکن نشد» با راهنمای فایل‌ها، جزئیات فنی و دکمه «تلاش دوباره» برمی‌گرداند. `include` هم اگر فایل HTML نبود، پیام فارسی روشن می‌دهد.
+- **رفع سمت کلاینت:** یک اسکریپت زودهنگام در `Index.html` خطاهای `error` و `unhandledrejection` را می‌گیرد و پنل «باز کردن برنامه ممکن نشد» را با جزئیات و دکمه تلاش دوباره نشان می‌دهد؛ اگر `window.__academyBooted` (که `bootAuth` ست می‌کند) تا ۶ ثانیه ست نشود، همان پنل نمایش داده می‌شود تا خطای اسکریپت هم به صفحه سفید تبدیل نشود. `callServer` اگر `google.script.run` نبود پیام فارسی می‌دهد. خطاهای `SETUP_NEEDED:` از سرور در صفحه ورود کادر «راه‌اندازی اولیه کامل نشده» با گام‌ها و دکمه تلاش دوباره را نشان می‌دهند.
+- **رفع نبود شیت/برگ:** `getSpreadsheet_` اگر شیت داده نباشد یا شناسه آن معتبر نباشد، شیت را می‌سازد و شناسه را ذخیره می‌کند؛ هر بار هم برگ‌های لازم را با `ensureAcademySheets_`/`ensureSheetOn_` می‌سازد. `ensureSheetOn_` سرستون را فقط در برگ خالی می‌نویسد و در برگ غیرخالی فقط خانه‌های خالی سرستون را پر می‌کند (داده و سرستون موجود دست‌نخورده می‌ماند). همه `getSheetByName`های مستقیم در `Learning.gs`، `AdminServer.gs` و `Auth.gs` به `ensureSheet_` تبدیل شدند. `ensureRootFolder_`/`getRootFolderMeta_` هم پوشه اصلی و پوشه‌های تیم گمشده را خودکار می‌سازند.
+
+### ب) راه‌اندازی خودکار، تغییر نام فایل و آپدیت با یک کار
+
+- **`setupAcademy` کامل:** روی محیط کاملاً خالی (بدون شیت، بدون پوشه، بدون Script Property) پوشه «آکادمی شوراکا» و چهار پوشه تیم (`Account`، `MLM`، `BNPL`، `Tele Sales`) را در گوگل‌درایو می‌سازد؛ شیت «داده‌های آکادمی شوراکا» را می‌سازد و داخل پوشه اصلی می‌گذارد؛ شش برگ `Users`، `Quizzes`، `Attempts`، `Paths`، `Views`، `AttemptsArchive` را با سرستون درست می‌سازد؛ `PASSWORD_ENC_KEY` را می‌سازد؛ کاربر مدیر را از `ADMIN_USERNAME`/`ADMIN_PASSWORD` می‌سازد و اگر نبودند `admin` و یک پسورد موقت خوانا می‌سازد و در خروجی نشان می‌دهد. اجرای دوباره چیزی را تکراری نمی‌سازد و داده‌ها و Script Properties را عوض نمی‌کند.
+- **رفع تعارض نام:** `Admin.gs` به `AdminServer.gs` تغییر نام داد. ارجاع‌ها در `Code.gs`، `tests/apps-script-mock.js`، ورک‌فلو، README، `docs/requirements.md`، `docs/review.md` و ابزارها به‌روز شد. تست جدید یکتا بودن نام فایل‌های `.gs`/`.html` ریشه و نبود `Admin.gs` را بررسی می‌کند.
+- **clasp و اسکریپت استقرار:** `.clasp.json.example` (scriptId و rootDir)، `.claspignore` (فقط `appsscript.json`، `*.gs` و چهار فایل HTML فرستاده می‌شوند)، `tools/deploy.mjs` و `npm run deploy`. این اسکریپت `clasp push --force` را اجرا می‌کند، سپس با `clasp deploy --json` یک نسخه و استقرار می‌سازد یا استقرار قبلی را به‌روز می‌کند؛ شناسه استقرار را در `.clasp.deployment.json` ذخیره می‌کند تا اجراهای بعدی همان نشانی وب‌اپ را به‌روز کنند. گزینه‌های `--deployment-id`، `--push-only`، `--description` و `--help` پشتیبانی می‌شوند و خطاها (نبود `.clasp.json`، `scriptId` خالی، نبود clasp) پیام فارسی دارند. `.clasp.json`، `.clasprc.json` و `.clasp.deployment.json` در `.gitignore` هستند.
+- **`tools/install.gs`:** نصب‌کننده مستقل برای پروژه خالی؛ با کپی آن جای `Code.gs` و اجرای `setupAcademy` پوشه‌ها، شیت، برگ‌ها، کلید رمز و کاربر مدیر (با همان الگوریتم هش ۲۰۰ دوره‌ای و نمک تصادفی) را می‌سازد. `passwordEnc` مدیر اول خالی است چون در اولین ورود باید پسورد را عوض کند و برنامه بعد از تغییر، رمز AES را با کلید ذخیره‌شده می‌سازد. تست‌ها ثابت می‌کنند برنامه اصلی بعد از آن `setupAcademy` را بی‌خطر دوباره اجرا می‌کند، مدیر تکراری نمی‌سازد و ورود/تغییر پسورد کار می‌کند.
+- **README:** بخش‌های کوتاه «راه‌اندازی از صفر (خیلی کوتاه)»، «به‌روزرسانی با یک کار (clasp)» و «صفحه سفید چه کنم؟» به بالای README اضافه شد؛ بخش استقرار، جدول فایل‌ها و بخش تغییرهای مرحله ۵ هم به‌روز شد.
+- **پیش‌نمایش:** `docs/ui-preview.html` از فایل‌های جدید رابط دوباره ساخته شد.
+
+### ج) تست‌ها و اندازه‌گیری
+
+- Node (اجرای محلی): ۶۹ تست، ۶۹ موفق، ۰ ناموفق — `node --test tests/server.test.js tests/preview-mock.test.js tests/render-index.test.js tests/deploy.test.js`. تست‌های جدید: `setupAcademy` روی محیط خالی، مقادیر Script Properties، اجرای دوباره بدون خرابی، ورود قبل از راه‌اندازی (`SETUP_NEEDED`)، صفحه راهنمای `doGet` در نبود شیت/مدیر، برگ ناقص، خطای `include`/قالب، خودترمیمی برگ‌ها و شیت، `tools/install.gs` و اسکریپت `deploy`.
+- `node tools/static-check.mjs`: همه بررسی‌های ایستا موفق (۱۷۸ شناسه DOM، ۳۰ آیکون sprite، ۳۳ فراخوانی سرور، متن فارسی با استثنای نام تابع `setupAcademy`).
+- Playwright در GitHub Actions: پس از اجرا این‌جا ثبت می‌شود.
+- شبیه‌ساز Apps Script برای تست‌ها گسترش یافت: `HtmlService` (ارزیابی قالب با `include` و شبیه‌سازی خطا)، `DriveApp.createFolder`/`getFoldersByName`/`moveTo`، ثبت شیت ساخته‌شده در Drive، `deleteSheet` و `openById` سخت‌گیرانه.
+
+### د) موارد بررسی‌نشده
+
+- اجرای واقعی `setupAcademy`، `doGet` و `clasp push`/`clasp deploy` روی حساب گوگل واقعی و Apps Script واقعی در این محیط تست نشده است؛ همه‌چیز با شبیه‌ساز Apps Script و تست‌های Node بررسی شد.
+- صفحه راهنمای راه‌اندازی و صفحه خطای `doGet` در مرورگر واقعی دیده نشده است (فقط خروجی HTML آن‌ها در تست‌های Node بررسی شد)؛ تست‌های Playwright فقط پیش‌نمایش `docs/ui-preview.html` را در حالت عادی اجرا می‌کنند.
+- کل خط لوله `tools/deploy.mjs` با `clasp` واقعی اجرا نشد؛ منطق ساخت دستورها، ذخیره شناسه استقرار و پیام‌های خطا با `clasp` ساختگی تست شد.
+- نصب واقعی Apps Script با `tools/install.gs` و سپس جایگزینی با فایل‌های اصلی روی حساب گوگل واقعی تست نشد (با شبیه‌ساز و همان هش/ورود/تغییر پسورد بررسی شد).

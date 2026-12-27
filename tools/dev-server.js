@@ -1,6 +1,6 @@
 /**
  * سرور دمو برای تست محلی «آکادمی یادگیری بیمه‌بازار» (بدون Google).
- * کد واقعی سرور (Code.gs، Learning.gs، Admin.gs) و رابط واقعی (Index/Styles/App/Admin)
+ * کد واقعی سرور (Code.gs، Learning.gs، AdminServer.gs) و رابط واقعی (Index/Styles/App/Admin)
  * را روی شبیه‌ساز Apps Script اجرا می‌کند. includeها را مثل HtmlService فقط با
  * جای‌گذاری متن فایل انجام می‌دهد (بدون حذف یا اضافه کردن تگ script).
  *

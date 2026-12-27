@@ -8,11 +8,7 @@
 function getBootstrap(token) {
   const user = getUserContext_(token);
   const cfg = getConfig_();
-  if (!cfg.ROOT_FOLDER_ID) throw new Error('شناسه پوشه اصلی تنظیم نشده است. آن را در تنظیمات پروژه بگذارید.');
-
-  let root;
-  try { root = driveGetMeta_(cfg.ROOT_FOLDER_ID); }
-  catch (e) { throw new Error('پوشه اصلی درایو پیدا نشد یا به آن دسترسی ندارید. شناسه پوشه اصلی را بررسی کنید.'); }
+  const root = getRootFolderMeta_();
 
   const teams = findTeamFolders_(user);
   return {
@@ -147,7 +143,7 @@ function loadQuizMeta_() {
 
   const cfg = getConfig_();
   const map = {};
-  const sheet = getSpreadsheet_().getSheetByName(cfg.QUIZ_SHEET);
+  const sheet = ensureSheet_(cfg.QUIZ_SHEET, QUIZ_HEADERS);
   if (sheet && sheet.getLastRow() > 1) {
     const rows = sheet.getDataRange().getValues();
     for (let i = 1; i < rows.length; i++) {
@@ -163,7 +159,7 @@ function loadQuizMeta_() {
 
 function findQuiz_(itemId, includeInactive) {
   const cfg = getConfig_();
-  const sheet = getSpreadsheet_().getSheetByName(cfg.QUIZ_SHEET);
+  const sheet = ensureSheet_(cfg.QUIZ_SHEET, QUIZ_HEADERS);
   if (!sheet || sheet.getLastRow() < 2) return null;
   const rows = sheet.getDataRange().getValues();
   for (let i = 1; i < rows.length; i++) {
@@ -183,7 +179,7 @@ function findQuiz_(itemId, includeInactive) {
 }
 
 function listQuizzesRaw_() {
-  const sheet = getSpreadsheet_().getSheetByName(getConfig_().QUIZ_SHEET);
+  const sheet = ensureSheet_(getConfig_().QUIZ_SHEET, QUIZ_HEADERS);
   const out = [];
   if (sheet && sheet.getLastRow() > 1) {
     const rows = sheet.getDataRange().getValues();
@@ -269,7 +265,7 @@ function submitQuiz(token, itemId, answers) {
 /* ---------------- تلاش‌ها، پیشرفت و مسیر ---------------- */
 
 function loadUserAttempts_(email) {
-  const sheet = getSpreadsheet_().getSheetByName(getConfig_().ATTEMPTS_SHEET);
+  const sheet = ensureSheet_(getConfig_().ATTEMPTS_SHEET, ATTEMPTS_HEADERS);
   const out = [];
   if (!sheet || sheet.getLastRow() < 2) return out;
   const rows = sheet.getDataRange().getValues();
@@ -315,7 +311,7 @@ function aggregateAttempts_(rows) {
 
 function loadUserViews_(email) {
   const map = {};
-  const sheet = getSpreadsheet_().getSheetByName(getConfig_().VIEWS_SHEET);
+  const sheet = ensureSheet_(getConfig_().VIEWS_SHEET, VIEW_HEADERS);
   if (!sheet || sheet.getLastRow() < 2) return map;
   const rows = sheet.getDataRange().getValues();
   for (let i = 1; i < rows.length; i++) {
@@ -329,7 +325,7 @@ function loadUserViews_(email) {
 function loadPathRows_() {
   const cached = cacheGet_('paths_v1');
   if (cached) return cached;
-  const sheet = getSpreadsheet_().getSheetByName(getConfig_().PATHS_SHEET);
+  const sheet = ensureSheet_(getConfig_().PATHS_SHEET, PATH_HEADERS);
   const out = [];
   if (sheet && sheet.getLastRow() > 1) {
     const rows = sheet.getDataRange().getValues();
@@ -459,7 +455,7 @@ function getHomeDashboard_(user) {
   const teamByItem = {};
   const recent = [];
   let totalAttempts = 0;
-  const sheet = getSpreadsheet_().getSheetByName(cfg.ATTEMPTS_SHEET);
+  const sheet = ensureSheet_(cfg.ATTEMPTS_SHEET, ATTEMPTS_HEADERS);
   if (sheet && sheet.getLastRow() > 1) {
     const rows = sheet.getDataRange().getValues();
     for (let i = 1; i < rows.length; i++) {
