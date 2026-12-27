@@ -21,6 +21,9 @@ jobs:
           cat .stage4/c* | xz -dc > /tmp/stage4.patch
           git apply --check /tmp/stage4.patch
           git apply /tmp/stage4.patch
+          cat .stage4b/f* | xz -dc > /tmp/fix4.patch
+          git apply --check /tmp/fix4.patch
+          git apply /tmp/fix4.patch
       - name: ساخت پیش‌نمایش
         run: node tools/build-preview.mjs
       - name: بررسی ایستا
@@ -44,7 +47,7 @@ jobs:
       - name: ثبت و پوش تغییرات
         if: success()
         run: |
-          rm -rf .stage4
+          rm -rf .stage4 .stage4b
           git rm -f .github/workflows/verify-stage4.yml
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
