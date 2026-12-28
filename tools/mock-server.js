@@ -278,11 +278,12 @@ var GAPS = [];
 function seedGap(gapId, email, itemId, questionIndex, questionText, source, status, daysAgo, actor) {
 var u = USERS.find(function (x) { return x.email === email; });
 var it = itemById(itemId);
+var qz = QUIZZES[itemId];
 var created = new Date(Date.now() - daysAgo * 86400000).toISOString();
 var viewed = status === 'viewed' ? new Date(Date.now() - (daysAgo - 0.2) * 86400000).toISOString() : '';
 GAPS.push({
   gapId: gapId, email: email, userId: u ? u.userId : '', fullName: u ? (u.fullName || u.name || '') : '',
-  teamKey: it ? it.teamKey : '', itemId: itemId, itemName: it ? it.name : '', questionIndex: questionIndex,
+  teamKey: it ? it.teamKey : '', itemId: itemId, itemName: (qz && qz.itemName) || (it ? it.name : ''), questionIndex: questionIndex,
   questionText: questionText, source: source || '', status: status || 'pending', createdAt: created,
   openedAt: status === 'viewed' ? created : '', viewedAt: viewed,
   resolvedBy: viewed ? (actor || (u ? u.username : '')) : '', resolvedByName: viewed ? (actor === 'hadi' ? 'هادی آقایی' : (u ? (u.fullName || u.name || '') : '')) : '', resolvedAt: viewed

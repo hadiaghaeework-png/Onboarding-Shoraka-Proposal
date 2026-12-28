@@ -704,15 +704,25 @@ function gapCardHtml(g) {
 }
 
 function renderHomeGapsCard(gaps) {
-  var pending = (gaps && gaps.pending) || [];
+  var pending = ((gaps && gaps.pending) || []).filter(function (g) { return g.status === 'pending'; });
   $('homeGapsCount').textContent = pending.length ? faNum(pending.length) + ' مورد' : 'انجام‌شده';
   $('homeGaps').innerHTML = pending.map(gapCardHtml).join('');
   $('homeGapsCard').hidden = !pending.length;
 }
 
 function renderProgressGaps(gaps) {
-  var pending = (gaps && gaps.pending) || [];
-  var viewed = (gaps && gaps.viewed) || [];
+  var allPending = (gaps && gaps.pending) || [];
+  var pending = allPending.filter(function (g) { return g.status === 'pending'; });
+  var viewed = ((gaps && gaps.viewed) || []).filter(function (g) { return g.status !== 'pending'; });
+  var freshViewed = allPending.filter(function (g) { return g.status === 'viewed'; }).sort(function (a, b) {
+    return String(b.viewedAt || b.createdAt).localeCompare(String(a.viewedAt || a.createdAt));
+  });
+  var seenIds = {};
+  viewed = freshViewed.concat(viewed).filter(function (g) {
+    if (seenIds[g.gapId]) return false;
+    seenIds[g.gapId] = true;
+    return true;
+  }).slice(0, 8);
   $('progressGapsCount').textContent = pending.length ? faNum(pending.length) + ' در انتظار' : 'بدون مورد';
   var html = pending.length
     ? pending.map(gapCardHtml).join('')
