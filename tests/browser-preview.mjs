@@ -1161,15 +1161,25 @@ async function runSidebarTest(browser, vp) {
     if (s3.sidebarVisible || s3.stored !== 'collapsed') issues.push('دکمه بستن داخل سایدبار منو را نبست یا در localStorage ذخیره نکرد');
 
     await page.reload({ waitUntil: 'load' });
-    await page.waitForSelector('#loginForm', { state: 'visible', timeout: 20000 });
+    await page.waitForFunction(() => {
+      const shell = document.querySelector('#appShell');
+      const login = document.querySelector('#loginScreen');
+      return (shell && !shell.hidden) || (login && !login.hidden);
+    }, null, { timeout: 20000 });
     await page.waitForTimeout(150);
     const beforeLogin = await page.evaluate(() => ({
       collapsed: document.documentElement.classList.contains('sidebar-collapsed'),
-      stored: localStorage.getItem('academy-sidebar')
+      stored: localStorage.getItem('academy-sidebar'),
+      appOpen: !document.querySelector('#appShell').hidden
     }));
     if (!beforeLogin.collapsed) persistIssues.push('بعد از رفرش، حالت بسته روی html برنگشت');
     if (beforeLogin.stored !== 'collapsed') persistIssues.push('localStorage بعد از رفرش عوض شد: ' + beforeLogin.stored);
-    await loginAs(page, 'hadi', 'Admin@123');
+    if (!beforeLogin.appOpen) await loginAs(page, 'hadi', 'Admin@123');
+    else await page.waitForFunction(() => {
+      const a = document.querySelector('#appShell');
+      const g = document.querySelector('#homeGreet');
+      return a && !a.hidden && g && /سلام،/.test(g.textContent || '') && !document.querySelector('#nextTasks .sk');
+    }, null, { timeout: 20000 });
     const s4 = await readState();
     if (s4.sidebarVisible) persistIssues.push('بعد از رفرش و ورود دوباره، منوی کناری بسته نماند');
     if (s4.expanded !== 'false') persistIssues.push('aria-expanded بعد از رفرش false نیست: ' + s4.expanded);
