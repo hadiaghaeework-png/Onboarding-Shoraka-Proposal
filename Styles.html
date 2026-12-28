@@ -223,6 +223,7 @@
     /* ---------- آزمون ---------- */
     .overlay{position:fixed;inset:0;z-index:60;background:rgba(8,13,26,.55);display:none;align-items:center;justify-content:center;padding:0;backdrop-filter:blur(3px);-webkit-backdrop-filter:blur(3px)}
     .overlay.open{display:flex;animation:fade .2s var(--ease)}
+    #gapModal{z-index:70}
     @keyframes fade{from{opacity:0}to{opacity:1}}
     .sheet{background:var(--c-bg);width:100%;height:100%;display:flex;flex-direction:column;overflow:hidden}
     .sheet-head{display:flex;align-items:center;gap:10px;padding:calc(12px + env(safe-area-inset-top)) 16px 12px;background:var(--c-surface);border-bottom:1px solid var(--c-border)}

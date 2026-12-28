@@ -629,13 +629,13 @@ async function runRole(browser, role, vp) {
         await page.waitForFunction(() => document.querySelectorAll('#aiQList .q-block').length === 1);
 
         // پردازش یک کار مثل تریگر زمان‌بند (شبیه‌سازی Gemini، بدون شبکه): ۳ سوال از کار اول و ۴ سوال از کار دوم
-        await page.evaluate(() => callServer('runAiQueueNow'));
+        await page.evaluate(() => callServer('runAiQueueNow').then(() => refreshAi()));
         await waitAiSummary(/در انتظار تأیید: ۴/);
         await page.waitForFunction(() => {
           const c = [...document.querySelectorAll('#aiQueueList .list-card')].find((x) => /پرسش‌های متداول مشتریان/.test(x.textContent));
           return c && /آماده/.test(c.textContent);
         });
-        await page.evaluate(() => callServer('runAiQueueNow'));
+        await page.evaluate(() => callServer('runAiQueueNow').then(() => refreshAi()));
         await waitAiSummary(/در انتظار تأیید: ۸/);
         const qAfterRun = await page.locator('#aiQList .q-block').count();
         record(role, vp, 'admin-ai-queue-process', qAfterRun === 8 ? [] : ['تعداد سوال در انتظار بعد از پردازش دو کار: ' + qAfterRun]);
@@ -700,7 +700,7 @@ async function runRole(browser, role, vp) {
         await page.fill('#aiCount', '2');
         await page.locator('#aiGenerateBtn').click();
         await page.waitForFunction(() => [...document.querySelectorAll('#aiQueueList .list-card')].some((c) => /دفترچه سناریو تماس\.pdf/.test(c.textContent) && /در انتظار/.test(c.textContent)));
-        await page.evaluate(() => callServer('runAiQueueNow'));
+        await page.evaluate(() => callServer('runAiQueueNow').then(() => refreshAi()));
         await waitAiSummary(/در انتظار تأیید: ۲/);
         const genIssues = [];
         const newCardText = await page.locator('#aiQueueList .list-card').filter({ hasText: 'دفترچه سناریو تماس.pdf' }).first().innerText();

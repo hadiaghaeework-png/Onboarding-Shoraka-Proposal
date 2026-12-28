@@ -6,6 +6,8 @@
 'use strict';
 
 var SESSIONS = {};
+try { SESSIONS = JSON.parse(sessionStorage.getItem('academy-preview-sessions') || '{}') || {}; } catch (e) { SESSIONS = {}; }
+function saveSessions() { try { sessionStorage.setItem('academy-preview-sessions', JSON.stringify(SESSIONS)); } catch (e) { /* بی‌اهمیت */ } }
 var TOKEN_SEQ = 0;
 var ME = null;
 function AUTH_ERROR() { return new Error('AUTH_EXPIRED: نشست شما معتبر نیست یا منقضی شده است. دوباره وارد شوید.'); }
@@ -1568,6 +1570,7 @@ if (!u || String(u.password) !== String(password || '')) err('یوزر یا پس
 if (u.status !== 'active') err('حساب شما غیرفعال شده است. با مدیر سامانه تماس بگیرید.');
 var token = 'preview-' + (++TOKEN_SEQ) + '-' + Date.now() + '-' + Math.floor(Math.random() * 1e9);
 SESSIONS[token] = { userId: u.userId, username: u.username };
+saveSessions();
 var nowIso = new Date().toISOString();
 u.lastLoginAt = nowIso; u.lastSeenAt = nowIso; PRESENCE[u.userId] = Date.now();
 ME = u;
@@ -1575,7 +1578,7 @@ var out = { ok: true, token: token, user: pubUser(), mustChangePassword: !!u.mus
 if (!u.mustChangePassword) { out.boot = buildBootPayload(); out.home = out.boot.home; }
 return out;
 };
-API.doLogout = function (token) { if (token) delete SESSIONS[token]; return { ok: true }; };
+API.doLogout = function (token) { if (token) { delete SESSIONS[token]; saveSessions(); } return { ok: true }; };
 API.getSession = function (token) {
 var u = requireToken(token);
 return { userId: u.userId, username: u.username, fullName: u.fullName || u.name, name: u.name, role: u.role, teams: u.role === 'admin' ? TEAMS.map(function (t) { return t.key; }) : u.teams.slice(), status: u.status || 'active', menus: sessionMenus(u.role), mustChangePassword: !!u.mustChangePassword };
