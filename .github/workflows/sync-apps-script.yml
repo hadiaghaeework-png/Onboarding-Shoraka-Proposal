@@ -1,0 +1,29 @@
+name: sync-apps-script
+on:
+  push:
+    branches: [main]
+permissions:
+  contents: write
+jobs:
+  sync:
+    if: github.event.head_commit.message == 'sync-apps-script'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: main
+          fetch-depth: 0
+      - name: copy 13 apps script files
+        run: |
+          set -e
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          files="Code.gs Auth.gs Learning.gs AdminServer.gs Users.gs Ai.gs Questions.gs Gaps.gs Index.html Styles.html App.html Admin.html appsscript.json"
+          rm -rf /tmp/asc && mkdir -p /tmp/asc
+          for f in $files; do cp "$f" "/tmp/asc/$f"; done
+          git checkout apps-script
+          git pull origin apps-script || true
+          cp /tmp/asc/* ./
+          git add -- $files
+          git diff --cached --quiet || git commit -m "همگام‌سازی ۱۳ فایل Apps Script با main"
+          git push origin apps-script
