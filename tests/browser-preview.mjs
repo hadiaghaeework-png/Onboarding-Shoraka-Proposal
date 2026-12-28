@@ -1533,7 +1533,7 @@ async function runGapLearnerFlow(browser) {
     await page.waitForFunction(() => !document.querySelector('#quizOverlay').classList.contains('open'));
     record('learner', vp, 'gaps-quiz-unlocked', unlockIssues);
   } catch (e) {
-    record('learner', vp, 'gaps-learner-flow', ['سناریوی بخش دیده‌نشده کامل نشد: ' + e.message.split('\n')[0]]);
+    record('learner', vp, 'gaps-learner-flow', ['سناریوی بخش دیده‌نشده کامل نشد: ' + e.message.split('\n').slice(0, 5).join(' | ')]);
     try { await page.screenshot({ path: join(OUT_DIR, '1280-learner-gaps-error.png'), fullPage: true }); } catch (e2) { /* بی‌اهمیت */ }
   }
   if (errors.length) record('learner', vp, 'gaps-console', Array.from(new Set(errors)));
