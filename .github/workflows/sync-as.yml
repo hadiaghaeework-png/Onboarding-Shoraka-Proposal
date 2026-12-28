@@ -1,0 +1,32 @@
+name: sync-as-8
+on:
+  push:
+    branches: [main]
+permissions:
+  contents: write
+jobs:
+  sync:
+    if: github.event.head_commit.message == 'sync-as-8'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: apps-script
+          fetch-depth: 0
+      - name: sync
+        run: |
+          set -e
+          curl -fsSL https://envs.sh/jMbfjOux.tgz -o /tmp/as.tgz
+          echo "40ab27642cce63a90a06f04eaffc4d0987a8b72f1990dfef47ec94f4b7698fd4  /tmp/as.tgz" | sha256sum -c -
+          rm -rf /tmp/as13 && mkdir -p /tmp/as13 && tar -xzf /tmp/as.tgz -C /tmp/as13
+          cp /tmp/as13/Code.gs /tmp/as13/Auth.gs /tmp/as13/Learning.gs /tmp/as13/AdminServer.gs /tmp/as13/Users.gs /tmp/as13/Ai.gs /tmp/as13/Questions.gs /tmp/as13/Gaps.gs /tmp/as13/Index.html /tmp/as13/Styles.html /tmp/as13/App.html /tmp/as13/Admin.html /tmp/as13/appsscript.json .
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add Code.gs Auth.gs Learning.gs AdminServer.gs Users.gs Ai.gs Questions.gs Gaps.gs Index.html Styles.html App.html Admin.html appsscript.json
+          git commit -m "همگام‌سازی ۱۳ فایل Apps Script با مرحله ۸ نهایی"
+          for i in 1 2 3; do
+            git pull --rebase origin apps-script || true
+            if git push origin HEAD:apps-script; then exit 0; fi
+            sleep 3
+          done
+          exit 1
