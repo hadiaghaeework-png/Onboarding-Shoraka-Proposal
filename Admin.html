@@ -87,6 +87,7 @@ function loadReportGaps(teamKey) {
 }
 
 function renderReportGaps(res) {
+  if ($('reportsGapsCard')) $('reportsGapsCard').hidden = false;
   var t = res.totals || {};
   var status = res.status || 'all';
   var items = res.items || [];
