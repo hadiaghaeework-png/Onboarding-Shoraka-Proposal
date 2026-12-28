@@ -129,6 +129,16 @@ function loadGapRows_() {
   return out;
 }
 
+/* خواندن فقط-خواندنی LessonGaps با کش نسخه‌دار؛ نوشتن‌ها همیشه مستقیم از شیت می‌خوانند. */
+function loadGapRowsCached_() {
+  const key = 'gaps_all_v' + dataVersion_();
+  const cached = cacheGetBig_(key);
+  if (cached) return cached;
+  const rows = loadGapRows_();
+  cachePutBig_(key, rows, CONFIG.CACHE_SECONDS);
+  return rows;
+}
+
 function pubGap_(g, extra) {
   const src = parseGapSource_(g.source);
   const out = {
@@ -171,14 +181,19 @@ function gapFindById_(gapId) {
   return null;
 }
 
+/* نوشتن یک ردیف کامل با یک setValues (به جای چند setValue جدا). */
 function gapUpdateRow_(g, patch) {
-  const head = GAP_HEADERS;
-  const col = function (name) { return head.indexOf(name) + 1; };
-  const sheet = gapSheet_();
-  Object.keys(patch).forEach(function (name) {
-    const c = col(name);
-    if (c > 0) sheet.getRange(g.rowIndex, c).setValue(patch[name]);
+  const map = {
+    Status: 'status', OpenedAt: 'openedAt', ViewedAt: 'viewedAt',
+    ResolvedBy: 'resolvedBy', ResolvedByName: 'resolvedByName', ResolvedAt: 'resolvedAt'
+  };
+  Object.keys(patch || {}).forEach(function (name) {
+    if (map[name]) g[map[name]] = patch[name];
   });
+  const row = [g.gapId, g.email, g.userId, g.fullName, g.teamKey, g.itemId, g.itemName,
+    g.questionIndex, g.questionText, g.source, g.status, g.createdAt, g.openedAt || '', g.viewedAt || '',
+    g.resolvedBy || '', g.resolvedByName || '', g.resolvedAt || ''];
+  gapSheet_().getRange(g.rowIndex, 1, 1, GAP_HEADERS.length).setValues([row]);
 }
 
 function gapSetViewed_(g, actorUsername, actorName, atIso) {
@@ -190,11 +205,6 @@ function gapSetViewed_(g, actorUsername, actorName, atIso) {
     ResolvedByName: actorName || '',
     ResolvedAt: now
   });
-  g.status = GAP_VIEWED;
-  g.viewedAt = now;
-  g.resolvedBy = actorUsername || '';
-  g.resolvedByName = actorName || '';
-  g.resolvedAt = now;
 }
 
 /* ---------------- ساخت مورد برای پاسخ غلط ---------------- */
@@ -257,7 +267,7 @@ function createGapsForWrongAnswers_(user, teamKey, quiz, cleanAnswers) {
 /* ---------------- قفل آزمون ---------------- */
 
 function gapPendingForItem_(email, itemId) {
-  const rows = loadGapRows_();
+  const rows = loadGapRowsCached_();
   const e = userKey_(email);
   for (let i = 0; i < rows.length; i++) {
     const g = rows[i];
@@ -315,6 +325,15 @@ function subtitleCues_(raw) {
  * متن/سند: بخش‌های متنی؛ ویدیو: زمان شروع هر بخش از روی زیرنویس؛ PDF: فقط لینک/صفحه.
  */
 function buildLessonGuideContext_(itemId, itemName) {
+  const key = 'guidectx_v1_' + itemId;
+  const cached = cacheGetBig_(key);
+  if (cached) return cached;
+  const out = computeLessonGuideContext_(itemId, itemName);
+  cachePutBig_(key, out, 900);
+  return out;
+}
+
+function computeLessonGuideContext_(itemId, itemName) {
   const ctx = {
     itemId: itemId, itemName: cleanText_(itemName, 200), kind: 'other', sourceKind: '',
     link: 'https://drive.google.com/file/d/' + encodeURIComponent(itemId) + '/view',
@@ -434,6 +453,7 @@ function openLessonGap(token, gapId) {
         g.openedAt = now;
       }
     });
+    bumpDataVersion_();
   }
   return {
     ok: true,
@@ -455,6 +475,7 @@ function markLessonGapViewed(token, gapId) {
   withLock_(function () {
     gapSetViewed_(g, user.username, user.fullName || user.name || user.username, new Date().toISOString());
   });
+  bumpDataVersion_();
   return { ok: true, gap: pubGap_(g), alreadyViewed: false };
 }
 
@@ -462,16 +483,25 @@ function markLessonGapViewed(token, gapId) {
 
 function getLessonGapsAdmin(token, options) {
   const user = getUserContext_(token);
+  return buildLessonGapsAdmin_(user, options);
+}
+
+function buildLessonGapsAdmin_(user, options) {
   requireRole_(user, ['admin', 'team_manager']);
   const opts = options && typeof options === 'object' ? options : {};
   const allowedKeys = user.role === 'admin' ? TEAM_KEYS.slice() : (user.teams || []).slice();
+  const wantedTeamCache = String(opts.teamKey || '').trim();
+  const wantedStatusCache = String(opts.status || '').trim();
+  const cacheKey = 'gapsadmin_v' + dataVersion_() + '_' + allowedKeys.slice().sort().join('_') + '_' + wantedTeamCache + '_' + wantedStatusCache;
+  const cachedAdmin = cacheGetBig_(cacheKey);
+  if (cachedAdmin) return cachedAdmin;
   if (!allowedKeys.length) throw new Error('به هیچ تیمی دسترسی ندارید.');
   const wantedTeam = String(opts.teamKey || '').trim();
   if (wantedTeam && wantedTeam !== 'all' && allowedKeys.indexOf(wantedTeam) === -1) throw new Error('به این تیم دسترسی ندارید.');
   const wantedStatus = String(opts.status || '').trim();
   const filterStatus = wantedStatus === GAP_PENDING || wantedStatus === GAP_VIEWED ? wantedStatus : '';
 
-  const rows = loadGapRows_();
+  const rows = loadGapRowsCached_();
   const scopeTeam = wantedTeam && wantedTeam !== 'all' ? wantedTeam : '';
   const items = [];
   const byTeamMap = {};
@@ -512,7 +542,7 @@ function getLessonGapsAdmin(token, options) {
   const byTeam = allowedKeys.map(function (k) { return byTeamMap[k]; })
     .filter(function (t) { return !scopeTeam || t.key === scopeTeam; });
   const capped = items.slice(0, 500);
-  return {
+  const out = {
     items: capped,
     totalItems: items.length,
     truncated: items.length > capped.length,
@@ -525,6 +555,8 @@ function getLessonGapsAdmin(token, options) {
     canResolve: user.role === 'admin',
     generatedAt: new Date().toISOString()
   };
+  cachePutBig_(cacheKey, out, CONFIG.CACHE_SECONDS);
+  return out;
 }
 
 /* مدیر موردی را دستی «دیده‌شده» می‌کند و نام خودش ثبت می‌شود. */
@@ -538,6 +570,7 @@ function resolveLessonGap(token, gapId) {
   withLock_(function () {
     gapSetViewed_(g, user.username, actorName, new Date().toISOString());
   });
+  bumpDataVersion_();
   return { ok: true, gap: pubGap_(g), alreadyViewed: false };
 }
 
@@ -545,7 +578,10 @@ function resolveLessonGap(token, gapId) {
 
 function gapSummaryForUser_(user) {
   const email = userKey_(user.email);
-  const rows = loadGapRows_();
+  const cacheKey = 'gapsum_v' + dataVersion_() + '_' + email;
+  const cachedSummary = cacheGetBig_(cacheKey);
+  if (cachedSummary) return cachedSummary;
+  const rows = loadGapRowsCached_();
   const pending = [];
   const viewed = [];
   rows.forEach(function (g) {
@@ -555,10 +591,12 @@ function gapSummaryForUser_(user) {
   });
   pending.sort(function (a, b) { return String(b.createdAt).localeCompare(String(a.createdAt)); });
   viewed.sort(function (a, b) { return String(b.viewedAt || b.createdAt).localeCompare(String(a.viewedAt || a.createdAt)); });
-  return {
+  const out = {
     pending: pending.map(pubGapWithQuickLink_),
     viewed: viewed.slice(0, 5).map(pubGapWithQuickLink_),
     pendingCount: pending.length,
     viewedCount: viewed.length
   };
+  cachePutBig_(cacheKey, out, CONFIG.CACHE_SECONDS);
+  return out;
 }

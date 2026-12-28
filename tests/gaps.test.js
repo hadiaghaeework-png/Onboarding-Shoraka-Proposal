@@ -432,9 +432,15 @@ test('سرعت: ۵۰۰ کاربر و صدها مورد؛ خواندن LessonGaps
   console.log('  اندازه‌گیری خانه کارشناس (۵۰۰ کاربر، کش خالی): ' + homeMs + 'ms، خواندن LessonGaps: ' + gapReads + '، خواندن شناسه درس: ' + lessonFileReads);
   assert.ok(homeMs < 1500, 'خانه باید سریع باشد: ' + homeMs + 'ms');
 
-  // قفل getQuiz هم فقط یک بار LessonGaps را می‌خواند
+  // قفل getQuiz از همان کش LessonGaps می‌خواند: صفر بار شیت (و در حالت سرد حداکثر یک بار)
   gapReads = 0; fileReads = 0; lessonFileReads = 0;
   assert.match(codeOf(function () { env.ctx.getQuiz('acctFile0001'); }), /صفحه/);
-  assert.equal(gapReads, 1, 'قفل آزمون یک بار LessonGaps را می‌خواند');
+  assert.ok(gapReads <= 1, 'قفل آزمون حداکثر یک بار LessonGaps را می‌خواند: ' + gapReads);
   assert.equal(fileReads, 0, 'قفل آزمون فایل درایو نمی‌خواند');
+  env.clearCache();
+  gapReads = 0; fileReads = 0; lessonFileReads = 0;
+  assert.match(codeOf(function () { env.ctx.getQuiz('acctFile0001'); }), /صفحه/);
+  assert.equal(gapReads, 1, 'قفل آزمون در حالت سرد یک بار LessonGaps را می‌خواند');
+  assert.ok(fileReads <= 4, 'قفل آزمون فقط متادیتای مسیر را می‌خواند: ' + fileReads);
+  assert.ok(lessonFileReads <= 1, 'قفل آزمون فقط متادیتای فایل درس را می‌خواند، نه محتوا: ' + lessonFileReads);
 });

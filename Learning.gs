@@ -5,11 +5,9 @@
 
 /* ---------------- کتابخانه ---------------- */
 
-function getBootstrap(token) {
-  const user = getUserContext_(token);
+function bootstrapForUser_(user) {
   const cfg = getConfig_();
   const root = getRootFolderMeta_();
-
   const teams = findTeamFolders_(user);
   return {
     user: publicUser_(user),
@@ -20,6 +18,15 @@ function getBootstrap(token) {
     canReport: user.role === 'admin' || user.role === 'team_manager',
     demo: !!user.demo
   };
+}
+
+/* یک تماس واحد برای شروع: bootstrap + داده خانه + وضعیت تغییر پسورد. */
+function getBootstrap(token) {
+  const user = getUserContext_(token);
+  const boot = bootstrapForUser_(user);
+  boot.mustChangePassword = !!user.mustChangePassword;
+  boot.home = homeForUser_(user);
+  return boot;
 }
 
 function getLibraryPage(token, folderId, pageToken, searchText, typeFilter, teamKey) {
@@ -42,33 +49,12 @@ function getLibraryPage(token, folderId, pageToken, searchText, typeFilter, team
   const safeSearch = cleanText_(searchText, 100);
   const safeToken = (typeof pageToken === 'string' && pageToken.length <= 4000 && !/['"\\]/.test(pageToken)) ? pageToken : '';
 
-  let rawItems = [];
-  let nextPageToken = '';
-
-  if (hasAdvancedDrive_()) {
-    const q = ["'" + escapeQuery_(targetId) + "' in parents", 'trashed = false'];
-    if (safeSearch) q.push("name contains '" + escapeQuery_(safeSearch) + "'");
-    if (safeType === 'folder') q.push("mimeType = '" + FOLDER_MIME + "'");
-    if (safeType === 'file') q.push("mimeType != '" + FOLDER_MIME + "'");
-
-    const response = Drive.Files.list({
-      q: q.join(' and '),
-      pageSize: cfg.PAGE_SIZE,
-      pageToken: safeToken || undefined,
-      orderBy: 'folder,name',
-      fields: 'nextPageToken,files(id,name,mimeType,modifiedTime,size,webViewLink,thumbnailLink)',
-      supportsAllDrives: true,
-      includeItemsFromAllDrives: true
-    });
-    rawItems = (response.files || []).map(mapDriveResult_);
-    nextPageToken = response.nextPageToken || '';
-  } else {
-    const all = driveAppListAll_(targetId, safeType, safeSearch);
-    let offset = 0;
-    if (safeToken.indexOf('o:') === 0) offset = Math.max(0, parseInt(safeToken.slice(2), 10) || 0);
-    rawItems = all.slice(offset, offset + cfg.PAGE_SIZE);
-    nextPageToken = (offset + cfg.PAGE_SIZE < all.length) ? ('o:' + (offset + cfg.PAGE_SIZE)) : '';
-  }
+  // فهرست فرزندان یک بار خوانده و کش می‌شود؛ صفحه‌بندی، فیلتر و جست‌وجو روی همان فهرست کش‌شده انجام می‌شود.
+  const all = driveAppListAll_(targetId, safeType, safeSearch);
+  let offset = 0;
+  if (safeToken.indexOf('o:') === 0) offset = Math.max(0, parseInt(safeToken.slice(2), 10) || 0);
+  const rawItems = all.slice(offset, offset + cfg.PAGE_SIZE);
+  const nextPageToken = (offset + cfg.PAGE_SIZE < all.length) ? ('o:' + (offset + cfg.PAGE_SIZE)) : '';
 
   const quizMap = loadQuizMeta_();
   const items = rawItems.map(function (it) {
@@ -104,6 +90,7 @@ function markViewed(token, itemId) {
     }
     sheet.appendRow([user.email, id, new Date()]);
   });
+  bumpDataVersion_();
   return { ok: true };
 }
 
@@ -204,34 +191,41 @@ function combineQuizQuestions_(baseQuestions, aiQuestions) {
 }
 
 function findQuiz_(itemId, includeInactive) {
+  const cacheKey = 'quiz_v' + dataVersion_() + '_' + itemId + (includeInactive ? '_all' : '');
+  const cached = cacheGet_(cacheKey);
+  if (cached && cached.found !== undefined) return cached.quiz;
   const row = findBaseQuizRow_(itemId);
   const approved = approvedAiQuestionsByItem_();
   const aiList = approved[itemId] ? approved[itemId].questions : [];
+  let out = null;
   if (row) {
-    if (!row.active && !includeInactive) return null;
-    const base = baseQuestionsFromRow_(row.rawQuestions);
-    const combined = combineQuizQuestions_(base, aiList);
-    if (!combined.length) return null;
-    return {
-      rowIndex: row.rowIndex,
+    if (!row.active && !includeInactive) out = null;
+    else {
+      const base = baseQuestionsFromRow_(row.rawQuestions);
+      const combined = combineQuizQuestions_(base, aiList);
+      out = combined.length ? {
+        rowIndex: row.rowIndex,
+        itemId: itemId,
+        itemName: row.itemName || (approved[itemId] && approved[itemId].itemName) || '',
+        questions: combined,
+        aiCount: aiList.length,
+        passScore: row.passScore,
+        active: row.active
+      } : null;
+    }
+  } else if (aiList.length) {
+    out = {
+      rowIndex: 0,
       itemId: itemId,
-      itemName: row.itemName || (approved[itemId] && approved[itemId].itemName) || '',
-      questions: combined,
+      itemName: (approved[itemId] && approved[itemId].itemName) || '',
+      questions: combineQuizQuestions_([], aiList),
       aiCount: aiList.length,
-      passScore: row.passScore,
-      active: row.active
+      passScore: 70,
+      active: true
     };
   }
-  if (!aiList.length) return null;
-  return {
-    rowIndex: 0,
-    itemId: itemId,
-    itemName: (approved[itemId] && approved[itemId].itemName) || '',
-    questions: combineQuizQuestions_([], aiList),
-    aiCount: aiList.length,
-    passScore: 70,
-    active: true
-  };
+  cachePut_(cacheKey, { found: true, quiz: out }, CONFIG.CACHE_SECONDS);
+  return out;
 }
 
 function listQuizzesRaw_() {
@@ -308,7 +302,9 @@ function submitQuiz(token, itemId, answers) {
   });
 
   // برای هر پاسخ غلط یک مورد «بخش دیده‌نشده» ساخته می‌شود؛ آزمون همین درس تا دیدن بخش‌ها بسته می‌ماند.
+  bumpDataVersion_();
   const created = createGapsForWrongAnswers_(user, team ? team.key : '', quiz, cleanAnswers);
+  if (created.length) bumpDataVersion_();
   const gapByQuestion = {};
   const gapList = [];
   if (created.length) {
@@ -343,22 +339,28 @@ function submitQuiz(token, itemId, answers) {
 /* ---------------- تلاش‌ها، پیشرفت و مسیر ---------------- */
 
 function loadUserAttempts_(email) {
+  const key = 'att_v' + dataVersion_() + '_' + userKey_(email);
+  const cached = cacheGetBig_(key);
+  if (cached) return cached;
   const sheet = ensureSheet_(getConfig_().ATTEMPTS_SHEET, ATTEMPTS_HEADERS);
   const out = [];
-  if (!sheet || sheet.getLastRow() < 2) return out;
-  const rows = sheet.getDataRange().getValues();
-  for (let i = 1; i < rows.length; i++) {
-    if (String(rows[i][1] || '').trim().toLowerCase() !== email) continue;
-    const itemId = String(rows[i][2] || '').trim();
-    if (!itemId) continue;
-    out.push({
-      at: toIso_(rows[i][0]),
-      itemId: itemId,
-      itemName: cleanText_(rows[i][3], 200),
-      score: Number(rows[i][4]) || 0,
-      passed: toBoolCell_(rows[i][5], false)
-    });
+  if (sheet && sheet.getLastRow() > 1) {
+    const rows = sheet.getDataRange().getValues();
+    const e = userKey_(email);
+    for (let i = 1; i < rows.length; i++) {
+      if (userKey_(rows[i][1]) !== e) continue;
+      const itemId = String(rows[i][2] || '').trim();
+      if (!itemId) continue;
+      out.push({
+        at: toIso_(rows[i][0]),
+        itemId: itemId,
+        itemName: cleanText_(rows[i][3], 200),
+        score: Number(rows[i][4]) || 0,
+        passed: toBoolCell_(rows[i][5], false)
+      });
+    }
   }
+  cachePutBig_(key, out, CONFIG.CACHE_SECONDS);
   return out;
 }
 
@@ -388,15 +390,21 @@ function aggregateAttempts_(rows) {
 }
 
 function loadUserViews_(email) {
+  const key = 'views_v' + dataVersion_() + '_' + userKey_(email);
+  const cached = cacheGetBig_(key);
+  if (cached) return cached;
   const map = {};
   const sheet = ensureSheet_(getConfig_().VIEWS_SHEET, VIEW_HEADERS);
-  if (!sheet || sheet.getLastRow() < 2) return map;
-  const rows = sheet.getDataRange().getValues();
-  for (let i = 1; i < rows.length; i++) {
-    if (String(rows[i][0] || '').trim().toLowerCase() !== email) continue;
-    const itemId = String(rows[i][1] || '').trim();
-    if (itemId) map[itemId] = toIso_(rows[i][2]);
+  if (sheet && sheet.getLastRow() > 1) {
+    const rows = sheet.getDataRange().getValues();
+    const e = userKey_(email);
+    for (let i = 1; i < rows.length; i++) {
+      if (userKey_(rows[i][0]) !== e) continue;
+      const itemId = String(rows[i][1] || '').trim();
+      if (itemId) map[itemId] = toIso_(rows[i][2]);
+    }
   }
+  cachePutBig_(key, map, CONFIG.CACHE_SECONDS);
   return map;
 }
 
@@ -499,6 +507,16 @@ function buildLearningState_(user, teams, meta, byQuiz, views) {
 }
 
 function getHomeDashboard_(user) {
+  const scope = user.role === 'admin' ? 'admin' : ('mgr_' + (user.teams || []).slice().sort().join('_'));
+  const key = 'homedash_v' + dataVersion_() + '_' + scope;
+  const cached = cacheGetBig_(key);
+  if (cached) return cached;
+  const out = buildHomeDashboard_(user);
+  cachePutBig_(key, out, CONFIG.CACHE_SECONDS);
+  return out;
+}
+
+function buildHomeDashboard_(user) {
   const cfg = getConfig_();
   const allTeams = allTeamFolders_();
   const allowed = user.role === 'admin' ? allTeams : allTeams.filter(function (t) { return user.teams.indexOf(t.key) !== -1; });
@@ -605,8 +623,7 @@ function getHomeDashboard_(user) {
   };
 }
 
-function getHome(token) {
-  const user = getUserContext_(token);
+function homeForUser_(user) {
   if (user.role === 'admin' || user.role === 'team_manager') {
     return {
       user: publicUser_(user),
@@ -641,6 +658,11 @@ function getHome(token) {
   };
 }
 
+function getHome(token) {
+  const user = getUserContext_(token);
+  return homeForUser_(user);
+}
+
 function getMyProgress(token) {
   const user = getUserContext_(token);
   const teams = findTeamFolders_(user);
@@ -650,14 +672,19 @@ function getMyProgress(token) {
   const views = loadUserViews_(user.email);
   const learning = buildLearningState_(user, teams, meta, agg.byQuiz, views);
 
-  // نمای پروفایل کامل (وضعیت هر درس، بهترین نمره، همه تلاش‌ها) با همان منطق گزارش‌ها
+  // نمای پروفایل کامل از همان داده‌های کش‌شده کاربر (بدون خواندن دوباره شیت‌های Attempts/Views/Users)
   let profile = null;
   try {
     const rec = getUserById_(user.userId) || user;
     const allTeams = allTeamFolders_();
     const teamKeys = teams.map(function (t) { return t.key; });
-    profile = buildExpertProfile_(rec, teamKeys, allTeams, meta, loadPathRows_(),
-      readSheetRows_(getConfig_().ATTEMPTS_SHEET), readSheetRows_(getConfig_().VIEWS_SHEET), loadUsers_());
+    const profileAttempts = [ATTEMPTS_HEADERS.slice()];
+    rows.forEach(function (r) {
+      profileAttempts.push([r.at, user.username, r.itemId, r.itemName, r.score, r.passed, '[]']);
+    });
+    const profileViews = [VIEW_HEADERS.slice()];
+    Object.keys(views).forEach(function (itemId) { profileViews.push([user.username, itemId, views[itemId]]); });
+    profile = buildExpertProfile_(rec, teamKeys, allTeams, meta, loadPathRows_(), profileAttempts, profileViews, null);
   } catch (e) { profile = null; }
 
   return {

@@ -628,14 +628,14 @@ async function runRole(browser, role, vp) {
         await page.locator('#aiQFilter [data-filter="pending_review"]').click();
         await page.waitForFunction(() => document.querySelectorAll('#aiQList .q-block').length === 1);
 
-        // پردازش یک کار (شبیه‌سازی Gemini، بدون شبکه): ۳ سوال از کار اول و ۴ سوال از کار دوم
-        await page.locator('#aiRunNowBtn').click();
+        // پردازش یک کار مثل تریگر زمان‌بند (شبیه‌سازی Gemini، بدون شبکه): ۳ سوال از کار اول و ۴ سوال از کار دوم
+        await page.evaluate(() => callServer('runAiQueueNow'));
         await waitAiSummary(/در انتظار تأیید: ۴/);
         await page.waitForFunction(() => {
           const c = [...document.querySelectorAll('#aiQueueList .list-card')].find((x) => /پرسش‌های متداول مشتریان/.test(x.textContent));
           return c && /آماده/.test(c.textContent);
         });
-        await page.locator('#aiRunNowBtn').click();
+        await page.evaluate(() => callServer('runAiQueueNow'));
         await waitAiSummary(/در انتظار تأیید: ۸/);
         const qAfterRun = await page.locator('#aiQList .q-block').count();
         record(role, vp, 'admin-ai-queue-process', qAfterRun === 8 ? [] : ['تعداد سوال در انتظار بعد از پردازش دو کار: ' + qAfterRun]);
@@ -700,7 +700,7 @@ async function runRole(browser, role, vp) {
         await page.fill('#aiCount', '2');
         await page.locator('#aiGenerateBtn').click();
         await page.waitForFunction(() => [...document.querySelectorAll('#aiQueueList .list-card')].some((c) => /دفترچه سناریو تماس\.pdf/.test(c.textContent) && /در انتظار/.test(c.textContent)));
-        await page.locator('#aiRunNowBtn').click();
+        await page.evaluate(() => callServer('runAiQueueNow'));
         await waitAiSummary(/در انتظار تأیید: ۲/);
         const genIssues = [];
         const newCardText = await page.locator('#aiQueueList .list-card').filter({ hasText: 'دفترچه سناریو تماس.pdf' }).first().innerText();
@@ -721,7 +721,7 @@ async function runRole(browser, role, vp) {
         await page.locator('#aiClearKeyBtn').click();
         await page.waitForFunction(() => document.querySelector('#aiGenerateBtn').disabled && !document.querySelector('#aiNoKeyHint').hidden && /کلید ثبت نشده/.test(document.querySelector('#aiKeyStatus').textContent));
         const noKeyIssues = [];
-        if (!(await page.locator('#aiRunNowBtn').isDisabled())) noKeyIssues.push('دکمه پردازش صف بدون کلید غیرفعال نشد');
+        if (await page.locator('#aiRunNowBtn').count()) noKeyIssues.push('دکمه پردازش آنی از صفحه حذف نشده است');
         if (!/هنوز کلیدی ثبت نشده/.test(await page.locator('#aiKeyHint').innerText())) noKeyIssues.push('پیام روشن نبودن کلید نمایش داده نشد');
         record(role, vp, 'admin-ai-no-key', noKeyIssues);
         await snap(page, role, vp, 'admin-ai-no-key');
@@ -1447,7 +1447,7 @@ async function runGapLearnerFlow(browser) {
       return o && o.classList.contains('open') && !!document.querySelector('#quizBody .q-card');
     });
     for (let i = 0; i < 3; i++) {
-      await page.locator('#quizBody .opt-card input').nth(1).check();
+      await page.locator('#quizBody .opt-card').nth(1).click();
       if (i < 2) await page.locator('#quizFoot [data-qact="next"]').click();
       else await page.locator('#quizFoot [data-qact="submit"]').click();
     }
@@ -1634,6 +1634,112 @@ async function runGapAdminFlow(browser) {
   await contextM.close();
 }
 
+/* ---------- بودجه عملکرد: تعداد رفت‌وبرگشت‌های سرور در هر صفحه (مرحله ۸) ---------- */
+async function resetPerf(page) {
+  await page.evaluate(() => { window.__academyPerf = { calls: 0, log: [] }; });
+}
+async function perfSnapshot(page) {
+  return page.evaluate(() => ({ calls: window.__academyPerf ? window.__academyPerf.calls : -1, log: (window.__academyPerf && window.__academyPerf.log) ? window.__academyPerf.log.slice() : [] }));
+}
+
+async function runPerfBudget(browser) {
+  const vp = { name: '1280', width: 1280, height: 900 };
+  const issues = [];
+  const timings = {};
+  const limits = [];
+  const checkStep = async (page, name, limit, fn) => {
+    await resetPerf(page);
+    const t0 = performance.now();
+    await fn();
+    timings[name] = Math.round(performance.now() - t0);
+    const perf = await perfSnapshot(page);
+    limits.push(name + '=' + perf.calls + ' (بودجه ≤ ' + limit + ')' + (perf.calls ? ' [' + perf.log.join(',') + ']' : ''));
+    if (perf.calls > limit) issues.push(name + ': ' + perf.calls + ' تماس سرور، بودجه ' + limit + ' [' + perf.log.join(',') + ']');
+  };
+
+  // کارشناس: ورود، تب‌ها، کتابخانه و بازشدن دوباره صفحه
+  const ctx = await newAuditContext(browser, vp);
+  const page = await ctx.newPage();
+  page.setDefaultTimeout(20000);
+  page.on('dialog', (d) => d.accept());
+  try {
+    await page.goto(PREVIEW_URL, { waitUntil: 'load' });
+    await page.waitForFunction(() => typeof window.onLoginSubmit === 'function');
+    await checkStep(page, 'learner-login-first-home', 1, async () => { await loginAs(page, 'sara', 'Learner@123'); });
+    await checkStep(page, 'learner-progress-first', 1, async () => {
+      await goView(page, 'progress');
+      await page.waitForFunction(() => !!document.querySelector('#quizList .quiz-row'));
+    });
+    await checkStep(page, 'learner-home-cached', 0, async () => { await goView(page, 'home'); });
+    await checkStep(page, 'learner-progress-cached', 0, async () => {
+      await goView(page, 'progress');
+      await page.waitForFunction(() => !!document.querySelector('#quizList .quiz-row'));
+    });
+    await checkStep(page, 'learner-library-open-team', 1, async () => {
+      await goView(page, 'library');
+      await page.locator('#libraryTeams [data-action="open-team"][data-team="account"]').click();
+      await waitLibraryItems(page);
+    });
+    await checkStep(page, 'learner-library-reopen-cached', 0, async () => {
+      await goView(page, 'home');
+      await goView(page, 'library');
+      await page.locator('#libraryTeams [data-action="open-team"][data-team="account"]').click();
+      await waitLibraryItems(page);
+    });
+    await checkStep(page, 'learner-reload-boot-home', 1, async () => {
+      await page.reload({ waitUntil: 'load' });
+      await page.waitForFunction(() => {
+        const a = document.querySelector('#appShell');
+        const g = document.querySelector('#homeGreet');
+        return a && !a.hidden && g && /سلام،/.test(g.textContent || '') && !document.querySelector('#nextTasks .sk');
+      }, null, { timeout: 20000 });
+      await page.waitForTimeout(140);
+    });
+  } catch (e) {
+    issues.push('سناریوی بودجه کارشناس کامل نشد: ' + e.message.split('\n')[0]);
+  }
+  await ctx.close();
+
+  // مدیر: گزارش‌ها و مدیریت با یک تماس در اولین بار و صفر در برگشت به تب
+  const ctxA = await newAuditContext(browser, vp);
+  const pageA = await ctxA.newPage();
+  pageA.setDefaultTimeout(20000);
+  pageA.on('dialog', (d) => d.accept());
+  try {
+    await pageA.goto(PREVIEW_URL, { waitUntil: 'load' });
+    await pageA.waitForFunction(() => typeof window.onLoginSubmit === 'function');
+    await loginAs(pageA, 'hadi', 'Admin@123');
+    await checkStep(pageA, 'admin-reports-first', 1, async () => {
+      await goView(pageA, 'reports');
+      await pageA.waitForFunction(() => {
+        const g = document.querySelector('#reportsGaps');
+        return g && !g.querySelector('.sk') && !!document.querySelector('#reportsBody .rtable, #reportsBody .stat-grid');
+      });
+    });
+    await checkStep(pageA, 'admin-reports-cached', 0, async () => {
+      await goView(pageA, 'home');
+      await goView(pageA, 'reports');
+      await pageA.waitForFunction(() => !!document.querySelector('#reportsBody .rtable, #reportsBody .stat-grid'));
+    });
+    await checkStep(pageA, 'admin-panel-first', 1, async () => {
+      await goView(pageA, 'admin');
+      await pageA.waitForFunction(() => !!document.querySelector('#adminQuizList .list-card, #adminQuizList .state'));
+    });
+    await checkStep(pageA, 'admin-panel-cached', 0, async () => {
+      await goView(pageA, 'home');
+      await goView(pageA, 'admin');
+      await pageA.waitForFunction(() => !!document.querySelector('#adminQuizList .list-card, #adminQuizList .state'));
+    });
+  } catch (e) {
+    issues.push('سناریوی بودجه مدیر کامل نشد: ' + e.message.split('\n')[0]);
+  }
+  await ctxA.close();
+
+  say('⏱ بودجه تماس سرور: ' + limits.join(' | '));
+  say('⏱ زمان محلی گام‌های بودجه: ' + Object.keys(timings).map((k) => k + '=' + timings[k] + 'ms').join(' | '));
+  record('admin', vp, 'perf-server-budget', issues);
+}
+
 const browser = await chromium.launch();
 try {
   for (const vp of VIEWPORTS) {
@@ -1652,6 +1758,7 @@ try {
   await measureReportsWith500Users(browser);
   await runGapLearnerFlow(browser);
   await runGapAdminFlow(browser);
+  await runPerfBudget(browser);
 } finally {
   await browser.close();
 }

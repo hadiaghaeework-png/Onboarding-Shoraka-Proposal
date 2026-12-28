@@ -19,6 +19,7 @@ class FakeRange {
     this.sheet = sheet; this.row = row; this.col = col; this.numRows = numRows; this.numCols = numCols;
   }
   setValues(values) {
+    if (this.sheet._state && this.sheet._state.metrics) this.sheet._state.metrics.sheetWrites++;
     if (this.sheet.writeFail) {
       if (this.sheet.writeFail.remaining <= 0) throw new Error('simulated write failure');
       this.sheet.writeFail.remaining--;
@@ -35,6 +36,7 @@ class FakeRange {
   }
   setFontWeight() { return this; }
   getValues() {
+    if (this.sheet._state && this.sheet._state.metrics) this.sheet._state.metrics.sheetReads++;
     const out = [];
     for (let r = 0; r < this.numRows; r++) {
       const line = this.sheet.data[this.row + r - 1] || [];
@@ -74,7 +76,7 @@ class FakeSpreadsheet {
     return this.sheets;
   }
   getSheetByName(name) { return this.sheets.find(function (s) { return s.name === name; }) || null; }
-  insertSheet(name) { const s = new FakeSheet(name); s.sheetId = this.sheets.length; this.sheets.push(s); return s; }
+  insertSheet(name) { const s = new FakeSheet(name); s.sheetId = this.sheets.length; s._state = this._state; this.sheets.push(s); return s; }
   deleteSheet(sheet) {
     const i = this.sheets.indexOf(sheet);
     if (i === -1) throw new Error('Sheet not found');
@@ -172,7 +174,10 @@ class FakeDrive {
     this.items.set(id, item);
     return item;
   }
-  list() { return Array.from(this.items.values()); }
+  list() {
+    if (this._state && this._state.metrics) this._state.metrics.driveList++;
+    return Array.from(this.items.values());
+  }
   getFileById(id) {
     const item = this.items.get(id);
     if (!item) throw new Error('File not found: ' + id);
@@ -201,8 +206,10 @@ function createEnv(options) {
     triggers: [],
     urlFetches: [],
     gemini: null,
-    advancedDrive: !!opts.advancedDrive
+    advancedDrive: !!opts.advancedDrive,
+    metrics: { sheetReads: 0, sheetWrites: 0, driveList: 0 }
   };
+  state.drive._state = state;
 
   const cacheService = {
     get: function (k) { return state.cache.has(k) ? state.cache.get(k) : null; },
@@ -221,6 +228,8 @@ function createEnv(options) {
       state.spreadsheetSeq++;
       const id = 'sheet' + state.spreadsheetSeq;
       const ss = new FakeSpreadsheet(id, name || '');
+      ss._state = state;
+      ss.sheets.forEach(function (sh) { sh._state = state; });
       state.sheets.set(id, ss);
       state.lastSpreadsheet = ss;
       state.drive.addFile(name || 'spreadsheet', 'application/vnd.google-apps.spreadsheet', null, id, 0);

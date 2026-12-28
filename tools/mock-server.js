@@ -461,12 +461,15 @@ return { q: text, options: opts, answer: ans };
 /* ---------------- API ---------------- */
 var API = {};
 
-API.getBootstrap = function () {
+function buildBootPayload() {
 return {
 user: pubUser(), rootName: 'آکادمی یادگیری', teams: myTeams().map(pubTeam), pageSize: PAGE,
-isAdmin: ME.role === 'admin', canReport: ME.role === 'admin' || ME.role === 'team_manager', demo: false
+isAdmin: ME.role === 'admin', canReport: ME.role === 'admin' || ME.role === 'team_manager', demo: false,
+mustChangePassword: !!ME.mustChangePassword, home: buildHomePayload()
 };
-};
+}
+API.getBootstrap = function () { return buildBootPayload(); };
+API.getAdminBundle = function () { return { html: '' }; };
 
 function buildHomeDashboard(user) {
 var isAdmin = user.role === 'admin';
@@ -517,7 +520,7 @@ teams: teams, lagging: lagging, recent: recent.slice(0, 8)
 };
 }
 
-API.getHome = function () {
+function buildHomePayload() {
 if (ME.role === 'admin' || ME.role === 'team_manager') {
 return { user: pubUser(), teams: myTeams().map(pubTeam), dashboard: buildHomeDashboard(ME) };
 }
@@ -527,7 +530,8 @@ user: pubUser(), teams: myTeams().map(pubTeam),
 stats: { teams: myTeams().length, attempted: L.agg.items.length, passed: L.agg.passedCount, attempts: myAttempts().length, pathTotal: L.total, pathDone: L.done, pathPercent: L.percent },
 path: L.items, nextTasks: L.nextTasks, quizzes: L.quizzes, recent: L.agg.recent, gaps: gapSummaryFor(ME)
 };
-};
+}
+API.getHome = function () { return buildHomePayload(); };
 
 API.getMyProgress = function () {
 var L = learningState();
@@ -756,7 +760,7 @@ g.status = 'viewed'; g.viewedAt = now; g.resolvedBy = ME.username; g.resolvedByN
 return { ok: true, gap: mockGapPub(g, false), alreadyViewed: false };
 };
 
-API.getLessonGapsAdmin = function (options) {
+function buildMockLessonGapsAdmin(options) {
 canReport();
 options = options && typeof options === 'object' ? options : {};
 var allowed = myTeams().map(function (t) { return t.key; });
@@ -791,7 +795,8 @@ return {
   teamOptions: allowed.map(function (k) { var t = teamByKey(k); return { key: k, name: t ? t.name : k }; }),
   selectedTeam: scopeTeam || 'all', status: filterStatus || 'all', canResolve: ME.role === 'admin', generatedAt: new Date().toISOString()
 };
-};
+}
+API.getLessonGapsAdmin = function (options) { return buildMockLessonGapsAdmin(options); };
 
 function buildUserPage(options) {
 options = options || {};
@@ -828,7 +833,7 @@ return {
 users: page.users, userSummary: page.summary, usersPage: { page: page.page, pageSize: page.pageSize, total: page.total, totalPages: page.totalPages },
 quizzes: listQuizzesRaw(), paths: flatPaths(),
 teams: TEAMS.map(function (t) { return { key: t.key, name: t.name, icon: t.icon }; }),
-roles: ['admin', 'team_manager', 'learner'], me: ME.userId
+roles: ['admin', 'team_manager', 'learner'], me: ME.userId, teamContent: buildMockTeamContent('account')
 };
 };
 
@@ -960,7 +965,7 @@ created.push({ rowNumber: r.rowNumber, userId: uid, fullName: r.fullName, userna
 return { ok: true, created: created, skipped: skipped, createdCount: created.length, skippedCount: skipped.length, aborted: false, abortError: '' };
 };
 
-API.getTeamContent = function (teamKey) {
+function buildMockTeamContent(teamKey) {
 if (['admin', 'team_manager'].indexOf(ME.role) === -1) err('شما دسترسی لازم برای این عملیات را ندارید.');
 var team = myTeams().find(function (t) { return t.key === teamKey; });
 if (!team) err('به این تیم دسترسی ندارید.');
@@ -974,7 +979,8 @@ else out.push({ id: x.id, name: x.name, path: prefix + x.name });
 }
 walk(team.id, '');
 return { teamKey: team.key, teamName: team.name, items: out };
-};
+}
+API.getTeamContent = function (teamKey) { return buildMockTeamContent(teamKey); };
 
 API.getQuizAdmin = function (itemId) {
 isAdmin();
@@ -1518,6 +1524,7 @@ API.getReports = function (teamKey, rangeKey) {
 canReport();
 var d = buildMockReport(teamKey, rangeKey);
 d.attempts = d.attempts.slice(0, 1000); d.summary = d.summary.slice(0, 500); d.byQuiz = d.byQuiz.slice(0, 300); d.weakestLessons = d.weakestLessons.slice(0, 5);
+d.gaps = buildMockLessonGapsAdmin({ teamKey: teamKey || 'all', status: 'all' });
 return d;
 };
 API.exportReports = function (options) {
@@ -1564,7 +1571,9 @@ SESSIONS[token] = { userId: u.userId, username: u.username };
 var nowIso = new Date().toISOString();
 u.lastLoginAt = nowIso; u.lastSeenAt = nowIso; PRESENCE[u.userId] = Date.now();
 ME = u;
-return { ok: true, token: token, user: pubUser(), mustChangePassword: !!u.mustChangePassword };
+var out = { ok: true, token: token, user: pubUser(), mustChangePassword: !!u.mustChangePassword };
+if (!u.mustChangePassword) { out.boot = buildBootPayload(); out.home = out.boot.home; }
+return out;
 };
 API.doLogout = function (token) { if (token) delete SESSIONS[token]; return { ok: true }; };
 API.getSession = function (token) {
@@ -1577,7 +1586,9 @@ if (String(u.password) !== String(current || '')) err('پسورد فعلی اش�
 if (!next || String(next).length < 8 || !/[A-Za-z]/.test(next) || !/[0-9]/.test(next)) err('پسورد باید بین ۸ تا ۱۰۰ کاراکتر و شامل حرف و عدد باشد.');
 if (String(next) === String(current)) err('پسورد جدید باید با پسورد فعلی متفاوت باشد.');
 u.password = String(next); u.mustChangePassword = false;
-return { ok: true };
+var out = { ok: true };
+try { out.boot = buildBootPayload(); out.home = out.boot.home; } catch (e) {}
+return out;
 };
 API.getUserPassword = function (token, userId) {
 var me = requireToken(token); if (me.role !== 'admin') err('شما دسترسی لازم برای این عملیات را ندارید.');

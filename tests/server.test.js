@@ -1175,7 +1175,7 @@ test('importUsers: خطای وسط ذخیره‌سازی متوقف می‌شو�
   env.setEmail(ADMIN);
   const lines = ['نام کامل,یوزرنیم,پسورد,نقش,تیم‌ها'];
   for (let i = 1; i <= 30; i++) lines.push('کاربر ' + i + ',user.imp.' + i + ',,کارشناس,account');
-  env.sheet('Users').writeFail = { remaining: 2 }; // یک ثبت lastSeenAt، دسته اول (۲۵ نفر) نوشته می‌شود، دسته دوم خطا می‌دهد
+  env.sheet('Users').writeFail = { remaining: 1 }; // دسته اول (۲۵ نفر) نوشته می‌شود، دسته دوم خطا می‌دهد (ثبت lastSeenAt از مسیر عادی هر تماس حذف شده است)
   const res = env.ctx.importUsers({ csvText: lines.join('\n') });
   delete env.sheet('Users').writeFail;
   assert.equal(res.aborted, true);
@@ -1485,3 +1485,59 @@ test('بودجه عملکرد گزارش‌ها: ۵۰۰ کاربر و ۲۵۰۰ �
   assert.ok(ms < 1500, 'getReports took ' + ms + 'ms');
 });
 
+
+test('مرحله ۸: درخواست‌های تکراری از کش می‌آیند و شیت/درایو دوباره خوانده نمی‌شود', function () {
+  const env = world();
+  env.setEmail(ADMIN);
+  const bootA1 = env.ctx.getBootstrap();
+  assert.ok(bootA1.home && bootA1.home.dashboard, 'bootstrap مدیر داده خانه را همراه دارد');
+  env.ctx.getReports('all', 'all');
+  env.ctx.getLessonGapsAdmin({ teamKey: 'all', status: 'all' });
+  env.ctx.getAdminData();
+  env.ctx.getTeamContent('account');
+
+  env.state.metrics = { sheetReads: 0, sheetWrites: 0, driveList: 0 };
+  const t0 = performance.now();
+  env.ctx.getBootstrap();
+  env.ctx.getReports('all', 'all');
+  env.ctx.getLessonGapsAdmin({ teamKey: 'all', status: 'all' });
+  env.ctx.getAdminData();
+  env.ctx.getTeamContent('account');
+  const adminMs = Math.round((performance.now() - t0) * 10) / 10;
+  assert.equal(env.state.metrics.sheetReads, 0, 'درخواست تکراری مدیر نباید شیت بخواند');
+  assert.equal(env.state.metrics.driveList, 0, 'درخواست تکراری مدیر نباید درایو را پیمایش کند');
+
+  env.setEmail(SARA);
+  env.ctx.getBootstrap();
+  env.ctx.getMyProgress();
+  env.ctx.getQuiz('acctFile0001');
+  env.ctx.getLibraryPage('', '', '', 'all', 'account');
+
+  env.state.metrics = { sheetReads: 0, sheetWrites: 0, driveList: 0 };
+  const t1 = performance.now();
+  env.ctx.getBootstrap();
+  env.ctx.getMyProgress();
+  env.ctx.getQuiz('acctFile0001');
+  env.ctx.getLibraryPage('', '', '', 'all', 'account');
+  const learnerMs = Math.round((performance.now() - t1) * 10) / 10;
+  assert.equal(env.state.metrics.sheetReads, 0, 'درخواست تکراری کارشناس نباید شیت بخواند');
+  assert.equal(env.state.metrics.driveList, 0, 'درخواست تکراری کارشناس نباید درایو را پیمایش کند');
+  console.log('# perf cached admin round=' + adminMs + 'ms learner round=' + learnerMs + 'ms; sheetReads=0 driveList=0');
+  assert.ok(adminMs < 100 && learnerMs < 100, 'cached round too slow: ' + adminMs + '/' + learnerMs);
+});
+
+test('مرحله ۸: تغییر داده کش را باطل می‌کند و نتیجه تازه دیده می‌شود', function () {
+  const env = world();
+  env.setEmail(ADMIN);
+  const before = env.ctx.getAdminData();
+  assert.equal(before.quizzes.some(function (q) { return q.itemId === 'acctFile0001' && q.itemName === 'آزمون تازه'; }), false);
+  env.ctx.saveQuiz({ itemId: 'acctFile0001', itemName: 'آزمون تازه', questions: QUESTIONS });
+  const after = env.ctx.getAdminData();
+  assert.equal(after.quizzes.some(function (q) { return q.itemId === 'acctFile0001' && q.itemName === 'آزمون تازه'; }), true, 'بعد از ذخیره آزمون فهرست مدیریت تازه است');
+  env.setEmail(SARA);
+  const q = env.ctx.getQuiz('acctFile0001');
+  assert.equal(q.questions.length, QUESTIONS.length);
+  env.setEmail(ADMIN);
+  env.ctx.deleteQuiz('acctFile0001');
+  assert.equal(env.ctx.getAdminData().quizzes.some(function (q2) { return q2.itemId === 'acctFile0001'; }), false, 'بعد از حذف آزمون فهرست مدیریت تازه است');
+});

@@ -69,6 +69,8 @@ const ALLOWED_UPLOAD_MIMES = [
 ];
 
 let _cfgMemo = null;
+let _dataVerMemo = null;
+let _usersVerMemo = null;
 
 /* ---------------- پیکربندی و ابزار ---------------- */
 
@@ -365,6 +367,8 @@ function diagnoseSetup_() {
 function assertAcademyReady_() {
   const cfg = getConfig_();
   if (!cfg.SPREADSHEET_ID) throw setupNeeded_('شیت داده‌ها هنوز ساخته نشده است. تابع setupAcademy را یک بار اجرا کنید.');
+  const readyKey = 'ready_v1';
+  if (cacheGet_(readyKey)) return true;
   let ss;
   try { ss = SpreadsheetApp.openById(cfg.SPREADSHEET_ID); }
   catch (e) { throw setupNeeded_('شیت داده‌ها پیدا نشد. تابع setupAcademy را یک بار اجرا کنید.'); }
@@ -372,6 +376,7 @@ function assertAcademyReady_() {
   if (!users || users.getLastRow() < 2) throw setupNeeded_('هنوز کاربر مدیری ساخته نشده است. تابع setupAcademy را یک بار اجرا کنید.');
   const header = users.getRange(1, 1, 1, USER_HEADERS.length).getValues()[0].map(function (h) { return String(h || '').trim(); });
   if (header[2] !== 'username') throw setupNeeded_('برگ Users با نسخه جدید هم‌خوان نیست. اگر داده مهمی ندارد، آن را پاک کنید و setupAcademy را دوباره اجرا کنید.');
+  cachePut_(readyKey, { ok: true }, CONFIG.CACHE_SECONDS);
   return true;
 }
 
@@ -391,7 +396,116 @@ function cachePut_(key, value, ttl) {
 }
 
 function cacheRemove_(keys) {
-  try { CacheService.getScriptCache().removeAll(keys); } catch (e) { /* بی‌اثر */ }
+  try {
+    const cache = CacheService.getScriptCache();
+    const all = [];
+    (keys || []).forEach(function (k) {
+      all.push(k);
+      const metaRaw = cache.get(k + '__meta');
+      if (metaRaw) {
+        all.push(k + '__meta');
+        try {
+          const meta = JSON.parse(metaRaw);
+          for (let i = 0; i < (meta.chunks || 0); i++) all.push(k + '__c' + i);
+        } catch (e) { /* بی‌اثر */ }
+      }
+    });
+    cache.removeAll(all);
+  } catch (e) { /* بی‌اثر */ }
+}
+
+function presenceVersion_() {
+  let v = '0';
+  try { v = String(PropertiesService.getScriptProperties().getProperty('ACADEMY_PRESENCE_VERSION') || '0'); } catch (e) { v = '0'; }
+  return v;
+}
+
+function bumpPresenceVersion_() {
+  try {
+    let cur = Number(PropertiesService.getScriptProperties().getProperty('ACADEMY_PRESENCE_VERSION') || 0) || 0;
+    cur++;
+    PropertiesService.getScriptProperties().setProperty('ACADEMY_PRESENCE_VERSION', String(cur));
+  } catch (e) { /* بی‌اثر */ }
+}
+
+/* نسخه داده: هر نوشتن مهم آن را بالا می‌برد تا کش‌های وابسته خودکار کهنه نشوند. */
+function dataVersion_() {
+  if (_dataVerMemo !== null) return _dataVerMemo;
+  let v = '0';
+  try { v = String(PropertiesService.getScriptProperties().getProperty('ACADEMY_DATA_VERSION') || '0'); } catch (e) { v = '0'; }
+  _dataVerMemo = v;
+  return v;
+}
+
+function bumpDataVersion_() {
+  _dataVerMemo = null;
+  try {
+    const id = PropertiesService.getScriptProperties().getId ? PropertiesService.getScriptProperties().getId() : '';
+    const lock = LockService.getScriptLock();
+    const key = 'datav_' + id;
+    if (lock.tryLock(10000)) {
+      try {
+        let cur = Number(PropertiesService.getScriptProperties().getProperty('ACADEMY_DATA_VERSION') || 0) || 0;
+        cur++;
+        PropertiesService.getScriptProperties().setProperty('ACADEMY_DATA_VERSION', String(cur));
+      } finally { lock.releaseLock(); }
+    }
+  } catch (e) { /* بی‌اثر؛ حداکثر کش کوتاه قدیمی می‌ماند */ }
+  return dataVersion_();
+}
+
+function usersVersion_() {
+  if (_usersVerMemo !== null) return _usersVerMemo;
+  let v = '0';
+  try { v = String(PropertiesService.getScriptProperties().getProperty('ACADEMY_USERS_VERSION') || '0'); } catch (e) { v = '0'; }
+  _usersVerMemo = v;
+  return v;
+}
+
+function bumpUsersVersion_() {
+  _usersVerMemo = null;
+  try {
+    let cur = Number(PropertiesService.getScriptProperties().getProperty('ACADEMY_USERS_VERSION') || 0) || 0;
+    cur++;
+    PropertiesService.getScriptProperties().setProperty('ACADEMY_USERS_VERSION', String(cur));
+  } catch (e) { /* بی‌اثر */ }
+  return usersVersion_();
+}
+
+/* کش ارزش‌های بزرگ: شکستن به تکه‌های امن (زیر سقف ۱۰۰ کیلوبایت هر کلید CacheService). */
+const CACHE_BIG_CHUNK = 45000;
+function cacheGetBig_(key) {
+  let meta = null;
+  let s = '';
+  try {
+    const cache = CacheService.getScriptCache();
+    const metaRaw = cache.get(key + '__meta');
+    if (!metaRaw) return null;
+    meta = JSON.parse(metaRaw);
+    if (!meta || !meta.chunks) return null;
+    for (let i = 0; i < meta.chunks; i++) {
+      const part = cache.get(key + '__c' + i);
+      if (part === null || part === undefined) return null;
+      s += part;
+    }
+  } catch (e) { return null; }
+  try { return JSON.parse(s); } catch (e) { return null; }
+}
+
+function cachePutBig_(key, value, ttl) {
+  try {
+    const s = JSON.stringify(value);
+    const chunks = Math.max(1, Math.ceil(s.length / CACHE_BIG_CHUNK));
+    if (chunks > 20) return false;
+    const oldMeta = cacheGet_(key + '__meta');
+    const oldCount = oldMeta && oldMeta.chunks ? oldMeta.chunks : 0;
+    for (let i = 0; i < chunks; i++) {
+      CacheService.getScriptCache().put(key + '__c' + i, s.slice(i * CACHE_BIG_CHUNK, (i + 1) * CACHE_BIG_CHUNK), ttl || CONFIG.CACHE_SECONDS);
+    }
+    for (let i = chunks; i < oldCount; i++) cacheRemove_([key + '__c' + i]);
+    cachePut_(key + '__meta', { chunks: chunks }, ttl);
+    return true;
+  } catch (e) { return false; }
 }
 
 /* ---------------- شیت‌ها ---------------- */
@@ -502,7 +616,8 @@ function setupAcademy() {
   if (made.created) removeEmptyDefaultSheets_(ss);
   ensurePasswordKey_();
   invalidateUsersCache_();
-  cacheRemove_(['quizmeta_v1', 'paths_v1']);
+  cacheRemove_(['quizmeta_v1', 'paths_v1', 'ready_v1']);
+  bumpDataVersion_();
   const admin = setupInitialAdmin_();
   let aiTrigger = false;
   try { aiTrigger = ensureAiTrigger_(); } catch (e) { aiTrigger = false; }
@@ -553,10 +668,7 @@ function getSpreadsheet_() {
   if (cfg.SPREADSHEET_ID) {
     try { ss = SpreadsheetApp.openById(cfg.SPREADSHEET_ID); } catch (e) { ss = null; /* شیت حذف شده؛ از نو ساخته می‌شود */ }
   }
-  if (ss) {
-    ensureAcademySheets_(ss);
-    return ss;
-  }
+  if (ss) return ss;
   const root = ensureRootFolder_();
   const made = ensureAcademySpreadsheet_(root);
   ensureAcademySheets_(made.ss);
@@ -564,8 +676,12 @@ function getSpreadsheet_() {
   return made.ss;
 }
 
+/* فقط برگ لازم بررسی/ساخته می‌شود؛ نه هر ۹ برگ در هر درخواست. */
 function ensureSheet_(name, headers) {
-  return ensureSheetOn_(getSpreadsheet_(), name, headers);
+  const ss = getSpreadsheet_();
+  let sheet = ss.getSheetByName(name);
+  if (!sheet) sheet = ensureSheetOn_(ss, name, headers || sheetHeadersFor_(name));
+  return sheet;
 }
 
 function getSheetOrNull_(name) {
@@ -628,7 +744,7 @@ function driveGetMeta_(id) {
 
 function listChildFolders_(parentId) {
   const safeParent = requireId_(parentId, 'شناسه پوشه');
-  const key = 'childfolders_' + safeParent;
+  const key = 'childfolders_v' + dataVersion_() + '_' + safeParent;
   const cached = cacheGet_(key);
   if (cached) return cached;
 
@@ -658,8 +774,12 @@ function listChildFolders_(parentId) {
   return out;
 }
 
+/* فهرست فرزندان پوشه: یک بار از درایو خوانده و در کش نگه داشته می‌شود؛ بعد از تغییر کتابخانه نسخه داده عوض می‌شود. */
 function listAllChildren_(folderId) {
   const safeFolder = requireId_(folderId, 'شناسه پوشه');
+  const key = 'children_v' + dataVersion_() + '_' + safeFolder;
+  const cached = cacheGet_(key);
+  if (cached) return cached;
   const out = [];
   if (hasAdvancedDrive_()) {
     let pageToken = '';
@@ -668,47 +788,20 @@ function listAllChildren_(folderId) {
         q: "'" + escapeQuery_(safeFolder) + "' in parents and trashed = false",
         pageSize: 1000,
         pageToken: pageToken || undefined,
-        fields: 'nextPageToken,files(id,name,mimeType)',
+        fields: 'nextPageToken,files(id,name,mimeType,modifiedTime,size,webViewLink,thumbnailLink)',
         supportsAllDrives: true,
         includeItemsFromAllDrives: true
       });
-      (res.files || []).forEach(function (f) { out.push({ id: f.id, name: f.name, mimeType: f.mimeType }); });
+      (res.files || []).forEach(function (f) { out.push(mapDriveResult_(f)); });
       pageToken = res.nextPageToken || '';
     } while (pageToken && out.length < 2000);
   } else {
     const folder = DriveApp.getFolderById(safeFolder);
     const fit = folder.getFolders();
-    while (fit.hasNext()) {
-      const f = fit.next();
-      out.push({ id: f.getId(), name: f.getName(), mimeType: FOLDER_MIME });
-    }
+    while (fit.hasNext()) out.push(driveAppEntry_(fit.next(), true, FOLDER_MIME, '', ''));
     const it = folder.getFiles();
     while (it.hasNext()) {
       const f = it.next();
-      out.push({ id: f.getId(), name: f.getName(), mimeType: f.getMimeType() });
-    }
-  }
-  return out;
-}
-
-function driveAppListAll_(folderId, typeFilter, searchText) {
-  const folder = DriveApp.getFolderById(folderId);
-  const needle = String(searchText || '').toLowerCase();
-  const out = [];
-
-  if (typeFilter !== 'file') {
-    const it = folder.getFolders();
-    while (it.hasNext()) {
-      const f = it.next();
-      if (needle && f.getName().toLowerCase().indexOf(needle) === -1) continue;
-      out.push(driveAppEntry_(f, true, '', '', ''));
-    }
-  }
-  if (typeFilter !== 'folder') {
-    const it = folder.getFiles();
-    while (it.hasNext()) {
-      const f = it.next();
-      if (needle && f.getName().toLowerCase().indexOf(needle) === -1) continue;
       const mime = f.getMimeType();
       let size = '';
       try { size = formatSize_(f.getSize()); } catch (e) { size = ''; }
@@ -719,7 +812,18 @@ function driveAppListAll_(folderId, typeFilter, searchText) {
     if (a.kind !== b.kind) return a.kind === 'folder' ? -1 : 1;
     return a.name.localeCompare(b.name, 'fa');
   });
+  cachePut_(key, out, CONFIG.CACHE_SECONDS);
   return out;
+}
+
+function driveAppListAll_(folderId, typeFilter, searchText) {
+  const needle = String(searchText || '').toLowerCase();
+  return listAllChildren_(folderId).filter(function (it) {
+    if (typeFilter === 'folder' && it.kind !== 'folder') return false;
+    if (typeFilter === 'file' && it.kind === 'folder') return false;
+    if (needle && String(it.name || '').toLowerCase().indexOf(needle) === -1) return false;
+    return true;
+  });
 }
 
 function driveAppEntry_(f, isFolder, mime, size, thumbnail) {
@@ -763,14 +867,19 @@ function getRootFolderMeta_() {
 }
 
 function allTeamFolders_() {
+  const key = 'teamfolders_v' + dataVersion_();
+  const cached = cacheGet_(key);
+  if (cached) return cached;
   const root = getRootFolderMeta_();
   const folders = listChildFolders_(root.id);
-  return TEAM_CONFIG.map(function (team) {
+  const out = TEAM_CONFIG.map(function (team) {
     const folder = folders.find(function (f) {
       return team.aliases.some(function (alias) { return String(f.name).toLowerCase() === alias.toLowerCase(); });
     });
     return folder ? { id: folder.id, key: team.key, name: team.name } : null;
   }).filter(Boolean);
+  cachePut_(key, out, CONFIG.CACHE_SECONDS);
+  return out;
 }
 
 function findTeamFolders_(user) {
