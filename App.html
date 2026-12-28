@@ -5,7 +5,7 @@
 var state = {
   boot: null, view: 'home', home: null, progress: null, retry: {},
   activeTeam: null, folderStack: [], page: 1, pageTokens: [''], nextToken: '',
-  items: [], libraryReq: 0, searchTimer: null, typeFilter: 'all',
+  items: [], libraryReq: 0, searchTimer: null, typeFilter: 'all', libraryCache: {},
   quiz: null, quizTimer: null, focusBeforeQuiz: null, gapModal: null,
   reports: null, reportsTeam: 'all', reportsRange: 'all', reportGapStatus: 'all',
   admin: null, adminTab: 'quizzes', adminLoaded: false,
@@ -133,6 +133,10 @@ function startHeartbeat() {
 
 function callServer(fn) {
   var args = Array.prototype.slice.call(arguments, 1);
+  // شمارنده سبک تماس‌های سرور برای سنجش عملکرد در تست‌ها و پیش‌نمایش.
+  if (!window.__academyPerf) window.__academyPerf = { calls: 0, log: [] };
+  window.__academyPerf.calls++;
+  if (fn !== 'login') window.__academyPerf.log.push(fn);
   // هیچ نقش یا تیمی از کلاینت فرستاده نمی‌شود؛ فقط توکن نشست. doLogin تنها تابع بدون توکن است.
   if (fn !== 'doLogin') args.unshift(readToken());
   if (window.AcademyMock && typeof window.AcademyMock[fn] === 'function') {
@@ -289,9 +293,8 @@ function teamCardHtml(t) {
 }
 
 /* ---------------- خانه ---------------- */
-function loadHome() {
-  var wrap = $('homeHero');
-  if (state.home && state.view === 'home') renderHome(state.home);
+function loadHome(force) {
+  if (state.home && !force) { renderHome(state.home); return; }
   if (!state.home) {
     $('homeHeroText').textContent = 'در حال آماده‌سازی...';
     $('homeStats').innerHTML = '<div class="sk sk-card" style="height:74px"></div><div class="sk sk-card" style="height:74px"></div><div class="sk sk-card" style="height:74px"></div><div class="sk sk-card" style="height:74px"></div>';
@@ -514,26 +517,38 @@ function onSearchInput() {
   }, 350);
 }
 
+function applyLibraryPage(res, targetPage) {
+  state.items = res.items;
+  state.nextToken = res.nextPageToken || '';
+  state.pageTokens[targetPage] = state.nextToken;
+  renderItems(res.items);
+  $('pager').hidden = !(targetPage > 1 || state.nextToken);
+  $('prevBtn').disabled = targetPage <= 1;
+  $('nextBtn').disabled = !state.nextToken;
+  $('pageInfo').textContent = 'صفحه ' + faNum(targetPage);
+}
+
 function loadPage(targetPage) {
   if (!state.activeTeam) return;
   var req = ++state.libraryReq;
   state.page = targetPage;
-  $('items').innerHTML = skGrid(6);
-  $('pager').hidden = true;
   var token = state.pageTokens[targetPage - 1] || '';
   var searchText = $('search').value.trim();
+  var folderId = state.folderStack[state.folderStack.length - 1].id;
+  var cacheKey = state.activeTeam.key + '|' + folderId + '|' + token + '|' + searchText + '|' + state.typeFilter;
+  if (state.libraryCache && state.libraryCache[cacheKey]) {
+    applyLibraryPage(state.libraryCache[cacheKey], targetPage);
+    return;
+  }
+  $('items').innerHTML = skGrid(6);
+  $('pager').hidden = true;
 
-  callServer('getLibraryPage', state.folderStack[state.folderStack.length - 1].id, token, searchText, state.typeFilter, state.activeTeam.key)
+  callServer('getLibraryPage', folderId, token, searchText, state.typeFilter, state.activeTeam.key)
     .then(function (res) {
       if (req !== state.libraryReq) return;
-      state.items = res.items;
-      state.nextToken = res.nextPageToken || '';
-      state.pageTokens[targetPage] = state.nextToken;
-      renderItems(res.items);
-      $('pager').hidden = !(targetPage > 1 || state.nextToken);
-      $('prevBtn').disabled = targetPage <= 1;
-      $('nextBtn').disabled = !state.nextToken;
-      $('pageInfo').textContent = 'صفحه ' + faNum(targetPage);
+      if (!state.libraryCache) state.libraryCache = {};
+      state.libraryCache[cacheKey] = res;
+      applyLibraryPage(res, targetPage);
     })
     .catch(function (e) {
       if (req !== state.libraryReq) return;
@@ -577,6 +592,10 @@ function markViewed(id) {
         if (state.view === 'home') renderHome(state.home);
       }
     }
+    if (state.progress && Array.isArray(state.progress.path)) {
+      var p2 = state.progress.path.find(function (x) { return x.itemId === id; });
+      if (p2 && !p2.hasQuiz && p2.status === 'todo') { p2.status = 'progress'; p2.viewed = true; }
+    }
   }).catch(function (e) {
     showToast(e.message || 'ثبت بازدید ممکن نشد.', true);
   });
@@ -590,9 +609,9 @@ function openFile(id, url) {
 }
 
 /* ---------------- پیشرفت من ---------------- */
-function loadProgress() {
+function loadProgress(force) {
   var sum = $('progressSummary');
-  if (state.progress) renderProgress(state.progress);
+  if (state.progress && !force) { renderProgress(state.progress); return; }
   if (!state.progress) {
     sum.innerHTML = '<div class="sk sk-card" style="height:74px"></div><div class="sk sk-card" style="height:74px"></div>';
     $('pathList').innerHTML = skRows(3);
@@ -704,15 +723,25 @@ function gapCardHtml(g) {
 }
 
 function renderHomeGapsCard(gaps) {
-  var pending = (gaps && gaps.pending) || [];
+  var pending = ((gaps && gaps.pending) || []).filter(function (g) { return g.status === 'pending'; });
   $('homeGapsCount').textContent = pending.length ? faNum(pending.length) + ' مورد' : 'انجام‌شده';
   $('homeGaps').innerHTML = pending.map(gapCardHtml).join('');
   $('homeGapsCard').hidden = !pending.length;
 }
 
 function renderProgressGaps(gaps) {
-  var pending = (gaps && gaps.pending) || [];
-  var viewed = (gaps && gaps.viewed) || [];
+  var allPending = (gaps && gaps.pending) || [];
+  var pending = allPending.filter(function (g) { return g.status === 'pending'; });
+  var viewed = ((gaps && gaps.viewed) || []).filter(function (g) { return g.status !== 'pending'; });
+  var freshViewed = allPending.filter(function (g) { return g.status === 'viewed'; }).sort(function (a, b) {
+    return String(b.viewedAt || b.createdAt).localeCompare(String(a.viewedAt || a.createdAt));
+  });
+  var seenIds = {};
+  viewed = freshViewed.concat(viewed).filter(function (g) {
+    if (seenIds[g.gapId]) return false;
+    seenIds[g.gapId] = true;
+    return true;
+  }).slice(0, 8);
   $('progressGapsCount').textContent = pending.length ? faNum(pending.length) + ' در انتظار' : 'بدون مورد';
   var html = pending.length
     ? pending.map(gapCardHtml).join('')

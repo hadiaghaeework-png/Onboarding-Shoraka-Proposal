@@ -380,6 +380,8 @@ function cacheChunkKeys_(prefix) {
 function invalidateUsersCache_() {
   const keys = cacheChunkKeys_(AUTH.USERS_CACHE_PREFIX).concat([AUTH.USERS_CACHE_PREFIX + '__meta', 'users_v1']);
   cacheRemove_(keys);
+  bumpUsersVersion_();
+  bumpDataVersion_();
 }
 
 function loadUsersIndex_() {
@@ -480,10 +482,21 @@ function cacheSessionPut_(token, session) {
   cachePut_(AUTH.SESSION_PREFIX + token, session, Math.min(AUTH.CACHE_MAX_SECONDS, remaining));
 }
 
+function sessionSnapshot_(rec) {
+  return {
+    userId: rec.userId, username: rec.username, fullName: rec.fullName || '', role: rec.role,
+    teams: (rec.teams || []).slice(), status: rec.status || 'active',
+    mustChangePassword: !!rec.mustChangePassword, lastSeenAt: rec.lastSeenAt || '',
+    ver: usersVersion_()
+  };
+}
+
 function issueSession_(rec) {
   const token = bytesToHex_(randomBytes_(32));
   const now = Date.now();
-  const session = { userId: rec.userId, username: rec.username, createdAt: now, expiresAt: now + AUTH.SESSION_TTL_SECONDS * 1000 };
+  const session = sessionSnapshot_(rec);
+  session.createdAt = now;
+  session.expiresAt = now + AUTH.SESSION_TTL_SECONDS * 1000;
   cacheSessionPut_(token, session);
   return token;
 }
@@ -521,9 +534,24 @@ function heartbeat(token) {
   const user = getUserContext_(token);
   const now = Date.now();
   cachePut_(AUTH.PRESENCE_PREFIX + user.userId, { at: now }, 180);
+  bumpPresenceVersion_();
+  // ثبت دوره‌ای آخرین بازدید در شیت فقط وقتی از کش قدیمی‌تر از ۲ دقیقه باشد (نه در هر تماس).
+  const last = user.lastSeenAt ? Date.parse(user.lastSeenAt) : 0;
+  if (!last || now - last >= AUTH.PRESENCE_PERSIST_MS) {
+    try {
+      const rec = getUserById_(user.userId);
+      if (rec) {
+        touchUserSeen_(rec);
+        const t = String(token || '').trim();
+        const sess = cacheGet_(AUTH.SESSION_PREFIX + t);
+        if (sess) { sess.lastSeenAt = rec.lastSeenAt; cacheSessionPut_(t, sess); }
+      }
+    } catch (e) { /* بی‌اثر */ }
+  }
   return { ok: true, at: new Date(now).toISOString(), serverTime: now };
 }
 
+/* خواندن سریع نشست: snapshot کاربر در خود نشست کش شده و فقط با عوض شدن نسخه کاربران تازه می‌شود. */
 function requireAuthRecord_(token) {
   const t = String(token || '').trim();
   if (!t || t.length > 200) throw authExpired_();
@@ -534,6 +562,15 @@ function requireAuthRecord_(token) {
     cacheRemove_([key]);
     throw authExpired_();
   }
+  if (session.ver === usersVersion_() && session.role) {
+    if (session.status !== 'active') {
+      cacheRemove_([key]);
+      throw new Error('AUTH_EXPIRED: حساب شما غیرفعال شده است. با مدیر سامانه تماس بگیرید.');
+    }
+    // تمدید عمر کلید کش تا سقف مجاز پلتفرم؛ انقضای مطلق همان ۸ ساعت است.
+    cacheSessionPut_(t, session);
+    return session;
+  }
   const rec = getUserById_(session.userId);
   if (!rec || rec.username !== session.username) {
     cacheRemove_([key]);
@@ -543,10 +580,11 @@ function requireAuthRecord_(token) {
     cacheRemove_([key]);
     throw new Error('AUTH_EXPIRED: حساب شما غیرفعال شده است. با مدیر سامانه تماس بگیرید.');
   }
-  // تمدید عمر کلید کش تا سقف مجاز پلتفرم؛ انقضای مطلق همان ۸ ساعت است.
-  cacheSessionPut_(t, session);
-  touchUserSeen_(rec);
-  return rec;
+  const snap = sessionSnapshot_(rec);
+  snap.createdAt = session.createdAt;
+  snap.expiresAt = session.expiresAt;
+  cacheSessionPut_(t, snap);
+  return snap;
 }
 
 function getAuthContext_(token) {
@@ -560,9 +598,10 @@ function getAuthContext_(token) {
     name: rec.fullName,
     fullName: rec.fullName,
     role: rec.role,
-    teams: rec.role === 'admin' ? TEAM_KEYS.slice() : rec.teams.filter(function (k) { return TEAM_KEYS.indexOf(k) !== -1; }),
+    teams: rec.role === 'admin' ? TEAM_KEYS.slice() : (rec.teams || []).filter(function (k) { return TEAM_KEYS.indexOf(k) !== -1; }),
     status: rec.status,
-    mustChangePassword: !!rec.mustChangePassword
+    mustChangePassword: !!rec.mustChangePassword,
+    lastSeenAt: rec.lastSeenAt || ''
   };
 }
 
@@ -640,7 +679,14 @@ function doLogin(username, password) {
   } catch (e) { /* ثبت زمان ورود نباید مانع ورود شود */ }
   invalidateUsersCache_();
 
-  return { ok: true, token: token, user: publicUser_(getAuthContext_(token)), mustChangePassword: !!rec.mustChangePassword };
+  const out = { ok: true, token: token, user: publicUser_(getAuthContext_(token)), mustChangePassword: !!rec.mustChangePassword };
+  // پاسخ ورود شامل bootstrap و داده خانه است تا صفحه اول با یک رفت‌وبرگشت باز شود.
+  if (!rec.mustChangePassword) {
+    const authUser = getAuthContext_(token);
+    out.boot = bootstrapForUser_(authUser);
+    out.home = homeForUser_(authUser);
+  }
+  return out;
 }
 
 function doLogout(token) {
@@ -655,7 +701,9 @@ function getSession(token) {
 }
 
 function changePassword(token, currentPassword, newPassword) {
-  const rec = requireAuthRecord_(token);
+  const session = requireAuthRecord_(token);
+  const rec = getUserById_(session.userId);
+  if (!rec) throw authExpired_();
   if (!verifyPassword_(String(currentPassword || ''), rec.passwordSalt, rec.passwordHash)) {
     throw new Error('پسورد فعلی اشتباه است.');
   }
@@ -667,7 +715,13 @@ function changePassword(token, currentPassword, newPassword) {
   rec.passwordEnc = encryptPassword_(next);
   rec.mustChangePassword = false;
   saveUserRecord_(rec);
-  return { ok: true };
+  const out = { ok: true };
+  try {
+    const authUser = getAuthContext_(token);
+    out.boot = bootstrapForUser_(authUser);
+    out.home = homeForUser_(authUser);
+  } catch (e) { /* کلاینت با getBootstrap ادامه می‌دهد */ }
+  return out;
 }
 
 function getUserPassword(token, userId) {

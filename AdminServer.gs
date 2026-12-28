@@ -7,10 +7,19 @@
 function getAdminData(token) {
   const user = getUserContext_(token);
   requireAdmin_(user);
+  const cacheKey = 'admindata_v' + dataVersion_();
+  const cachedAdminData = cacheGetBig_(cacheKey);
+  if (cachedAdminData) return cachedAdminData;
+  // پنل مدیریت نقطه ترمیم ساختار است: برگ‌های جامانده را همین‌جا می‌سازد (فقط برای مدیر و یک بار).
+  ensureAcademySheets_(getSpreadsheet_());
 
   const page = queryUsersPage_({});
 
-  return {
+  // فهرست محتوای تیم اول هم در همان پاسخ می‌آید تا تب مدیریت آزمون‌ها یک تماس اضافه نگیرد.
+  let initialContent = null;
+  try { initialContent = getTeamContent(token, TEAM_CONFIG[0].key); } catch (e) { initialContent = null; }
+
+  const out = {
     users: page.users,
     userSummary: page.summary,
     usersPage: { page: page.page, pageSize: page.pageSize, total: page.total, totalPages: page.totalPages },
@@ -18,8 +27,11 @@ function getAdminData(token) {
     paths: loadPathRows_(),
     teams: TEAM_CONFIG.map(function (t) { return { key: t.key, name: t.name, icon: t.icon }; }),
     roles: ALLOWED_ROLES.slice(),
-    me: user.userId
+    me: user.userId,
+    teamContent: initialContent
   };
+  cachePutBig_(cacheKey, out, CONFIG.CACHE_SECONDS);
+  return out;
 }
 
 function getTeamContent(token, teamKey) {
@@ -32,9 +44,14 @@ function getTeamContent(token, teamKey) {
   const team = teams.find(function (t) { return t.key === key; });
   if (!team) throw new Error('به این تیم دسترسی ندارید.');
 
+  const cacheKey = 'teamcontent_v' + dataVersion_() + '_' + team.key;
+  const cachedContent = cacheGetBig_(cacheKey);
+  if (cachedContent) return cachedContent;
   const out = [];
   collectFiles_(team.id, '', out, 0);
-  return { teamKey: team.key, teamName: team.name, items: out };
+  const result = { teamKey: team.key, teamName: team.name, items: out };
+  cachePutBig_(cacheKey, result, CONFIG.CACHE_SECONDS);
+  return result;
 }
 
 function collectFiles_(folderId, prefix, out, depth) {
@@ -97,6 +114,7 @@ function saveQuiz(token, payload) {
   });
 
   cacheRemove_(['quizmeta_v1', 'paths_v1']);
+  bumpDataVersion_();
   return { ok: true, itemId: itemId };
 }
 
@@ -118,6 +136,7 @@ function deleteQuiz(token, itemId) {
   });
 
   cacheRemove_(['quizmeta_v1', 'paths_v1']);
+  bumpDataVersion_();
   return { ok: true };
 }
 
@@ -280,6 +299,7 @@ function savePath(token, payload) {
   });
 
   cacheRemove_(['paths_v1']);
+  bumpDataVersion_();
   return { ok: true, count: clean.length };
 }
 
@@ -317,6 +337,7 @@ function uploadContent(token, payload) {
 
   const blob = Utilities.newBlob(bytes, mime, name);
   const file = DriveApp.getFolderById(team.id).createFile(blob);
+  bumpDataVersion_();
   return { ok: true, id: file.getId(), name: file.getName() };
 }
 
@@ -355,6 +376,7 @@ function archiveAttempts(token, months) {
     remaining = keep.length;
   });
 
+  bumpDataVersion_();
   return { ok: true, archived: archived, remaining: remaining, months: m };
 }
 
@@ -732,11 +754,20 @@ function buildReportsData_(user, teamKey, rangeInput) {
 function getReports(token, teamKey, rangeKey) {
   const user = getUserContext_(token);
   requireRole_(user, ['admin', 'team_manager']);
+  const scope = user.role === 'admin' ? 'admin' : ('mgr_' + (user.teams || []).slice().sort().join('_'));
+  const safeTeam = String(teamKey || 'all').trim() || 'all';
+  const safeRange = normalizeReportRange_(rangeKey);
+  const cacheKey = 'reports_v' + dataVersion_() + '_p' + presenceVersion_() + '_' + scope + '_' + safeTeam + '_' + safeRange;
+  const cachedReports = cacheGetBig_(cacheKey);
+  if (cachedReports) return cachedReports;
   const data = buildReportsData_(user, teamKey, rangeKey);
   data.attempts = data.attempts.slice(0, 1000);
   data.summary = data.summary.slice(0, 500);
   data.byQuiz = data.byQuiz.slice(0, 300);
   data.weakestLessons = data.weakestLessons.slice(0, 5);
+  // فهرست بخش‌های دیده‌نشده در همان پاسخ گزارش می‌آید تا صفحه گزارش‌ها با یک تماس باز شود.
+  data.gaps = buildLessonGapsAdmin_(user, { teamKey: safeTeam, status: 'all' });
+  cachePutBig_(cacheKey, data, CONFIG.CACHE_SECONDS);
   return data;
 }
 
@@ -821,6 +852,10 @@ function getExpertProfile(token, userId) {
 function getExpertProfileForCaller_(caller, userId) {
   requireRole_(caller, ['admin', 'team_manager']);
   const targetId = validateUserId_(userId);
+  const profileScope = caller.role === 'admin' ? 'admin' : ('mgr_' + (caller.teams || []).slice().sort().join('_'));
+  const profileCacheKey = 'expertprofile_v' + dataVersion_() + '_p' + presenceVersion_() + '_' + profileScope + '_' + targetId;
+  const cachedProfile = cacheGetBig_(profileCacheKey);
+  if (cachedProfile) return cachedProfile;
   const rec = getUserById_(targetId);
   if (!rec || rec.role !== 'learner') throw new Error('کارشناس پیدا نشد.');
   const allTeams = allTeamFolders_();
@@ -835,7 +870,9 @@ function getExpertProfileForCaller_(caller, userId) {
   const paths = loadPathRows_();
   const attemptRows = readSheetRows_(getConfig_().ATTEMPTS_SHEET);
   const viewRows = readSheetRows_(getConfig_().VIEWS_SHEET);
-  return buildExpertProfile_(rec, targetTeams, allTeams, meta, paths, attemptRows, viewRows, users);
+  const profile = buildExpertProfile_(rec, targetTeams, allTeams, meta, paths, attemptRows, viewRows, users);
+  cachePutBig_(profileCacheKey, profile, CONFIG.CACHE_SECONDS);
+  return profile;
 }
 
 /* ---------------- خروجی اکسل (Google Sheet + CSV هر برگ) ---------------- */

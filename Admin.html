@@ -47,19 +47,25 @@ function teamNameByKey_() {
 /* ---------------- گزارش‌ها ---------------- */
 function clearReportsCache() { state.reports = null; }
 
-function loadReports(teamKey, rangeKey) {
-  clearReportsCache();
+function loadReports(teamKey, rangeKey, force) {
   if (teamKey) state.reportsTeam = teamKey;
   if (rangeKey) state.reportsRange = rangeKey;
   var team = state.reportsTeam || 'all';
   var range = state.reportsRange || 'all';
+  if (!force && state.reports && state.reports.selectedTeam === team && (state.reports.range || 'all') === range) {
+    renderReports(state.reports);
+    if (state.reports.gaps) renderReportGaps(state.reports.gaps);
+    else loadReportGaps(team);
+    return;
+  }
   $('reportsBody').innerHTML = skGrid(2) + skRows(4);
   callServer('getReports', team, range).then(function (res) {
     state.reports = res;
     state.reportsTeam = res.selectedTeam;
     state.reportsRange = res.range || range;
     renderReports(res);
-    loadReportGaps(res.selectedTeam);
+    if (res.gaps) renderReportGaps(res.gaps);
+    else loadReportGaps(res.selectedTeam);
   }).catch(function (e) {
     $('reportsBody').innerHTML = retryable('reports', function () { loadReports(team, range); }, e.message);
     $('reportsGapsCard').hidden = true;
@@ -350,7 +356,8 @@ function onArchive() {
 }
 
 /* ---------------- مدیریت: بارگذاری ---------------- */
-function loadAdmin() {
+function loadAdmin(force) {
+  if (state.admin && state.adminLoaded && !force) { renderAdmin(); return; }
   if (state.admin) renderAdmin();
   if (!state.admin) {
     $('adminQuizList').innerHTML = skRows(3);
@@ -430,6 +437,11 @@ function loadQuizItems(teamKey) {
   state.quizItems = [];
   populateQuizItemSelect();
   if (!teamKey || state.quizEditing) return;
+  if (state.admin && state.admin.teamContent && state.admin.teamContent.teamKey === teamKey) {
+    state.quizItems = state.admin.teamContent.items || [];
+    populateQuizItemSelect();
+    return;
+  }
   $('quizItemSelect').innerHTML = '<option value="">در حال دریافت محتوا...</option>';
   var reqKey = teamKey;
   callServer('getTeamContent', teamKey).then(function (res) {
@@ -1247,7 +1259,6 @@ function renderAi() {
 
   $('aiNoKeyHint').hidden = !!s.hasKey;
   $('aiGenerateBtn').disabled = !s.hasKey;
-  $('aiRunNowBtn').disabled = !s.hasKey;
   $('aiTriggerStatus').textContent = s.triggerInstalled
     ? 'زمان‌بند خودکار فعال است: هر ۵ دقیقه صف بررسی می‌شود و هر بار حداکثر یک درس ساخته می‌شود.'
     : 'زمان‌بند خودکار ساخته نشده است. با دکمه زیر بسازید یا در اسکریپت گوگل تابع setupAcademy را یک بار اجرا کنید.';
@@ -1391,28 +1402,6 @@ function onAiGenerateSubmit(e) {
   }).catch(function (err) {
     btn.disabled = false;
     setAiMsg('aiGenMsg', err.message);
-  });
-}
-
-function onAiRunNow() {
-  var btn = $('aiRunNowBtn');
-  btn.disabled = true;
-  btn.textContent = 'در حال پردازش...';
-  callServer('runAiQueueNow').then(function (r) {
-    btn.disabled = false;
-    btn.textContent = 'پردازش یک کار الان';
-    if (r && r.processed) {
-      if (r.status === 'ready') showToast(r.message || 'سوال‌ها ساخته شد و در انتظار تأیید است.');
-      else if (r.status === 'error') { showToast(r.error || r.message || 'ساخت سوال ناموفق بود.', true); setAiMsg('aiCooldown', ''); }
-      else showToast(r.message || 'کار در صف می‌ماند و تلاش بعدی خودکار است.');
-    } else {
-      showToast((r && r.message) || 'کاری برای پردازش نیست.', !!(r && r.reason && r.reason !== 'empty' && r.reason !== 'cooldown'));
-    }
-    return refreshAi();
-  }).catch(function (err) {
-    btn.disabled = false;
-    btn.textContent = 'پردازش یک کار الان';
-    showToast(err.message, true);
   });
 }
 
@@ -1766,7 +1755,6 @@ function bindEvents() {
     loadAiItems(this.value);
   });
   $('aiGenForm').addEventListener('submit', onAiGenerateSubmit);
-  $('aiRunNowBtn').addEventListener('click', onAiRunNow);
   $('aiRefreshBtn').addEventListener('click', refreshAi);
   $('aiApproveSelectedBtn').addEventListener('click', onAiApproveSelected);
   $('aiRejectSelectedBtn').addEventListener('click', onAiRejectSelected);
@@ -1901,17 +1889,27 @@ function applyUserChrome(user) {
   });
 }
 
-function enterApp() {
+function finishEnterApp(data) {
+  state.boot = data;
+  state.home = data.home || null;
+  applyUserChrome(data.user);
+  showBanner('');
+  startHeartbeat();
+  setView('home');
+}
+
+function enterApp(preloaded) {
   $('loginScreen').hidden = true;
   $('appShell').hidden = false;
   $('changePassOverlay').classList.remove('open');
+  if (preloaded && preloaded.boot) { finishEnterApp(preloaded.boot); return; }
   callServer('getBootstrap').then(function (data) {
-    state.boot = data;
-    applyUserChrome(data.user);
-    showBanner('');
-    startHeartbeat();
-    sendHeartbeat();
-    setView('home');
+    if (data.mustChangePassword) {
+      state.boot = data;
+      showForcePasswordChange('برای ادامه، پسورد خود را عوض کنید.');
+      return;
+    }
+    finishEnterApp(data);
   }).catch(function (e) {
     if (!readToken()) return;
     if (e && e.setupNeeded) { showLogin(e.message); return; }
@@ -1920,7 +1918,7 @@ function enterApp() {
     $('homeStats').innerHTML = '';
     $('homeRecent').innerHTML = '';
     $('homeTeams').innerHTML = '';
-    $('nextTasks').innerHTML = retryable('boot', enterApp, e.message);
+    $('nextTasks').innerHTML = retryable('boot', function () { enterApp(); }, e.message);
   });
 }
 
@@ -1943,7 +1941,7 @@ function afterLogin(result) {
     showForcePasswordChange('پسورد اولیه باید عوض شود.');
     return;
   }
-  enterApp();
+  enterApp(result.boot ? result : null);
 }
 
 function onLoginSubmit(e) {
@@ -1984,13 +1982,13 @@ function onChangePassSubmit(e) {
   }
   var btn = $('cpSubmit');
   btn.disabled = true;
-  callServer('changePassword', cur, next).then(function () {
+  callServer('changePassword', cur, next).then(function (res) {
     btn.disabled = false;
     $('changePassOverlay').classList.remove('open');
     if (state.session) state.session.mustChangePassword = false;
     if ($('loginPassword')) $('loginPassword').value = '';
     showToast('پسورد با موفقیت تغییر کرد.');
-    enterApp();
+    enterApp(res && res.boot ? res : null);
   }).catch(function (e2) {
     btn.disabled = false;
     err.textContent = cleanServerMessage(e2);
@@ -2004,7 +2002,7 @@ function logout() {
     storeToken('');
     state.session = null;
     state.boot = null; state.home = null; state.progress = null;
-    state.admin = null; state.reports = null; state.quiz = null;
+    state.admin = null; state.adminLoaded = false; state.reports = null; state.quiz = null; state.libraryCache = {}; state.ai = null;
     state.users = null; state.userFilters = { search: '', team: '', role: '', status: '' };
     state.reportsRange = 'all'; state.expertProfile = null; state.exportData = null;
     stopHeartbeat();
@@ -2028,13 +2026,17 @@ function bootAuth() {
   var token = readToken();
   if (!token) { showLogin(''); return; }
   state.token = token;
-  callServer('getSession').then(function (session) {
-    state.session = session;
-    if (session.mustChangePassword) {
+  // یک تماس واحد: نشست + bootstrap + داده خانه با هم برمی‌گردد.
+  callServer('getBootstrap').then(function (data) {
+    state.session = data.user || null;
+    if (data.mustChangePassword) {
+      state.boot = data;
       showForcePasswordChange('برای ادامه، پسورد خود را عوض کنید.');
       return;
     }
-    enterApp();
+    $('loginScreen').hidden = true;
+    $('appShell').hidden = false;
+    finishEnterApp(data);
   }).catch(function (e) {
     showLogin(cleanServerMessage(e));
   });

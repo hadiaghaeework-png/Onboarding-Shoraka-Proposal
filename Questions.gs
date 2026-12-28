@@ -137,12 +137,16 @@ function readQuestions_() {
 
 function invalidateAiQuestionCache_() {
   _aiApprovedMemo = null;
-  cacheRemove_(['quizmeta_v1', 'paths_v1']);
+  cacheRemove_(['quizmeta_v1', 'paths_v1', 'aiapproved_v1']);
+  bumpDataVersion_();
 }
 
 /* فقط سوال‌های تأییدشده برای آزمون؛ سوال در انتظار یا ردشده هرگز این‌جا نمی‌آید. */
 function approvedAiQuestionsByItem_() {
   if (_aiApprovedMemo) return _aiApprovedMemo;
+  const cacheKey = 'aiapproved_v1';
+  const cached = cacheGetBig_(cacheKey);
+  if (cached) { _aiApprovedMemo = cached; return cached; }
   const map = {};
   const sheet = questionsSheet_();
   const rows = sheet.getDataRange().getValues();
@@ -163,6 +167,7 @@ function approvedAiQuestionsByItem_() {
     });
   }
   _aiApprovedMemo = map;
+  cachePutBig_(cacheKey, map, CONFIG.CACHE_SECONDS);
   return map;
 }
 
