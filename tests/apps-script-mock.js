@@ -484,7 +484,7 @@ function createEnv(options) {
     'openLessonGap', 'markLessonGapViewed', 'getLessonGapsAdmin', 'resolveLessonGap',
     'getGlobalExam', 'submitGlobalExam', 'saveGlobalExam', 'deleteGlobalExam', 'getGlobalExamAdmin',
     'getNotifications', 'markNotificationRead', 'markAllNotificationsRead', 'sendNotification',
-    'getExamHistory', 'exportExamHistory', 'enqueueTeamReview', 'getTeamReview'];
+    'getExamHistory', 'exportExamHistory', 'enqueueTeamReview', 'getTeamReview', 'getAdminBundle'];
   function installWrappers() {
     TOKEN_FUNCS.forEach(function (name) {
       if (typeof ctx[name] !== 'function') return;

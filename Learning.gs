@@ -9,7 +9,7 @@ function bootstrapForUser_(user) {
   const cfg = getConfig_();
   const root = getRootFolderMeta_();
   const teams = findTeamFolders_(user);
-  return {
+  const boot = {
     user: publicUser_(user),
     rootName: root.name,
     teams: teams,
@@ -18,6 +18,9 @@ function bootstrapForUser_(user) {
     canReport: user.role === 'admin' || user.role === 'team_manager',
     demo: !!user.demo
   };
+  // بسته مدیریت فقط برای مدیر در bootstrap می‌آید تا کارشناس‌ها حجم آن را نگیرند.
+  if (user.role === 'admin') boot.adminHtml = include('Admin');
+  return boot;
 }
 
 /* یک تماس واحد برای شروع: bootstrap + داده خانه + وضعیت تغییر پسورد. */
@@ -27,6 +30,15 @@ function getBootstrap(token) {
   boot.mustChangePassword = !!user.mustChangePassword;
   boot.home = homeForUser_(user);
   return boot;
+}
+
+/* بارگذاری تنبل بسته مدیریت/گزارش‌ها؛ کارشناس اجازه ندارد. */
+function getAdminBundle(token) {
+  const user = getUserContext_(token);
+  if (user.role !== 'admin' && user.role !== 'team_manager') {
+    throw new Error('شما دسترسی لازم برای این عملیات را ندارید.');
+  }
+  return { html: include('Admin') };
 }
 
 function getLibraryPage(token, folderId, pageToken, searchText, typeFilter, teamKey) {

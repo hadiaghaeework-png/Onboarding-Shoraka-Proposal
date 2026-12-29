@@ -236,3 +236,24 @@ test('نسخه پیشرفت جدا از محتواست: ثبت آزمون کش �
   assert.notEqual(env.ctx.attemptVersion_(), attemptBefore, 'نسخه پیشرفت باید عوض شود');
   assert.equal(env.ctx.getQuiz('acctFile0001').questions.length, 2);
 });
+
+
+test('بسته مدیریت تنبل است: bootstrap مدیر آن را دارد، bootstrap کارشناس ندارد و getAdminBundle برای کارشناس بسته است', function () {
+  const env = world();
+  env.setEmail(ADMIN);
+  const adminBoot = env.ctx.getBootstrap();
+  assert.match(adminBoot.adminHtml, /<script>/);
+  assert.match(adminBoot.adminHtml, /function loadAdmin/);
+  assert.match(adminBoot.adminHtml, /function bindAdminEvents/);
+  assert.doesNotMatch(adminBoot.adminHtml, /function bootAuth/);
+  assert.match(env.ctx.getAdminBundle().html, /function loadReports/);
+
+  env.setEmail(MANAGER);
+  const mgrBoot = env.ctx.getBootstrap();
+  assert.equal(mgrBoot.adminHtml, undefined);
+
+  env.setEmail(SARA);
+  const saraBoot = env.ctx.getBootstrap();
+  assert.equal(saraBoot.adminHtml, undefined);
+  assert.match(codeOf(function () { env.ctx.getAdminBundle(); }), /دسترسی/);
+});

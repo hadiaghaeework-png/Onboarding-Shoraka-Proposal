@@ -1669,6 +1669,8 @@ async function runStage9Checks(browser) {
     await page.waitForFunction(() => !!document.querySelector('#homeGlobalExams .list-card'));
     if (!(await page.locator('#homeGlobalExamsCard').isVisible())) issues.push('کارت آزمون‌های کلی در خانه دیده نمی‌شود');
     if (!(await page.locator('#notifBadge').isVisible())) issues.push('نشان پیام نخوانده در زنگ دیده نمی‌شود');
+    const chunkForLearner = await page.evaluate(() => ({ loaded: !!window.__adminChunkLoaded, loadAdmin: typeof window.loadAdmin }));
+    if (chunkForLearner.loaded || chunkForLearner.loadAdmin !== 'undefined') issues.push('بسته مدیریت برای کارشناس بارگذاری شد');
     await page.locator('#notifBtn').click();
     await page.waitForFunction(() => document.querySelector('#notifModal.open') && document.querySelectorAll('#notifList .notif-item').length >= 1);
     const beforeUnread = await page.locator('#notifList .notif-item.unread').count();
@@ -1683,10 +1685,12 @@ async function runStage9Checks(browser) {
     // شروع آزمون کلی از خانه و ثبت پاسخ درست (سوال اول گزینه ۱، سوال دوم گزینه ۲)
     await page.locator('#homeGlobalExams [data-action="start-global-exam"]').first().click();
     await page.waitForFunction(() => document.querySelector('#quizOverlay.open') && document.querySelectorAll('#quizBody .opt-card').length >= 2);
-    await page.locator('#quizBody .opt-card input[value="0"]').check();
+    await page.locator('#quizBody .opt-card').nth(0).click();
+    await page.waitForFunction(() => { const i = document.querySelector('#quizBody .opt-card input[value="0"]'); return i && i.checked; });
     await page.locator('#quizFoot [data-qact="next"]').click();
-    await page.waitForFunction(() => document.querySelector('#quizBody .opt-card input[value="1"]'));
-    await page.locator('#quizBody .opt-card input[value="1"]').check();
+    await page.waitForFunction(() => document.querySelectorAll('#quizBody .opt-card').length >= 2);
+    await page.locator('#quizBody .opt-card').nth(1).click();
+    await page.waitForFunction(() => { const i = document.querySelector('#quizBody .opt-card input[value="1"]'); return i && i.checked; });
     await page.locator('#quizFoot [data-qact="submit"]').click();
     await page.waitForFunction(() => document.querySelector('.result-card') && /۱۰۰/.test(document.querySelector('.result-card .val').textContent || ''));
     await page.locator('#quizBody [data-qact="close"]').click();
@@ -1711,6 +1715,8 @@ async function runStage9Checks(browser) {
     await loginAs(pageA, 'hadi', 'Admin@123');
     await goView(pageA, 'admin');
     await pageA.waitForFunction(() => !!document.querySelector('#adminQuizList .list-card, #adminQuizList .state'));
+    const chunkForAdmin = await pageA.evaluate(() => ({ loaded: !!window.__adminChunkLoaded, loadAdmin: typeof window.loadAdmin }));
+    if (!chunkForAdmin.loaded || chunkForAdmin.loadAdmin !== 'function') aIssues.push('بسته مدیریت برای مدیر بارگذاری نشد');
     if (!(await pageA.locator('#globalExamList .list-card').count())) aIssues.push('فهرست آزمون‌های کلی در پنل مدیریت خالی است');
     if (!(await pageA.locator('#geQuestions input').count())) aIssues.push('سوال‌های تأییدشده در فرم آزمون کلی نیامده‌اند');
 
@@ -1849,11 +1855,15 @@ async function runPerfBudget(browser) {
     await checkStep(pageA, 'admin-panel-first', 1, async () => {
       await goView(pageA, 'admin');
       await pageA.waitForFunction(() => !!document.querySelector('#adminQuizList .list-card, #adminQuizList .state'));
+    const chunkForAdmin = await pageA.evaluate(() => ({ loaded: !!window.__adminChunkLoaded, loadAdmin: typeof window.loadAdmin }));
+    if (!chunkForAdmin.loaded || chunkForAdmin.loadAdmin !== 'function') aIssues.push('بسته مدیریت برای مدیر بارگذاری نشد');
     });
     await checkStep(pageA, 'admin-panel-cached', 0, async () => {
       await goView(pageA, 'home');
       await goView(pageA, 'admin');
       await pageA.waitForFunction(() => !!document.querySelector('#adminQuizList .list-card, #adminQuizList .state'));
+    const chunkForAdmin = await pageA.evaluate(() => ({ loaded: !!window.__adminChunkLoaded, loadAdmin: typeof window.loadAdmin }));
+    if (!chunkForAdmin.loaded || chunkForAdmin.loadAdmin !== 'function') aIssues.push('بسته مدیریت برای مدیر بارگذاری نشد');
     });
   } catch (e) {
     issues.push('سناریوی بودجه مدیر کامل نشد: ' + e.message.split('\n')[0]);

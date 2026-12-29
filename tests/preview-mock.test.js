@@ -621,3 +621,17 @@ test('پیش‌نمایش مرحله ۹: آزمون کلی، سقف ۱۰، نو�
   assert.equal(mgr.enqueueTeamReview('account').cached, true);
   assert.throws(() => mgr.enqueueTeamReview('bnpl'), /اجازه/);
 });
+
+
+test('پیش‌نمایش: بسته مدیریت فقط برای مدیر در bootstrap می‌آید و getAdminBundle برای مدیر تیم و مدیر باز است', () => {
+  const admin = loadMock('admin');
+  const bootA = admin.api.getBootstrap();
+  assert.match(bootA.adminHtml, /function loadAdmin/);
+  assert.match(bootA.adminHtml, /function bindAdminEvents/);
+  assert.doesNotMatch(bootA.adminHtml, /function bootAuth/);
+  assert.match(admin.api.getAdminBundle().html, /function loadReports/);
+  assert.equal(loadMock('learner').api.getBootstrap().adminHtml, undefined);
+  assert.equal(loadMock('team_manager').api.getBootstrap().adminHtml, undefined);
+  assert.match(loadMock('team_manager').api.getAdminBundle().html, /function loadReports/);
+  assert.throws(() => loadMock('learner').api.getAdminBundle(), /دسترسی/);
+});

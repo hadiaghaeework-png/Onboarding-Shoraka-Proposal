@@ -124,7 +124,7 @@ test('مرحله ۵: نام فایل‌های پروژه یکتا است و ار
   assert.equal(files.includes('Admin.gs'), false, 'Admin.gs نباید وجود داشته باشد (تعارض با Admin.html)');
 
   const includes = [...readHtml('Index').matchAll(/include\(['"]([A-Za-z0-9_]+)['"]\)/g)].map((m) => m[1]);
-  assert.deepEqual([...new Set(includes)].sort(), ['Admin', 'App', 'Styles']);
+  assert.deepEqual([...new Set(includes)].sort(), ['App', 'Styles']);
   for (const name of includes) assert.ok(files.includes(name + '.html'), `فایل ${name}.html برای include وجود ندارد`);
 
   const mock = fs.readFileSync(path.join(root, 'tests', 'apps-script-mock.js'), 'utf8');
@@ -148,10 +148,14 @@ test('مرحله ۵: Index صفحه خطای بارگذاری و راهنمای 
   assert.match(index, /addEventListener\('unhandledrejection'/);
   assert.match(index, /setupAcademy/);
   const admin = readHtml('Admin');
-  assert.match(admin, /window\.__academyBooted = true/);
-  assert.match(admin, /function showLoginSetup/);
-  assert.match(admin, /loginSetupRetryBtn/);
+  assert.doesNotMatch(admin, /function bootAuth/);
+  assert.doesNotMatch(admin, /function showLoginSetup/);
   const app = readHtml('App');
+  assert.match(app, /window\.__academyBooted = true/);
+  assert.match(app, /function showLoginSetup/);
+  assert.match(app, /loginSetupRetryBtn/);
+  assert.match(app, /function injectAdminChunk/);
+  assert.match(app, /getAdminBundle/);
   assert.match(app, /err\.setupNeeded = raw\.indexOf\('SETUP_NEEDED:'\) === 0/);
   assert.match(app, /window\.google\.script\.run/);
   assert.match(app, /اتصال به سرور برنامه ممکن نشد/);

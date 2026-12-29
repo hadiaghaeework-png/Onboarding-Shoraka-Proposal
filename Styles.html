@@ -546,8 +546,9 @@
     .tu-text small{font-size:10.5px;color:var(--c-muted);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;max-width:130px}
     @media (max-width:560px){
       .topbar{gap:8px}
-      .topbar-title p{font-size:10.5px}
+      .topbar-title p{font-size:10.5px;white-space:normal;overflow:visible;text-overflow:clip;line-height:1.6}
       .tu-avatar{display:none}
+      .topbar-user .tu-text{display:none}
       .tu-text small{display:none}
       .tu-text strong{max-width:110px;font-size:11.5px}
       .topbar-user{gap:6px}

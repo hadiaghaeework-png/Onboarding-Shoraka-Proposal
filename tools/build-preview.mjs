@@ -33,13 +33,13 @@ let index = read('Index.html');
 const app = read('App.html');
 const admin = read('Admin.html');
 const styles = read('Styles.html');
-const mock = read('tools/mock-server.js');
+const mock = 'window.__ACADEMY_ADMIN_B64__ = ' + JSON.stringify(Buffer.from(admin, 'utf8').toString('base64')) + ';\n' + read('tools/mock-server.js');
 
 const favLinks = (index.match(/<link rel="icon"[^>]*>/g) || []).join('\n  ');
 index = index.replace(/<base[^>]*>\s*/i, '');
 // include مثل Apps Script: فقط متن فایل جای scriptlet را می‌گیرد؛ تگ <script> خود App و Admin می‌ماند.
 const SCRIPTLET = /<\?!?=\s*include\(['"]([A-Za-z0-9_]+)['"]\);?\s*\?>/g;
-const includeFiles = { App: app, Admin: admin, Styles: styles.trim() };
+const includeFiles = { App: app, Styles: styles.trim() };
 index = index.replace(SCRIPTLET, (_, name) => {
   if (!(name in includeFiles)) throw new Error('include ناشناخته در Index: ' + name);
   return includeFiles[name];

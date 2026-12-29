@@ -579,15 +579,49 @@ return { summary: { count: rows.length, avg: rows.length ? Math.round(total / ro
 /* ---------------- API ---------------- */
 var API = {};
 
+function adminChunkHtml() {
+  if (typeof window === 'undefined' || typeof window.__ACADEMY_ADMIN_B64__ !== 'string') return '';
+  var b64 = window.__ACADEMY_ADMIN_B64__;
+  var chars = 'ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/';
+  var bytes = [];
+  var buffer = 0, bits = 0;
+  for (var i = 0; i < b64.length; i++) {
+    var c = b64.charAt(i);
+    if (c === '=') break;
+    var v = chars.indexOf(c);
+    if (v === -1) continue;
+    buffer = (buffer << 6) | v;
+    bits += 6;
+    if (bits >= 8) { bits -= 8; bytes.push((buffer >> bits) & 0xFF); }
+  }
+  var out = '';
+  for (var j = 0; j < bytes.length;) {
+    var b = bytes[j++];
+    if (b < 128) out += String.fromCharCode(b);
+    else if (b >= 192 && b < 224) out += String.fromCharCode(((b & 31) << 6) | (bytes[j++] & 63));
+    else if (b >= 224 && b < 240) out += String.fromCharCode(((b & 15) << 12) | ((bytes[j++] & 63) << 6) | (bytes[j++] & 63));
+    else {
+      var cp = ((b & 7) << 18) | ((bytes[j++] & 63) << 12) | ((bytes[j++] & 63) << 6) | (bytes[j++] & 63);
+      cp -= 0x10000;
+      out += String.fromCharCode(0xD800 + (cp >> 10), 0xDC00 + (cp & 1023));
+    }
+  }
+  return out;
+}
 function buildBootPayload() {
-return {
+var boot = {
 user: pubUser(), rootName: 'آکادمی یادگیری', teams: myTeams().map(pubTeam), pageSize: PAGE,
 isAdmin: ME.role === 'admin', canReport: ME.role === 'admin' || ME.role === 'team_manager', demo: false,
 mustChangePassword: !!ME.mustChangePassword, home: buildHomePayload()
 };
+if (ME.role === 'admin') boot.adminHtml = adminChunkHtml();
+return boot;
 }
 API.getBootstrap = function () { return buildBootPayload(); };
-API.getAdminBundle = function () { return { html: '' }; };
+API.getAdminBundle = function () {
+  if (['admin', 'team_manager'].indexOf(ME.role) === -1) err('شما دسترسی لازم برای این عملیات را ندارید.');
+  return { html: adminChunkHtml() };
+};
 
 function buildHomeDashboard(user) {
 var isAdmin = user.role === 'admin';
