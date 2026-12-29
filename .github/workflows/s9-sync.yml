@@ -13,11 +13,12 @@ jobs:
         with:
           fetch-depth: 0
       - name: download bundle
-        run: curl -fsSL https://envs.sh/Xbqj2aoy.tgz -o /tmp/s9.tgz && tar -xzf /tmp/s9.tgz
+        run: curl -fsSL https://envs.sh/Xbqj2aoy.tgz -o /tmp/s9.tgz && tar -xzf /tmp/s9.tgz && git checkout -- .github/workflows/build-preview.yml
       - name: commit and push
         run: |
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git status --short
           git add Code.gs Learning.gs AdminServer.gs Questions.gs Gaps.gs Index.html Styles.html App.html Admin.html tools/mock-server.js tests/apps-script-mock.js tests/server.test.js tests/preview-mock.test.js tests/browser-preview.mjs tests/stage9.test.js tests/load.test.js README.md docs/requirements.md docs/review.md docs/ui-preview.html
           if git diff --cached --quiet; then echo no changes; exit 0; fi
           git commit -m "مرحله ۹: مقیاس، آزمون کلی، پیام‌ها، تاریخچه و بررسی تیم"
