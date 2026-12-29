@@ -1652,6 +1652,121 @@ async function perfSnapshot(page) {
   return page.evaluate(() => ({ calls: window.__academyPerf ? window.__academyPerf.calls : -1, log: (window.__academyPerf && window.__academyPerf.log) ? window.__academyPerf.log.slice() : [] }));
 }
 
+async function runStage9Checks(browser) {
+  const vp = { name: '1280', width: 1280, height: 900 };
+  /* ---------- کارشناس: زنگ پیام، خواندن پیام و آزمون کلی ---------- */
+  const ctx = await newAuditContext(browser, vp);
+  const page = await ctx.newPage();
+  page.setDefaultTimeout(20000);
+  page.on('dialog', (d) => d.accept());
+  const errors = [];
+  page.on('pageerror', (e) => errors.push('خطای اسکریپت: ' + e.message));
+  const issues = [];
+  try {
+    await page.goto(PREVIEW_URL, { waitUntil: 'load' });
+    await page.waitForFunction(() => typeof window.onLoginSubmit === 'function');
+    await loginAs(page, 'sara', 'Learner@123');
+    await page.waitForFunction(() => !!document.querySelector('#homeGlobalExams .list-card'));
+    if (!(await page.locator('#homeGlobalExamsCard').isVisible())) issues.push('کارت آزمون‌های کلی در خانه دیده نمی‌شود');
+    if (!(await page.locator('#notifBadge').isVisible())) issues.push('نشان پیام نخوانده در زنگ دیده نمی‌شود');
+    await page.locator('#notifBtn').click();
+    await page.waitForFunction(() => document.querySelector('#notifModal.open') && document.querySelectorAll('#notifList .notif-item').length >= 1);
+    const beforeUnread = await page.locator('#notifList .notif-item.unread').count();
+    if (!beforeUnread) issues.push('پیام نمونه به عنوان نخوانده نمایش داده نشد');
+    await page.locator('#notifList [data-action="notif-read"]').first().click();
+    await page.waitForFunction(() => !document.querySelector('#notifList .notif-item.unread') || document.querySelectorAll('#notifList .notif-item.unread').length < 1);
+    await page.locator('#notifMarkAllBtn').click();
+    await page.waitForFunction(() => !document.querySelector('#notifBadge').offsetParent || document.querySelector('#notifBadge').hidden);
+    await page.locator('#notifCloseBtn').click();
+    await page.waitForFunction(() => !document.querySelector('#notifModal').classList.contains('open'));
+
+    // شروع آزمون کلی از خانه و ثبت پاسخ درست (سوال اول گزینه ۱، سوال دوم گزینه ۲)
+    await page.locator('#homeGlobalExams [data-action="start-global-exam"]').first().click();
+    await page.waitForFunction(() => document.querySelector('#quizOverlay.open') && document.querySelectorAll('#quizBody .opt-card').length >= 2);
+    await page.locator('#quizBody .opt-card input[value="0"]').check();
+    await page.locator('#quizFoot [data-qact="next"]').click();
+    await page.waitForFunction(() => document.querySelector('#quizBody .opt-card input[value="1"]'));
+    await page.locator('#quizBody .opt-card input[value="1"]').check();
+    await page.locator('#quizFoot [data-qact="submit"]').click();
+    await page.waitForFunction(() => document.querySelector('.result-card') && /۱۰۰/.test(document.querySelector('.result-card .val').textContent || ''));
+    await page.locator('#quizBody [data-qact="close"]').click();
+    await page.waitForFunction(() => !document.querySelector('#quizOverlay').classList.contains('open'));
+    await snap(page, 'learner', vp, 'stage9-global-exam');
+  } catch (e) {
+    issues.push('سناریوی مرحله ۹ کارشناس کامل نشد: ' + e.message.split('\n')[0]);
+  }
+  if (errors.length) issues.push(...errors);
+  record('learner', vp, 'stage9-notifications-global-exam', issues);
+  await ctx.close();
+
+  /* ---------- مدیر: آزمون کلی، تاریخچه، پیام‌ها و بررسی تیم ---------- */
+  const ctxA = await newAuditContext(browser, vp);
+  const pageA = await ctxA.newPage();
+  pageA.setDefaultTimeout(20000);
+  pageA.on('dialog', (d) => d.accept());
+  const aIssues = [];
+  try {
+    await pageA.goto(PREVIEW_URL, { waitUntil: 'load' });
+    await pageA.waitForFunction(() => typeof window.onLoginSubmit === 'function');
+    await loginAs(pageA, 'hadi', 'Admin@123');
+    await goView(pageA, 'admin');
+    await pageA.waitForFunction(() => !!document.querySelector('#adminQuizList .list-card, #adminQuizList .state'));
+    if (!(await pageA.locator('#globalExamList .list-card').count())) aIssues.push('فهرست آزمون‌های کلی در پنل مدیریت خالی است');
+    if (!(await pageA.locator('#geQuestions input').count())) aIssues.push('سوال‌های تأییدشده در فرم آزمون کلی نیامده‌اند');
+
+    // ساخت آزمون کلی جدید از دو سؤال تأییدشده
+    const beforeExams = await pageA.locator('#globalExamList .list-card').count();
+    await pageA.fill('#geTitle', 'آزمون کلی تست مرورگر');
+    await pageA.fill('#gePass', '70');
+    await pageA.fill('#geStart', '2026-12-28T10:00');
+    await pageA.fill('#geEnd', '2027-01-05T10:00');
+    const qInputs = pageA.locator('#geQuestions input');
+    await qInputs.nth(0).check();
+    await qInputs.nth(1).check();
+    await pageA.locator('#geSaveBtn').click();
+    await pageA.waitForFunction((n) => document.querySelectorAll('#globalExamList .list-card').length > n, beforeExams);
+    await pageA.waitForFunction(() => /آزمون کلی/.test(document.querySelector('#toast').textContent || ''));
+
+    // تاریخچه آزمون‌ها و خروجی
+    await pageA.locator('#histFilterBtn').click();
+    await pageA.waitForFunction(() => document.querySelectorAll('#histSummary .stat').length >= 4);
+    if (!(await pageA.locator('#histList .list-card').count())) aIssues.push('فهرست تاریخچه آزمون‌ها خالی است');
+    await pageA.locator('#histExportBtn').click();
+    await pageA.waitForFunction(() => document.querySelector('#exportModal.open') && document.querySelectorAll('#exportModalBody .export-link').length >= 2);
+    await pageA.locator('#exportModalCloseBtn').click();
+    await pageA.waitForFunction(() => !document.querySelector('#exportModal').classList.contains('open'));
+
+    // ارسال پیام به کاربر مشخص
+    await pageA.locator('#adminTabs [data-tab="users"]').click();
+    await pageA.waitForFunction(() => document.querySelector('#adminUserList').children.length > 0);
+    await pageA.fill('#notifTitle', 'پیام تست مرورگر');
+    await pageA.fill('#notifBody', 'متن پیام آزمایشی برای کارشناس');
+    await pageA.selectOption('#notifTarget', 'users');
+    await pageA.fill('#notifRecipients', 'sara');
+    await pageA.locator('#notifSendBtn').click();
+    await pageA.waitForFunction(() => /پیام برای/.test(document.querySelector('#toast').textContent || ''));
+
+    // بررسی تیم با هوش مصنوعی: درخواست در صف، پردازش شبیه‌سازی‌شده و نمایش نتیجه
+    await pageA.locator('#adminTabs [data-tab="ai"]').click();
+    await pageA.waitForFunction(() => !!document.querySelector('#aiReviewTeam option') && !!document.querySelector('#aiReviewResult'));
+    await pageA.locator('#aiReviewStartBtn').click();
+    await pageA.waitForFunction(() => /در صف|آماده|در حال بررسی/.test(document.querySelector('#aiReviewResult').textContent || ''));
+    await pageA.evaluate(async () => {
+      for (let i = 0; i < 12; i++) {
+        const r = await callServer('runAiQueueNow');
+        if (r && r.type === 'team_review') break;
+      }
+    });
+    await pageA.locator('#aiReviewRefreshBtn').click();
+    await pageA.waitForFunction(() => /نمره تیم/.test(document.querySelector('#aiReviewResult').textContent || ''));
+    await snap(pageA, 'admin', vp, 'stage9-admin');
+  } catch (e) {
+    aIssues.push('سناریوی مرحله ۹ مدیر کامل نشد: ' + e.message.split('\n')[0]);
+  }
+  record('admin', vp, 'stage9-admin-global-history-notify-ai', aIssues);
+  await ctxA.close();
+}
+
 async function runPerfBudget(browser) {
   const vp = { name: '1280', width: 1280, height: 900 };
   const issues = [];
@@ -1768,6 +1883,7 @@ try {
   await measureReportsWith500Users(browser);
   await runGapLearnerFlow(browser);
   await runGapAdminFlow(browser);
+  await runStage9Checks(browser);
   await runPerfBudget(browser);
 } finally {
   await browser.close();

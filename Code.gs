@@ -27,6 +27,10 @@ const CONFIG = {
   AI_QUEUE_SHEET: 'AIQueue',
   QUESTIONS_SHEET: 'Questions',
   LESSON_GAPS_SHEET: 'LessonGaps',
+  GLOBAL_EXAMS_SHEET: 'GlobalExams',
+  NOTIFICATIONS_SHEET: 'Notifications',
+  TEAM_REVIEWS_SHEET: 'TeamReviews',
+  EXAM_HISTORY_SHEET: 'ExamHistory',
   CACHE_SECONDS: 300,
   USERS_CACHE_SECONDS: 120,
   MAX_UPLOAD_BYTES: 5 * 1024 * 1024,
@@ -51,6 +55,10 @@ const VIEW_HEADERS = ['Email', 'ItemId', 'ViewedAt'];
 const AI_QUEUE_HEADERS = ['JobId', 'ItemId', 'ItemName', 'Status', 'QuestionCount', 'ResultCount', 'Attempts', 'RequestedBy', 'RequestedAt', 'StartedAt', 'FinishedAt', 'NextAttemptAt', 'Model', 'Error'];
 const QUESTION_HEADERS = ['QuestionId', 'ItemId', 'ItemName', 'Question', 'OptionsJSON', 'AnswerIndex', 'Explanation', 'Source', 'Status', 'JobId', 'Model', 'CreatedAt', 'UpdatedAt', 'ApprovedBy', 'ApprovedAt'];
 const LESSON_GAPS_HEADERS = ['GapId', 'Email', 'UserId', 'FullName', 'TeamKey', 'ItemId', 'ItemName', 'QuestionIndex', 'QuestionText', 'Source', 'Status', 'CreatedAt', 'OpenedAt', 'ViewedAt', 'ResolvedBy', 'ResolvedByName', 'ResolvedAt'];
+const GLOBAL_EXAM_HEADERS = ['ExamId', 'Title', 'QuestionsJSON', 'PassScore', 'StartAt', 'EndAt', 'TeamKeys', 'Active', 'CreatedBy', 'CreatedAt', 'UpdatedAt'];
+const NOTIFICATION_HEADERS = ['NotificationId', 'UserId', 'Email', 'FullName', 'Title', 'Body', 'Type', 'RefId', 'CreatedBy', 'CreatedAt', 'ReadAt'];
+const TEAM_REVIEW_HEADERS = ['ReviewId', 'TeamKey', 'Status', 'ResultJSON', 'Summary', 'Error', 'RequestedBy', 'RequestedAt', 'StartedAt', 'FinishedAt', 'Model', 'DataVersion'];
+const EXAM_HISTORY_HEADERS = ['AttemptId', 'Timestamp', 'Email', 'UserId', 'FullName', 'TeamKeys', 'ExamType', 'ExamId', 'ExamTitle', 'Period', 'Score', 'Passed', 'PassScore', 'Total', 'Correct'];
 
 const SETUP_NEEDED_PREFIX = 'SETUP_NEEDED:';
 const ACADEMY_ROOT_NAME = 'آکادمی شوراکا';
@@ -71,6 +79,8 @@ const ALLOWED_UPLOAD_MIMES = [
 let _cfgMemo = null;
 let _dataVerMemo = null;
 let _usersVerMemo = null;
+let _attemptVerMemo = null;
+let _notifVerMemo = null;
 
 /* ---------------- پیکربندی و ابزار ---------------- */
 
@@ -91,6 +101,10 @@ function getConfig_() {
     AI_QUEUE_SHEET: CONFIG.AI_QUEUE_SHEET,
     QUESTIONS_SHEET: CONFIG.QUESTIONS_SHEET,
     LESSON_GAPS_SHEET: CONFIG.LESSON_GAPS_SHEET,
+    GLOBAL_EXAMS_SHEET: CONFIG.GLOBAL_EXAMS_SHEET,
+    NOTIFICATIONS_SHEET: CONFIG.NOTIFICATIONS_SHEET,
+    TEAM_REVIEWS_SHEET: CONFIG.TEAM_REVIEWS_SHEET,
+    EXAM_HISTORY_SHEET: CONFIG.EXAM_HISTORY_SHEET,
     CACHE_SECONDS: CONFIG.CACHE_SECONDS,
     USERS_CACHE_SECONDS: CONFIG.USERS_CACHE_SECONDS,
     MAX_UPLOAD_BYTES: CONFIG.MAX_UPLOAD_BYTES,
@@ -472,6 +486,46 @@ function bumpUsersVersion_() {
   return usersVersion_();
 }
 
+/* نسخه پیشرفت/آزمون جدا از نسخه محتواست تا ثبت هم‌زمان ۵۰ آزمون، کش آزمون‌ها و محتوا را باطل نکند. */
+function attemptVersion_() {
+  if (_attemptVerMemo !== null) return _attemptVerMemo;
+  let v = '0';
+  try { v = String(PropertiesService.getScriptProperties().getProperty('ACADEMY_ATTEMPT_VERSION') || '0'); } catch (e) { v = '0'; }
+  _attemptVerMemo = v;
+  return v;
+}
+
+function bumpAttemptVersion_() {
+  _attemptVerMemo = null;
+  try {
+    // بدون قفل: زمان + مقدار تصادفی تا حتی دو درخواست در یک میلی‌ثانیه هم نسخه یکتا بگیرند.
+    PropertiesService.getScriptProperties().setProperty('ACADEMY_ATTEMPT_VERSION', String(Date.now()) + '_' + String(Math.random()).slice(2, 8));
+  } catch (e) { /* بی‌اثر */ }
+  return attemptVersion_();
+}
+
+function progressVersion_() {
+  return dataVersion_() + '_' + attemptVersion_();
+}
+
+function notificationVersion_() {
+  if (_notifVerMemo !== null) return _notifVerMemo;
+  let v = '0';
+  try { v = String(PropertiesService.getScriptProperties().getProperty('ACADEMY_NOTIFICATION_VERSION') || '0'); } catch (e) { v = '0'; }
+  _notifVerMemo = v;
+  return v;
+}
+
+function bumpNotificationVersion_() {
+  _notifVerMemo = null;
+  try {
+    let cur = Number(PropertiesService.getScriptProperties().getProperty('ACADEMY_NOTIFICATION_VERSION') || 0) || 0;
+    cur++;
+    PropertiesService.getScriptProperties().setProperty('ACADEMY_NOTIFICATION_VERSION', String(cur));
+  } catch (e) { /* بی‌اثر */ }
+  return notificationVersion_();
+}
+
 /* کش ارزش‌های بزرگ: شکستن به تکه‌های امن (زیر سقف ۱۰۰ کیلوبایت هر کلید CacheService). */
 const CACHE_BIG_CHUNK = 45000;
 function cacheGetBig_(key) {
@@ -521,6 +575,10 @@ function academySheetSpecs_() {
     { name: cfg.AI_QUEUE_SHEET, headers: AI_QUEUE_HEADERS },
     { name: cfg.QUESTIONS_SHEET, headers: QUESTION_HEADERS },
     { name: cfg.LESSON_GAPS_SHEET, headers: LESSON_GAPS_HEADERS },
+    { name: cfg.GLOBAL_EXAMS_SHEET, headers: GLOBAL_EXAM_HEADERS },
+    { name: cfg.NOTIFICATIONS_SHEET, headers: NOTIFICATION_HEADERS },
+    { name: cfg.TEAM_REVIEWS_SHEET, headers: TEAM_REVIEW_HEADERS },
+    { name: cfg.EXAM_HISTORY_SHEET, headers: EXAM_HISTORY_HEADERS },
     { name: cfg.USERS_SHEET, headers: USER_HEADERS }
   ];
 }

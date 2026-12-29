@@ -557,3 +557,67 @@ test('پیش‌نمایش: بخش دیده‌نشده، قفل آزمون، با
   assert.throws(() => mgr.getLessonGapsAdmin({ teamKey: 'bnpl' }), /دسترسی/);
   assert.throws(() => mgr.resolveLessonGap('gap-reza-0001'), /دسترسی/);
 });
+
+test('پیش‌نمایش مرحله ۹: آزمون کلی، سقف ۱۰، نوتیفیکیشن، تاریخچه و بررسی تیم', () => {
+  const saraWorld = loadMock('learner');
+  const raw = saraWorld.raw;
+  const sara = saraWorld.api;
+  const tokenOf = (u, p) => raw.doLogin(u, p).token;
+  const adminToken = tokenOf('hadi', 'Admin@123');
+  const mgrToken = tokenOf('maryam', 'Manager@123');
+  const as = (token) => new Proxy({}, { get(_, prop) { if (typeof raw[prop] !== 'function') return raw[prop]; return (...args) => raw[prop](token, ...args); } });
+  const admin = as(adminToken);
+  const mgr = as(mgrToken);
+  const ad = admin.getAdminData();
+  assert.ok(ad.approvedQuestions.length >= 2);
+  assert.ok(ad.globalExams.length >= 1);
+  const eleven = Array.from({ length: 11 }, (_, i) => ({ q: 's' + i, options: ['a', 'b'], answer: 0 }));
+  assert.throws(() => admin.saveQuiz({ itemId: 'i-acc-welcome', itemName: 'x', questions: eleven }), /حداکثر ۱۰ سوال/);
+  assert.throws(() => admin.saveGlobalExam({ title: 'x', questionIds: Array.from({ length: 11 }, (_, i) => 'q' + i), startAt: new Date().toISOString(), endAt: new Date(Date.now() + 3600000).toISOString() }), /حداکثر ۱۰ سوال/);
+  const now = Date.now();
+  const saved = admin.saveGlobalExam({
+    title: 'آزمون کلی تست', questionIds: [ad.approvedQuestions[0].questionId, ad.approvedQuestions[1].questionId],
+    passScore: 70, startAt: new Date(now - 3600000).toISOString(), endAt: new Date(now + 86400000).toISOString(),
+    teamKeys: ['account', 'mlm'], active: true
+  });
+  assert.equal(saved.ok, true);
+  assert.ok(saved.notified >= 2);
+  const home = sara.getHome();
+  assert.ok(home.globalExams.some((e) => e.examId === saved.examId && e.status === 'active'));
+  assert.ok(home.notifications.unread >= 1);
+  const gq = sara.getGlobalExam(saved.examId);
+  assert.equal(gq.questions.length, 2);
+  assert.equal(gq.questions[0].answer, undefined);
+  const res = sara.submitGlobalExam(saved.examId, [0, 1]);
+  assert.equal(res.score, 100);
+  assert.ok(sara.getMyProgress().history.some((h) => h.examType === 'global' && h.examId === saved.examId));
+  const notes = sara.getNotifications();
+  assert.ok(notes.items.some((n) => n.type === 'global_exam' && n.refId === saved.examId));
+  const unread = notes.unread;
+  assert.equal(sara.markNotificationRead(notes.items[0].id).unread, unread - 1);
+  assert.equal(sara.markAllNotificationsRead().unread, 0);
+  const sent = admin.sendNotification({ title: 'پیام مدیر', body: 'متن تست', teamKeys: ['mlm'] });
+  assert.ok(sent.sent >= 2);
+  const docs = admin.getExamHistory({});
+  assert.ok(docs.rows.some((r) => r.examType === 'lesson'));
+  assert.ok(docs.rows.some((r) => r.examType === 'global'));
+  assert.ok(docs.periods.length >= 1);
+  assert.ok(docs.experts.length >= 1);
+  const exp = admin.exportExamHistory({ teamKey: 'mlm' });
+  assert.ok(exp.sheets.length >= 4);
+  assert.throws(() => sara.getExamHistory({}), /دسترسی/);
+  const first = mgr.getTeamReview('account');
+  assert.equal(first.job === null || first.job.teamKey === 'account', true);
+  const enq = mgr.enqueueTeamReview('account');
+  assert.equal(enq.job.teamKey, 'account');
+  assert.equal(mgr.enqueueTeamReview('account').job.reviewId, enq.job.reviewId);
+  let run = null;
+  for (let i = 0; i < 12; i++) {
+    run = admin.runAiQueueNow();
+    if (run && run.type === 'team_review') break;
+  }
+  assert.equal(run.type, 'team_review');
+  assert.equal(run.status, 'ready');
+  assert.equal(mgr.enqueueTeamReview('account').cached, true);
+  assert.throws(() => mgr.enqueueTeamReview('bnpl'), /اجازه/);
+});

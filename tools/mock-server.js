@@ -132,7 +132,7 @@ var ai = aiApprovedFor(itemId);
 var base = z ? z.questions : [];
 if (!base.length && !ai.length) return null;
 var it = itemById(itemId);
-return { itemId: itemId, itemName: (z && z.itemName) || (ai[0] && ai[0].itemName) || (it && it.name) || '', passScore: z ? z.passScore : 70, active: z ? z.active : true, questions: base.concat(ai) };
+return { itemId: itemId, itemName: (z && z.itemName) || (ai[0] && ai[0].itemName) || (it && it.name) || '', passScore: z ? z.passScore : 70, active: z ? z.active : true, questions: base.concat(ai).slice(0, 10) };
 }
 function aiSettingsPayload() {
 return { hasKey: AI_STATE.hasKey, keyHint: AI_STATE.hasKey ? AI_STATE.keyHint : '', model: AI_STATE.model, models: AI_MODELS.map(function (m) { return { id: m.id, label: m.label }; }), triggerInstalled: AI_STATE.triggerInstalled };
@@ -446,7 +446,7 @@ return out;
 }
 function normalizeQuestions(list) {
 if (!Array.isArray(list) || !list.length) err('آزمون باید حداقل یک سوال داشته باشد.');
-if (list.length > 100) err('تعداد سوالات آزمون حداکثر ۱۰۰ است.');
+if (list.length > 10) err('تعداد سوالات هر آزمون حداکثر ۱۰ سوال است.');
 return list.map(function (x, i) {
 var n = i + 1;
 var text = clean(x && x.q, 1000);
@@ -456,8 +456,124 @@ var opts = x.options.map(function (o) { return clean(o, 500); });
 if (opts.some(function (o) { return !o; })) err('گزینه خالی در سوال ' + n + ' وجود دارد.');
 var ans = Number(x.answer);
 if (!isFinite(ans) || Math.floor(ans) !== ans || ans < 0 || ans >= opts.length) err('پاسخ درست سوال ' + n + ' معتبر نیست.');
-return { q: text, options: opts, answer: ans };
+var out = { q: text, options: opts, answer: ans };
+if (x.questionId) out.questionId = String(x.questionId).slice(0, 80);
+if (x.itemId) out.itemId = String(x.itemId).slice(0, 80);
+return out;
 });
+}
+
+/* ---------------- آزمون کلی، پیام‌ها، بررسی تیم و تاریخچه (نمونه) ---------------- */
+var GLOBAL_EXAMS = [];
+var NOTIFICATIONS = [];
+var TEAM_REVIEWS = [];
+var EXAM_HISTORY = [];
+var MOCK_VER = 1;
+function mockNow() { return new Date().toISOString(); }
+function mockId(prefix) { return prefix + String(Date.now()) + String(Math.floor(Math.random() * 10000)); }
+function mockApprovedQuestions() {
+var out = [];
+AI_QUESTIONS.forEach(function (q) {
+if (q.status !== 'approved') return;
+out.push({ questionId: q.questionId, itemId: q.itemId, itemName: q.itemName, q: q.question, options: q.options.slice(), answer: q.answerIndex, source: q.source || '' });
+});
+return out;
+}
+function mockGlobalStatus(e, nowMs) {
+if (!e.active) return 'inactive';
+var s = Date.parse(e.startAt), t = Date.parse(e.endAt);
+if (isFinite(s) && nowMs < s) return 'upcoming';
+if (isFinite(t) && nowMs > t) return 'closed';
+return 'active';
+}
+function mockGlobalAllowed(e, u) {
+if (u.role === 'admin') return true;
+if (!e.teamKeys || !e.teamKeys.length) return true;
+return (u.teams || []).some(function (k) { return e.teamKeys.indexOf(k) !== -1; });
+}
+function mockPeriod(iso) { var m = /^(\d{4})-(\d{2})/.exec(String(iso || '')); return m ? m[1] + '-' + m[2] : ''; }
+function mockNotifFor(user) {
+return NOTIFICATIONS.filter(function (n) { return n.email === user.email; }).sort(function (a, b) { return String(b.createdAt).localeCompare(String(a.createdAt)); });
+}
+function mockNotifSummary() {
+var unread = mockNotifFor(ME).filter(function (n) { return !n.readAt; }).length;
+return { unread: unread };
+}
+function mockGlobalExamsForUser() {
+var now = Date.now();
+var list = GLOBAL_EXAMS.filter(function (e) { return e.active && mockGlobalAllowed(e, ME); });
+return list.map(function (e) {
+var mine = EXAM_HISTORY.filter(function (h) { return h.examType === 'global' && h.examId === e.examId && h.email === ME.email; });
+var best = 0, passed = false, last = 0;
+mine.forEach(function (h) { if (h.score > best) best = h.score; if (h.passed) passed = true; last = h.score; });
+var status = mockGlobalStatus(e, now);
+return { examId: e.examId, title: e.title, passScore: e.passScore, startAt: e.startAt, endAt: e.endAt, teamKeys: e.teamKeys.slice(), status: status, available: status === 'active', questionCount: e.questions.length, attempts: mine.length, bestScore: best, lastScore: mine.length ? last : 0, passed: passed };
+}).sort(function (a, b) {
+var rank = { active: 0, upcoming: 1, closed: 2, inactive: 3 };
+return (rank[a.status] - rank[b.status]) || String(a.startAt).localeCompare(String(b.startAt));
+});
+}
+function mockHistoryRows() {
+var out = [], seen = {};
+function add(r) {
+var k = r.email + '|' + r.examType + '|' + r.examId + '|' + r.at + '|' + r.score;
+if (seen[k]) return;
+seen[k] = true; out.push(r);
+}
+ATTEMPTS.forEach(function (a) {
+var u = USERS.find(function (x) { return x.email === a.email; });
+var z = QUIZZES[a.itemId];
+add({ attemptId: 'mh-lesson-' + a.email + '-' + a.at, at: a.at, email: a.email, userId: u ? u.userId : '', name: u ? (u.fullName || u.name) : 'کاربر حذف‌شده', teamKeys: u ? (u.teams || []).slice() : [], examType: 'lesson', examId: a.itemId, examTitle: a.itemName, period: mockPeriod(a.at), score: a.score, passed: a.passed, passScore: z ? z.passScore : 70, total: 0, correct: 0 });
+});
+EXAM_HISTORY.forEach(function (h) { add(h); });
+out.sort(function (a, b) { return String(b.at).localeCompare(String(a.at)); });
+return out;
+}
+function mockFilterHistory(rows, filters) {
+var f = filters && typeof filters === 'object' ? filters : {};
+var allowed = ME.role === 'admin' ? TEAMS.map(function (t) { return t.key; }) : (ME.teams || []);
+var teamKey = String(f.teamKey || '').trim().toLowerCase();
+var email = String(f.email || f.userId || '').trim().toLowerCase();
+var type = String(f.examType || '').trim().toLowerCase();
+var from = String(f.from || '').trim(), to = String(f.to || '').trim();
+return rows.filter(function (r) {
+if (ME.role !== 'admin' && !(r.teamKeys || []).some(function (k) { return allowed.indexOf(k) !== -1; })) return false;
+if (teamKey && teamKey !== 'all' && (r.teamKeys || []).indexOf(teamKey) === -1) return false;
+if (email && r.email.toLowerCase() !== email && String(r.userId || '').toLowerCase() !== email) return false;
+if (type && type !== 'all' && r.examType !== type) return false;
+var day = String(r.at || '').slice(0, 10);
+if (from && day < from) return false;
+if (to && day > to) return false;
+return true;
+});
+}
+function mockSummarizeHistory(rows) {
+var pm = {}, em = {}, tm = {}, total = 0, passedCount = 0, best = 0;
+rows.forEach(function (r) {
+var p = r.period || mockPeriod(r.at) || 'نامشخص';
+total += r.score; if (r.passed) passedCount++; if (r.score > best) best = r.score;
+if (!pm[p]) pm[p] = { period: p, count: 0, sum: 0, best: 0, last: 0, passed: 0, lastAt: '' };
+var x = pm[p]; x.count++; x.sum += r.score; if (r.score > x.best) x.best = r.score; if (r.passed) x.passed++; if (!x.lastAt || r.at > x.lastAt) { x.lastAt = r.at; x.last = r.score; }
+if (!em[r.email]) em[r.email] = { email: r.email, userId: r.userId, name: r.name, teamKeys: r.teamKeys || [], count: 0, sum: 0, best: 0, last: 0, lastAt: '', passed: 0, periods: {} };
+var e = em[r.email]; e.count++; e.sum += r.score; if (r.score > e.best) e.best = r.score; if (r.passed) e.passed++; if (!e.lastAt || r.at > e.lastAt) { e.lastAt = r.at; e.last = r.score; }
+if (!e.periods[p]) e.periods[p] = { period: p, count: 0, sum: 0, best: 0 };
+e.periods[p].count++; e.periods[p].sum += r.score; if (r.score > e.periods[p].best) e.periods[p].best = r.score;
+(r.teamKeys || []).forEach(function (tk) {
+if (!tm[tk]) tm[tk] = { teamKey: tk, count: 0, sum: 0, best: 0, last: 0, lastAt: '', passed: 0 };
+var t = tm[tk]; t.count++; t.sum += r.score; if (r.score > t.best) t.best = r.score; if (r.passed) t.passed++; if (!t.lastAt || r.at > t.lastAt) { t.lastAt = r.at; t.last = r.score; }
+});
+});
+var periods = Object.keys(pm).map(function (k) { var x = pm[k]; return { period: x.period, count: x.count, avg: Math.round(x.sum / x.count), best: x.best, last: x.last, passRate: Math.round(x.passed / x.count * 100), lastAt: x.lastAt }; }).sort(function (a, b) { return String(b.period).localeCompare(String(a.period)); });
+var experts = Object.keys(em).map(function (k) {
+var e = em[k];
+var pl = Object.keys(e.periods).sort().map(function (pk) { var z = e.periods[pk]; return { period: pk, count: z.count, avg: Math.round(z.sum / z.count), best: z.best }; });
+var rec = pl.slice(-2);
+var trend = rec.length < 2 ? 'flat' : (rec[1].avg > rec[0].avg ? 'up' : (rec[1].avg < rec[0].avg ? 'down' : 'flat'));
+return { email: e.email, userId: e.userId, name: e.name, teamKeys: e.teamKeys, count: e.count, avg: Math.round(e.sum / e.count), best: e.best, last: e.last, lastAt: e.lastAt, passRate: Math.round(e.passed / e.count * 100), trend: trend, periods: pl };
+}).sort(function (a, b) { return (b.avg - a.avg) || String(b.lastAt).localeCompare(String(a.lastAt)); });
+var teams = Object.keys(tm).map(function (k) { var t = tm[k], tc = teamByKey(k); return { teamKey: k, teamName: tc ? tc.name : k, count: t.count, avg: Math.round(t.sum / t.count), best: t.best, last: t.last, lastAt: t.lastAt, passRate: Math.round(t.passed / t.count * 100) }; });
+var sorted = rows.slice().sort(function (a, b) { return String(b.at).localeCompare(String(a.at)); });
+return { summary: { count: rows.length, avg: rows.length ? Math.round(total / rows.length) : 0, best: best, last: sorted[0] ? sorted[0].score : 0, lastAt: sorted[0] ? sorted[0].at : '', passRate: rows.length ? Math.round(passedCount / rows.length * 100) : 0, passed: passedCount }, periods: periods, experts: experts, teams: teams };
 }
 
 /* ---------------- API ---------------- */
@@ -524,13 +640,14 @@ teams: teams, lagging: lagging, recent: recent.slice(0, 8)
 
 function buildHomePayload() {
 if (ME.role === 'admin' || ME.role === 'team_manager') {
-return { user: pubUser(), teams: myTeams().map(pubTeam), dashboard: buildHomeDashboard(ME) };
+return { user: pubUser(), teams: myTeams().map(pubTeam), dashboard: buildHomeDashboard(ME), notifications: mockNotifSummary() };
 }
 var L = learningState();
 return {
 user: pubUser(), teams: myTeams().map(pubTeam),
 stats: { teams: myTeams().length, attempted: L.agg.items.length, passed: L.agg.passedCount, attempts: myAttempts().length, pathTotal: L.total, pathDone: L.done, pathPercent: L.percent },
-path: L.items, nextTasks: L.nextTasks, quizzes: L.quizzes, recent: L.agg.recent, gaps: gapSummaryFor(ME)
+path: L.items, nextTasks: L.nextTasks, quizzes: L.quizzes, recent: L.agg.recent, globalExams: mockGlobalExamsForUser(),
+history: mockHistoryRows().filter(function (h) { return h.email === ME.email; }).slice(0, 100), gaps: gapSummaryFor(ME), notifications: mockNotifSummary()
 };
 }
 API.getHome = function () { return buildHomePayload(); };
@@ -538,7 +655,7 @@ API.getHome = function () { return buildHomePayload(); };
 API.getMyProgress = function () {
 var L = learningState();
 var me = userById(ME.userId) || ME;
-return { email: ME.email, items: L.agg.items, attempted: L.agg.items.length, passed: L.agg.passedCount, attempts: myAttempts().length, quizzes: L.quizzes, path: L.items, pathTotal: L.total, pathDone: L.done, pathPercent: L.percent, usingDefaultPath: false, gaps: gapSummaryFor(ME), profile: buildMockProfile(me, myTeams().map(function (t) { return t.key; })) };
+return { email: ME.email, items: L.agg.items, attempted: L.agg.items.length, passed: L.agg.passedCount, attempts: myAttempts().length, quizzes: L.quizzes, path: L.items, pathTotal: L.total, pathDone: L.done, pathPercent: L.percent, usingDefaultPath: false, globalExams: mockGlobalExamsForUser(), history: mockHistoryRows().filter(function (h) { return h.email === ME.email; }).slice(0, 100), gaps: gapSummaryFor(ME), notifications: mockNotifSummary(), profile: buildMockProfile(me, myTeams().map(function (t) { return t.key; })) };
 };
 
 API.getLibraryPage = function (folderId, pageToken, searchText, typeFilter, teamKey) {
@@ -715,7 +832,9 @@ return ok ? a : -1;
 });
 var score = Math.round((correct / z.questions.length) * 100);
 var passed = score >= z.passScore;
-ATTEMPTS.push({ at: new Date().toISOString(), email: ME.email, itemId: itemId, itemName: z.itemName, score: score, passed: passed });
+var tsIso = new Date().toISOString();
+ATTEMPTS.push({ at: tsIso, email: ME.email, itemId: itemId, itemName: z.itemName, score: score, passed: passed });
+EXAM_HISTORY.push({ attemptId: mockId('ah-lesson-'), at: tsIso, email: ME.email, userId: ME.userId, name: ME.fullName || ME.name, teamKeys: (ME.teams || []).slice(), examType: 'lesson', examId: itemId, examTitle: z.itemName, period: mockPeriod(tsIso), score: score, passed: passed, passScore: z.passScore, total: z.questions.length, correct: correct });
 var created = createMockGaps(z, cleanAns, it);
 var gapByQ = {};
 created.forEach(function (g) { gapByQ[g.questionIndex] = g; });
@@ -835,7 +954,9 @@ return {
 users: page.users, userSummary: page.summary, usersPage: { page: page.page, pageSize: page.pageSize, total: page.total, totalPages: page.totalPages },
 quizzes: listQuizzesRaw(), paths: flatPaths(),
 teams: TEAMS.map(function (t) { return { key: t.key, name: t.name, icon: t.icon }; }),
-roles: ['admin', 'team_manager', 'learner'], me: ME.userId, teamContent: buildMockTeamContent('account')
+roles: ['admin', 'team_manager', 'learner'], me: ME.userId, teamContent: buildMockTeamContent('account'),
+globalExams: GLOBAL_EXAMS.map(function (e) { return { examId: e.examId, title: e.title, passScore: e.passScore, startAt: e.startAt, endAt: e.endAt, teamKeys: e.teamKeys.slice(), active: e.active, questionCount: e.questions.length, status: mockGlobalStatus(e, Date.now()) }; }),
+approvedQuestions: mockApprovedQuestions()
 };
 };
 
@@ -1123,7 +1244,11 @@ return { ok: true, processed: false, reason: 'cooldown', nextAttemptAt: AI_STATE
 }
 var now = Date.now();
 var pending = AI_QUEUE.filter(function (j) { return j.status === 'pending' && (!j.nextAttemptAt || Date.parse(j.nextAttemptAt) <= now); }).sort(function (a, b) { return String(a.requestedAt).localeCompare(String(b.requestedAt)); });
-if (!pending.length) return { ok: true, processed: false, reason: 'empty', message: 'کاری در صف نیست.' };
+if (!pending.length) {
+var reviewRes = mockProcessTeamReview();
+if (reviewRes) return reviewRes;
+return { ok: true, processed: false, reason: 'empty', message: 'کاری در صف نیست.' };
+}
 var job = pending[0];
 job.status = 'running'; job.attempts = (job.attempts || 0) + 1; job.startedAt = new Date().toISOString(); job.finishedAt = ''; job.error = ''; job.model = AI_STATE.model;
 var before = AI_QUESTIONS.length;
@@ -1561,6 +1686,215 @@ data.attempts.slice(0, 5000).forEach(function (a) { activityRows.push([mockDateT
 var wb = mockWorkbook(fileName, [{ name: 'خلاصه', rows: summaryRows }, { name: 'تیم‌ها', rows: teamRows }, { name: 'کارشناسان', rows: expertRows }, { name: 'وضعیت درس‌ها', rows: lessonRows }, { name: 'آخرین فعالیت‌ها', rows: activityRows }]);
 wb.scope = 'system'; wb.teamKey = data.selectedTeam; wb.range = data.range; wb.summary = data.overview; wb.attemptsCount = data.attempts.length; return wb;
 };
+
+/* ---------------- آزمون کلی، پیام‌ها، بررسی تیم و تاریخچه ---------------- */
+(function seedStage9() {
+var aq = mockApprovedQuestions();
+if (!GLOBAL_EXAMS.length && aq.length) {
+var now = Date.now();
+var qs = aq.slice(0, Math.min(10, aq.length)).map(function (q) { return { q: q.q, options: q.options.slice(), answer: q.answer, source: q.source, questionId: q.questionId, itemId: q.itemId }; });
+GLOBAL_EXAMS.push({ examId: 'ge-mlm-001', title: 'آزمون کلی ماهانه تیم MLM', questions: qs, passScore: 70, startAt: new Date(now - 86400000).toISOString(), endAt: new Date(now + 7 * 86400000).toISOString(), teamKeys: ['mlm', 'account'], active: true, createdBy: 'hadi', createdAt: new Date(now - 86400000).toISOString(), updatedAt: new Date(now - 86400000).toISOString() });
+}
+if (!NOTIFICATIONS.length) {
+NOTIFICATIONS.push({ id: 'ntf-seed-1', userId: 'u-sara', email: 'sara@bimebazar.com', fullName: 'سارا محمدی', title: 'به آکادمی شوراکا خوش آمدید', body: 'پیام‌ها و اطلاع‌رسانی آزمون‌های کلی در این بخش نمایش داده می‌شوند.', type: 'message', refId: '', createdBy: 'hadi', createdAt: new Date(Date.now() - 3600000).toISOString(), readAt: '' });
+}
+})();
+function mockPubTeamReview(r) {
+if (!r) return null;
+return { reviewId: r.reviewId, teamKey: r.teamKey, status: r.status, result: r.result, summary: r.summary, error: r.error, requestedBy: r.requestedBy, requestedAt: r.requestedAt, startedAt: r.startedAt, finishedAt: r.finishedAt, model: r.model, cached: r.status === 'ready' && r.dataVersion === ('v' + MOCK_VER) };
+}
+API.getGlobalExamAdmin = function () {
+isAdmin();
+return { exams: GLOBAL_EXAMS.map(function (e) { return { examId: e.examId, title: e.title, passScore: e.passScore, startAt: e.startAt, endAt: e.endAt, teamKeys: e.teamKeys.slice(), active: e.active, questionCount: e.questions.length, questions: e.questions.slice(), status: mockGlobalStatus(e, Date.now()) }; }), approvedQuestions: mockApprovedQuestions() };
+};
+API.saveGlobalExam = function (payload) {
+isAdmin();
+payload = payload || {};
+var title = clean(payload.title || payload.name, 200);
+if (!title) err('عنوان آزمون کلی لازم است.');
+var start = Date.parse(payload.startAt), end = Date.parse(payload.endAt);
+if (!isFinite(start)) err('تاریخ و زمان شروع آزمون کلی معتبر نیست.');
+if (!isFinite(end)) err('تاریخ و زمان پایان آزمون کلی معتبر نیست.');
+if (end <= start) err('زمان پایان آزمون کلی باید بعد از زمان شروع باشد.');
+var ids = [];
+if (Array.isArray(payload.questionIds)) ids = payload.questionIds.slice();
+else if (Array.isArray(payload.questions)) ids = payload.questions.map(function (q) { return q && q.questionId; });
+ids = ids.map(function (x) { return String(x || '').trim(); }).filter(function (x, i, a) { return x && a.indexOf(x) === i; });
+if (!ids.length) err('حداقل یک سوال تاییدشده برای آزمون کلی انتخاب کنید.');
+if (ids.length > 10) err('تعداد سوالات هر آزمون حداکثر ۱۰ سوال است.');
+var approved = mockApprovedQuestions();
+var byId = {};
+approved.forEach(function (q) { byId[q.questionId] = q; });
+var questions = ids.map(function (id) {
+var q = byId[id];
+if (!q) err('همه سوال‌های آزمون کلی باید از سوال‌های تاییدشده انتخاب شوند. سوال «' + id + '» تایید نشده یا پیدا نشد.');
+return { q: q.q, options: q.options.slice(), answer: q.answer, source: q.source || '', questionId: q.questionId, itemId: q.itemId };
+});
+var teamKeys = Array.isArray(payload.teamKeys) ? payload.teamKeys.filter(function (k) { return TEAMS.some(function (t) { return t.key === k; }); }) : [];
+var active = payload.active !== false;
+var examId = String(payload.examId || '').trim();
+if (examId && !/^[A-Za-z0-9_-]{3,60}$/.test(examId)) err('شناسه آزمون کلی معتبر نیست.');
+var nowIso = mockNow();
+var existing = examId ? GLOBAL_EXAMS.find(function (e) { return e.examId === examId; }) : null;
+var wasActive = existing ? existing.active : false;
+if (!examId) examId = mockId('ge-');
+if (existing) {
+existing.title = title; existing.questions = questions; existing.passScore = Math.max(1, Math.min(100, Math.round(Number(payload.passScore) || 70))); existing.startAt = new Date(start).toISOString(); existing.endAt = new Date(end).toISOString(); existing.teamKeys = teamKeys; existing.active = active; existing.updatedAt = nowIso;
+} else {
+GLOBAL_EXAMS.push({ examId: examId, title: title, questions: questions, passScore: Math.max(1, Math.min(100, Math.round(Number(payload.passScore) || 70))), startAt: new Date(start).toISOString(), endAt: new Date(end).toISOString(), teamKeys: teamKeys, active: active, createdBy: ME.username, createdAt: nowIso, updatedAt: nowIso });
+}
+var notified = 0;
+if (payload.notify !== false && active && (!existing || !wasActive)) {
+try {
+var res = mockSendNotification({ title: 'آزمون کلی: ' + title, body: 'آزمون کلی «' + title + '» فعال شد. از خانه وارد آزمون شوید.', type: 'global_exam', refId: examId, teamKeys: teamKeys, all: !teamKeys.length });
+notified = res.sent;
+} catch (e) { notified = 0; }
+}
+return { ok: true, examId: examId, notified: notified };
+};
+API.deleteGlobalExam = function (examId) {
+isAdmin();
+var id = String(examId || '').trim();
+var idx = GLOBAL_EXAMS.findIndex(function (e) { return e.examId === id; });
+if (idx === -1) err('آزمون کلی پیدا نشد.');
+GLOBAL_EXAMS.splice(idx, 1);
+return { ok: true };
+};
+API.getGlobalExam = function (examId) {
+var e = GLOBAL_EXAMS.find(function (x) { return x.examId === String(examId || '').trim(); });
+if (!e) err('آزمون کلی پیدا نشد.');
+if (!mockGlobalAllowed(e, ME)) err('این آزمون برای تیم شما تعریف نشده است.');
+var status = mockGlobalStatus(e, Date.now());
+if (status === 'upcoming') err('زمان شروع این آزمون کلی هنوز نرسیده است.');
+if (status === 'closed') err('زمان این آزمون کلی تمام شده است.');
+if (status !== 'active') err('این آزمون کلی فعال نیست.');
+if (!e.questions.length) err('سوالی برای این آزمون کلی ثبت نشده است.');
+return { examId: e.examId, itemName: e.title, title: e.title, passScore: e.passScore, endAt: e.endAt, kind: 'global', questions: e.questions.map(function (q) { return { q: q.q, options: q.options.slice() }; }) };
+};
+API.submitGlobalExam = function (examId, answers) {
+var e = GLOBAL_EXAMS.find(function (x) { return x.examId === String(examId || '').trim(); });
+if (!e) err('آزمون کلی پیدا نشد.');
+if (!mockGlobalAllowed(e, ME)) err('این آزمون برای تیم شما تعریف نشده است.');
+var status = mockGlobalStatus(e, Date.now());
+if (status === 'upcoming') err('زمان شروع این آزمون کلی هنوز نرسیده است.');
+if (status === 'closed') err('زمان این آزمون کلی تمام شده است.');
+if (status !== 'active') err('این آزمون کلی فعال نیست.');
+var qs = e.questions;
+if (qs.length > 10) err('تعداد سوالات هر آزمون حداکثر ۱۰ سوال است.');
+if (!Array.isArray(answers) || answers.length !== qs.length) err('تعداد پاسخ‌ها با تعداد سوالات برابر نیست.');
+var correct = 0;
+var cleanAns = qs.map(function (q, i) {
+var a = Number(answers[i]);
+var ok = isFinite(a) && Math.floor(a) === a && a >= 0 && a < q.options.length;
+if (ok && a === q.answer) correct++;
+return ok ? a : -1;
+});
+var score = Math.round(correct / qs.length * 100);
+var passed = score >= e.passScore;
+var ts = mockNow();
+EXAM_HISTORY.push({ attemptId: mockId('ah-global-'), at: ts, email: ME.email, userId: ME.userId, name: ME.fullName || ME.name, teamKeys: (ME.teams || []).slice(), examType: 'global', examId: e.examId, examTitle: e.title, period: mockPeriod(ts), score: score, passed: passed, passScore: e.passScore, total: qs.length, correct: correct });
+return { examId: e.examId, itemId: e.examId, itemName: e.title, score: score, passed: passed, correct: correct, total: qs.length, passScore: e.passScore, gaps: [], review: qs.map(function (q, i) { return { q: q.q, options: q.options.slice(), correct: q.answer, chosen: cleanAns[i], source: q.source || '', hasSource: !!q.source, gapId: '' }; }) };
+};
+API.getNotifications = function () {
+var items = mockNotifFor(ME).slice(0, 100).map(function (n) { return { id: n.id, title: n.title, body: n.body, type: n.type, refId: n.refId, createdAt: n.createdAt, readAt: n.readAt, read: !!n.readAt }; });
+return { items: items, unread: items.filter(function (n) { return !n.read; }).length };
+};
+API.markNotificationRead = function (id) {
+var n = NOTIFICATIONS.find(function (x) { return x.id === String(id || '') && x.email === ME.email; });
+if (!n) err('پیام پیدا نشد.');
+if (!n.readAt) n.readAt = mockNow();
+return { ok: true, unread: mockNotifSummary().unread };
+};
+API.markAllNotificationsRead = function () {
+var updated = 0, now = mockNow();
+mockNotifFor(ME).forEach(function (n) { if (!n.readAt) { n.readAt = now; updated++; } });
+return { ok: true, updated: updated, unread: 0 };
+};
+function mockSendNotification(payload) {
+payload = payload || {};
+var title = clean(payload.title, 200), body = clean(payload.body, 2000);
+if (!title) err('عنوان پیام لازم است.');
+if (!body) err('متن پیام لازم است.');
+var teamKeys = Array.isArray(payload.teamKeys) ? payload.teamKeys : [];
+var rawList = Array.isArray(payload.recipients) ? payload.recipients : String(payload.recipients || '').split(/[,\n،]+/);
+var explicit = rawList.map(function (x) { return String(x || '').trim().toLowerCase(); }).filter(Boolean);
+var all = payload.all === true || payload.target === 'all' || (!teamKeys.length && !explicit.length);
+var rec = [], seen = {};
+USERS.forEach(function (u) {
+if (u.status === 'disabled') return;
+var hit = false;
+if (explicit.length) { hit = explicit.indexOf(String(u.email || '').toLowerCase()) !== -1 || explicit.indexOf(String(u.userId || '').toLowerCase()) !== -1 || explicit.indexOf(String(u.username || '').toLowerCase()) !== -1; if (!hit) hit = explicit.some(function (x) { return x.split('@')[0] === String(u.username || '').toLowerCase(); }); }
+else if (teamKeys.length) { hit = (u.teams || []).some(function (k) { return teamKeys.indexOf(k) !== -1; }); if (hit && u.role === 'admin') hit = false; }
+else if (all) hit = u.role !== 'admin';
+if (!hit || seen[u.email]) return;
+seen[u.email] = true; rec.push(u);
+});
+if (!rec.length) err('گیرنده‌ای برای ارسال پیام پیدا نشد.');
+var now = mockNow();
+rec.forEach(function (u) { NOTIFICATIONS.push({ id: mockId('ntf-'), userId: u.userId, email: u.email, fullName: u.fullName || u.name || '', title: title, body: body, type: clean(payload.type || 'message', 40) || 'message', refId: clean(payload.refId || '', 80), createdBy: ME.username, createdAt: now, readAt: '' }); });
+return { ok: true, sent: rec.length, recipientCount: rec.length };
+}
+API.sendNotification = function (payload) {
+isAdmin();
+return mockSendNotification(payload);
+};
+API.getExamHistory = function (filters) {
+canReport();
+var rows = mockFilterHistory(mockHistoryRows(), filters);
+var s = mockSummarizeHistory(rows);
+return { rows: rows.slice(0, 400), totalRows: rows.length, summary: s.summary, periods: s.periods, experts: s.experts, teams: s.teams, filters: filters || {}, generatedAt: mockNow() };
+};
+API.exportExamHistory = function (filters) {
+canReport();
+var rows = mockFilterHistory(mockHistoryRows(), filters);
+var s = mockSummarizeHistory(rows);
+var sumRows = [['تاریخچه آزمون‌های آکادمی شوراکا'], ['تاریخ گزارش', mockJalaliLabel()], ['تعداد نتایج', s.summary.count], ['میانگین', s.summary.avg + '٪'], ['بهترین', s.summary.best + '٪'], ['آخرین', s.summary.last + '٪'], ['نرخ قبولی', s.summary.passRate + '٪'], [], ['دوره', 'تعداد', 'میانگین', 'بهترین', 'آخرین', 'نرخ قبولی']];
+s.periods.forEach(function (p) { sumRows.push([p.period, p.count, p.avg + '٪', p.best + '٪', p.last + '٪', p.passRate + '٪']); });
+var expRows = [['نام', 'ایمیل', 'تیم‌ها', 'تعداد', 'میانگین', 'بهترین', 'آخرین', 'نرخ قبولی', 'روند']];
+s.experts.forEach(function (e) { expRows.push([e.name, e.email, e.teamKeys.join('، '), e.count, e.avg + '٪', e.best + '٪', e.last + '٪', e.passRate + '٪', e.trend === 'up' ? 'صعودی' : (e.trend === 'down' ? 'نزولی' : 'ثابت')]); });
+var rowRows = [['زمان', 'نام', 'ایمیل', 'تیم‌ها', 'نوع', 'عنوان آزمون', 'دوره', 'نمره', 'نتیجه', 'حدنصاب']];
+rows.forEach(function (r) { rowRows.push([mockDateText(r.at), r.name, r.email, (r.teamKeys || []).join('، '), r.examType === 'global' ? 'آزمون کلی' : 'آزمون درس', r.examTitle, r.period, r.score + '٪', r.passed ? 'قبول' : 'رد', r.passScore + '٪']); });
+return mockWorkbook('تاریخچه آزمون‌ها ' + mockJalaliLabel(), [{ name: 'خلاصه', rows: sumRows }, { name: 'دوره‌ها', rows: [['دوره', 'میانگین']].concat(s.periods.map(function (p) { return [p.period, p.avg]; })) }, { name: 'کارشناسان', rows: expRows }, { name: 'نتایج', rows: rowRows }]);
+};
+function mockTeamReviewAccess(teamKey) {
+var key = String(teamKey || '').trim().toLowerCase();
+if (!TEAMS.some(function (t) { return t.key === key; })) err('تیم معتبر نیست.');
+if (ME.role === 'admin') return key;
+if (ME.role === 'team_manager' && (ME.teams || []).indexOf(key) !== -1) return key;
+err('شما اجازه بررسی این تیم را ندارید.');
+}
+API.getTeamReview = function (teamKey) {
+var key = mockTeamReviewAccess(teamKey);
+var list = TEAM_REVIEWS.filter(function (r) { return r.teamKey === key; }).sort(function (a, b) { return String(b.requestedAt).localeCompare(String(a.requestedAt)); });
+return { job: mockPubTeamReview(list[0] || null) };
+};
+API.enqueueTeamReview = function (teamKey) {
+var key = mockTeamReviewAccess(teamKey);
+requireAiKey();
+var list = TEAM_REVIEWS.filter(function (r) { return r.teamKey === key; }).sort(function (a, b) { return String(b.requestedAt).localeCompare(String(a.requestedAt)); });
+var latest = list[0] || null;
+if (latest && latest.status === 'ready' && latest.dataVersion === ('v' + MOCK_VER)) return { ok: true, cached: true, processed: false, job: mockPubTeamReview(latest) };
+if (latest && (latest.status === 'pending' || latest.status === 'running')) return { ok: true, cached: false, processed: false, job: mockPubTeamReview(latest) };
+var now = mockNow();
+var r = { reviewId: mockId('tr-'), teamKey: key, status: 'pending', result: null, summary: '', error: '', requestedBy: ME.username, requestedAt: now, startedAt: '', finishedAt: '', model: AI_STATE.model, dataVersion: 'v' + MOCK_VER };
+TEAM_REVIEWS.push(r);
+return { ok: true, cached: false, processed: false, job: mockPubTeamReview(r) };
+};
+function mockProcessTeamReview() {
+var pending = TEAM_REVIEWS.filter(function (r) { return r.status === 'pending'; }).sort(function (a, b) { return String(a.requestedAt).localeCompare(String(b.requestedAt)); });
+if (!pending.length) return null;
+var r = pending[0];
+r.status = 'running'; r.startedAt = mockNow(); r.error = '';
+var rows = mockHistoryRows().filter(function (h) { return (h.teamKeys || []).indexOf(r.teamKey) !== -1; });
+var pendingGaps = GAPS.filter(function (g) { return g.teamKey === r.teamKey && g.status === 'pending'; }).length;
+var avg = rows.length ? Math.round(rows.reduce(function (s, h) { return s + h.score; }, 0) / rows.length) : 0;
+var passRate = rows.length ? Math.round(rows.filter(function (h) { return h.passed; }).length / rows.length * 100) : 0;
+var score = Math.max(0, Math.min(100, Math.round(avg * 0.7 + passRate * 0.3 - Math.min(15, pendingGaps * 2))));
+var tc = teamByKey(r.teamKey);
+var result = { score: score, summary: 'میانگین نمرات تیم ' + (tc ? tc.name : r.teamKey) + ' ' + avg + '٪ و نرخ قبولی ' + passRate + '٪ است؛ ' + pendingGaps + ' بخش دیده‌نشده در انتظار است.', strengths: ['شرکت در آزمون‌ها و ثبت نتایج'], risks: pendingGaps ? ['بخش‌های دیده‌نشده درس‌ها باقی مانده است'] : ['تنوع نتایج بین کارشناسان'], recommendations: ['مرور بخش‌های دیده‌نشده و برگزاری آزمون دوره‌ای بعدی'] };
+r.result = result; r.summary = result.summary; r.status = 'ready'; r.finishedAt = mockNow(); r.model = AI_STATE.model;
+return { ok: true, processed: true, type: 'team_review', jobId: r.reviewId, status: 'ready', review: mockPubTeamReview(r) };
+}
 
 /* ---------------- احراز هویت پیش‌نمایش ---------------- */
 API.doLogin = function (username, password) {

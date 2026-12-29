@@ -9,6 +9,7 @@ var state = {
   quiz: null, quizTimer: null, focusBeforeQuiz: null, gapModal: null,
   reports: null, reportsTeam: 'all', reportsRange: 'all', reportGapStatus: 'all',
   admin: null, adminTab: 'quizzes', adminLoaded: false,
+  notifications: null, notifOpen: false,
   token: '', session: null, userEditingId: null, heartbeatTimer: null
 };
 var toastTimer = null;
@@ -362,11 +363,15 @@ function renderHome(data) {
           '<div class="a-main">' + esc(a.itemName || 'آزمون') + '<small>' + faNum(a.score) + '٪ • ' + esc(faDateTime(a.at)) + '</small></div></div>';
       }).join('')
     : '<p class="muted">هنوز در آزمونی شرکت نکرده‌اید. از کتابخانه یک آزمون شروع کنید.</p>';
+  renderHomeGlobalExams(data.globalExams || []);
   renderHomeGapsCard(data.gaps);
+  updateNotifBadge(data.notifications);
 }
 
 function renderHomeDashboard(data) {
   $('homeGapsCard').hidden = true;
+  $('homeGlobalExamsCard').hidden = true;
+  updateNotifBadge(data.notifications);
   var d = data.dashboard;
   var t = d.totals || {};
   var isAdmin = d.scope === 'admin';
@@ -669,7 +674,10 @@ function renderProgress(data) {
       ? (typeof profileDetailsHtml === 'function' ? profileDetailsHtml(data.profile, { self: true }) : emptyState('chart', 'جزئیات پروفایل در دسترس نیست'))
       : emptyState('chart', 'جزئیات پروفایل در دسترس نیست');
   }
+  renderProgressGlobal(data.globalExams || []);
+  renderProgressHistory(data.history || []);
   renderProgressGaps(data.gaps);
+  updateNotifBadge(data.notifications);
 }
 
 /* ---------------- بخش‌های دیده‌نشده درس ---------------- */
@@ -874,13 +882,13 @@ function openQuiz(id) {
   $('quizTimerText').textContent = '۰۰:۰۰';
   $('quizFoot').hidden = true;
   $('quizBody').innerHTML = '<div class="sk sk-card" style="height:70px"></div><div class="sk sk-card" style="height:220px"></div>';
-  state.quiz = { id: id, loading: true, data: null };
+  state.quiz = { id: id, kind: 'lesson', loading: true, data: null };
   setTimeout(function () { var b = $('quizCloseBtn'); if (b) b.focus(); }, 0);
 
   callServer('getQuiz', id).then(function (q) {
     if (!state.quiz || state.quiz.id !== id) return;
     state.quiz = {
-      id: id, loading: false, data: q, index: 0,
+      id: id, kind: 'lesson', loading: false, data: q, index: 0,
       answers: q.questions.map(function () { return -1; }),
       startedAt: Date.now(), finished: false, submitting: false, confirmSubmit: false, review: null
     };
@@ -957,7 +965,7 @@ function submitQuizAnswers() {
   quiz.submitting = true;
   var q = $('quizFoot').querySelector('[data-qact="submit"]');
   if (q) { q.disabled = true; q.textContent = 'در حال ثبت...'; }
-  callServer('submitQuiz', quiz.id, quiz.answers).then(function (res) {
+  callServer(quiz.kind === 'global' ? 'submitGlobalExam' : 'submitQuiz', quiz.id, quiz.answers).then(function (res) {
     if (!state.quiz) return;
     stopTimer();
     quiz.submitting = false;
@@ -1058,6 +1066,140 @@ function closeQuiz(force) {
     if (state.view === 'home') loadHome();
     else if (state.view === 'progress') { state.progress = null; loadProgress(); }
   }
+}
+
+/* ---------------- آزمون کلی، تاریخچه و پیام‌ها ---------------- */
+function updateNotifBadge(sum) {
+  var badge = $('notifBadge');
+  if (!badge || !sum || typeof sum.unread === 'undefined') return;
+  var n = Number(sum.unread) || 0;
+  badge.textContent = faNum(n);
+  badge.hidden = !n;
+}
+
+function renderHomeGlobalExams(list) {
+  var card = $('homeGlobalExamsCard');
+  if (!card) return;
+  var shown = (list || []).filter(function (e) { return e.status === 'active' || e.status === 'upcoming'; });
+  card.hidden = !shown.length;
+  if (!shown.length) { $('homeGlobalExams').innerHTML = ''; $('homeGlobalExamsCount').textContent = '—'; return; }
+  $('homeGlobalExamsCount').textContent = faNum(shown.length) + ' آزمون';
+  $('homeGlobalExams').innerHTML = shown.map(function (e) {
+    var st = e.status === 'active' ? '<span class="pill ok">فعال</span>' : '<span class="pill">به‌زودی</span>';
+    var result = e.attempts ? '<small>بهترین نمره: ' + faPct(e.bestScore) + ' • آخرین: ' + faPct(e.lastScore) + '</small>' : '<small>هنوز شرکت نکرده‌اید</small>';
+    var btn = e.status === 'active' ? '<button type="button" class="btn btn-primary btn-sm" data-action="start-global-exam" data-id="' + esc(e.examId) + '">شروع آزمون کلی</button>' : '<span class="pill brand">شروع ' + esc(faDateTime(e.startAt)) + '</span>';
+    return '<div class="list-card"><div class="l-info"><strong>' + esc(e.title) + '</strong><small>حدنصاب ' + faPct(e.passScore) + ' • پایان ' + esc(faDateTime(e.endAt)) + ' ' + st + '</small>' + result + '</div><div class="l-actions">' + btn + '</div></div>';
+  }).join('');
+}
+
+function openGlobalExam(id) {
+  if (state.quiz) return;
+  state.focusBeforeQuiz = document.activeElement;
+  var overlay = $('quizOverlay');
+  overlay.classList.add('open');
+  document.body.style.overflow = 'hidden';
+  $('quizTitle').textContent = 'آزمون کلی';
+  $('quizTimerText').textContent = '۰۰:۰۰';
+  $('quizFoot').hidden = true;
+  $('quizBody').innerHTML = '<div class="sk sk-card" style="height:70px"></div><div class="sk sk-card" style="height:220px"></div>';
+  state.quiz = { id: id, kind: 'global', loading: true, data: null };
+  setTimeout(function () { var b = $('quizCloseBtn'); if (b) b.focus(); }, 0);
+  callServer('getGlobalExam', id).then(function (q) {
+    if (!state.quiz || state.quiz.id !== id) return;
+    state.quiz = {
+      id: id, kind: 'global', loading: false, data: q, index: 0,
+      answers: q.questions.map(function () { return -1; }),
+      startedAt: Date.now(), finished: false, submitting: false, confirmSubmit: false, review: null
+    };
+    $('quizTitle').textContent = q.title || q.itemName || 'آزمون کلی';
+    startTimer();
+    renderQuestion();
+  }).catch(function (e) {
+    if (!state.quiz || state.quiz.id !== id) return;
+    $('quizFoot').hidden = true;
+    $('quizBody').innerHTML = '<div class="state state-error">' + ico('alert') + '<h4>آزمون کلی باز نشد</h4><p>' + esc(e.message) + '</p>' +
+      '<button type="button" class="btn btn-soft" data-qact="reload">تلاش دوباره</button></div>';
+  });
+}
+
+function renderProgressGlobal(list) {
+  var card = $('progressGlobalCard');
+  if (!card) return;
+  var shown = list || [];
+  card.hidden = !shown.length;
+  if (!shown.length) return;
+  $('progressGlobalCount').textContent = faNum(shown.length) + ' آزمون';
+  $('progressGlobalList').innerHTML = shown.map(function (e) {
+    var status = e.status === 'active' ? '<span class="pill ok">فعال</span>' : (e.status === 'upcoming' ? '<span class="pill">به‌زودی</span>' : '<span class="pill">پایان‌یافته</span>');
+    var result = e.attempts ? '<small>بهترین: ' + faPct(e.bestScore) + ' • آخرین: ' + faPct(e.lastScore) + ' • تلاش: ' + faNum(e.attempts) + '</small>' : '<small>هنوز شرکت نکرده‌اید</small>';
+    var btn = e.status === 'active' ? '<button type="button" class="btn btn-primary btn-sm" data-action="start-global-exam" data-id="' + esc(e.examId) + '">شروع</button>' : '';
+    return '<div class="list-card"><div class="l-info"><strong>' + esc(e.title) + ' ' + status + '</strong><small>حدنصاب ' + faPct(e.passScore) + ' • تا ' + esc(faDateTime(e.endAt)) + '</small>' + result + '</div><div class="l-actions">' + btn + '</div></div>';
+  }).join('');
+}
+
+function renderProgressHistory(list) {
+  var card = $('progressHistoryCard');
+  if (!card) return;
+  var shown = list || [];
+  card.hidden = !shown.length;
+  if (!shown.length) return;
+  $('progressHistoryList').innerHTML = shown.slice(0, 30).map(function (r) {
+    return '<div class="list-card"><div class="l-info"><strong>' + esc(r.examTitle || 'آزمون') + '</strong><small>' + (r.examType === 'global' ? 'آزمون کلی' : 'آزمون درس') + ' • دوره ' + esc(r.period || '') + ' • ' + esc(faDateTime(r.at)) + '</small></div><span class="pill ' + (r.passed ? 'ok' : 'warn') + '">' + faPct(r.score) + '</span></div>';
+  }).join('');
+}
+
+function openNotifModal() {
+  var modal = $('notifModal');
+  if (!modal) return;
+  state.notifOpen = true;
+  modal.classList.add('open');
+  document.body.style.overflow = 'hidden';
+  $('notifList').innerHTML = skRows(2);
+  callServer('getNotifications').then(function (res) {
+    state.notifications = res;
+    updateNotifBadge(res);
+    renderNotifList(res);
+  }).catch(function (e) {
+    $('notifList').innerHTML = retryable('notif', openNotifModal, e.message);
+  });
+}
+
+function closeNotifModal() {
+  var modal = $('notifModal');
+  if (modal) modal.classList.remove('open');
+  state.notifOpen = false;
+  document.body.style.overflow = '';
+}
+
+function renderNotifList(res) {
+  var items = (res && res.items) || [];
+  if (!items.length) { $('notifList').innerHTML = emptyState('bell', 'پیامی ندارید', 'پیام‌ها و اطلاع‌رسانی آزمون‌ها اینجا نمایش داده می‌شود.'); return; }
+  $('notifList').innerHTML = items.map(function (n) {
+    return '<div class="notif-item' + (n.read ? '' : ' unread') + '"><div class="notif-head"><strong>' + esc(n.title) + '</strong>' + (n.read ? '<span class="pill">خوانده‌شده</span>' : '<button type="button" class="btn btn-soft btn-sm" data-action="notif-read" data-id="' + esc(n.id) + '">خواندم</button>') + '</div>' +
+      '<p>' + esc(n.body) + '</p><small>' + esc(faDateTime(n.createdAt)) + (n.type === 'global_exam' ? ' • آزمون کلی' : '') + '</small></div>';
+  }).join('');
+}
+
+function onNotifRead(id) {
+  callServer('markNotificationRead', id).then(function (res) {
+    if (state.notifications) {
+      (state.notifications.items || []).forEach(function (n) { if (n.id === id) { n.read = true; n.readAt = new Date().toISOString(); } });
+      state.notifications.unread = res.unread;
+      renderNotifList(state.notifications);
+    }
+    updateNotifBadge(res);
+  }).catch(function (e) { showToast(e.message || 'ثبت خواندن ممکن نشد.', true); });
+}
+
+function onNotifReadAll() {
+  callServer('markAllNotificationsRead').then(function (res) {
+    if (state.notifications) {
+      (state.notifications.items || []).forEach(function (n) { n.read = true; });
+      state.notifications.unread = 0;
+      renderNotifList(state.notifications);
+    }
+    updateNotifBadge(res);
+  }).catch(function (e) { showToast(e.message || 'ثبت خواندن ممکن نشد.', true); });
 }
 
 function trapFocus(e) {

@@ -28,7 +28,11 @@ function getAdminData(token) {
     teams: TEAM_CONFIG.map(function (t) { return { key: t.key, name: t.name, icon: t.icon }; }),
     roles: ALLOWED_ROLES.slice(),
     me: user.userId,
-    teamContent: initialContent
+    teamContent: initialContent,
+    globalExams: loadGlobalExams_().map(function (e) {
+      return { examId: e.examId, title: e.title, passScore: e.passScore, startAt: e.startAt, endAt: e.endAt, teamKeys: e.teamKeys, active: e.active, questionCount: (e.questions || []).length, status: globalExamStatus_(e, Date.now()) };
+    }),
+    approvedQuestions: approvedQuestionsForAdmin_()
   };
   cachePutBig_(cacheKey, out, CONFIG.CACHE_SECONDS);
   return out;
@@ -138,6 +142,179 @@ function deleteQuiz(token, itemId) {
   cacheRemove_(['quizmeta_v1', 'paths_v1']);
   bumpDataVersion_();
   return { ok: true };
+}
+
+/* ---------------- آزمون کلی، پیام‌ها و تاریخچه ---------------- */
+
+function newId_(prefix) {
+  try { return prefix + String(Utilities.getUuid()).replace(/-/g, '').slice(0, 12); }
+  catch (e) { return prefix + String(Date.now()) + String(Math.floor(Math.random() * 10000)); }
+}
+
+function approvedQuestionsForAdmin_() {
+  const approved = approvedAiQuestionsByItem_();
+  const out = [];
+  Object.keys(approved).forEach(function (itemId) {
+    (approved[itemId].questions || []).forEach(function (q) {
+      out.push({
+        questionId: q.questionId || '', itemId: itemId, itemName: approved[itemId].itemName || '',
+        q: q.q, options: (q.options || []).slice(), answer: Number(q.answer), source: q.source || ''
+      });
+    });
+  });
+  return out;
+}
+
+function getGlobalExamAdmin(token) {
+  const user = getUserContext_(token);
+  requireAdmin_(user);
+  return {
+    exams: loadGlobalExams_().map(function (e) {
+      return { examId: e.examId, title: e.title, passScore: e.passScore, startAt: e.startAt, endAt: e.endAt, teamKeys: e.teamKeys, active: e.active, questionCount: (e.questions || []).length, questions: e.questions || [], status: globalExamStatus_(e, Date.now()) };
+    }),
+    approvedQuestions: approvedQuestionsForAdmin_()
+  };
+}
+
+function saveGlobalExam(token, payload) {
+  const user = getUserContext_(token);
+  requireAdmin_(user);
+  if (!payload || typeof payload !== 'object') throw new Error('داده آزمون کلی معتبر نیست.');
+  const title = cleanText_(payload.title || payload.name, 200);
+  if (!title) throw new Error('عنوان آزمون کلی لازم است.');
+  const passScore = clampPass_(payload.passScore);
+  const start = parseDateInput_(payload.startAt);
+  const end = parseDateInput_(payload.endAt);
+  if (!start) throw new Error('تاریخ و زمان شروع آزمون کلی معتبر نیست.');
+  if (!end) throw new Error('تاریخ و زمان پایان آزمون کلی معتبر نیست.');
+  if (end.getTime() <= start.getTime()) throw new Error('زمان پایان آزمون کلی باید بعد از زمان شروع باشد.');
+  const teamKeys = parseTeams_(payload.teamKeys);
+  const active = toBoolCell_(payload.active, true);
+  const wantedIds = [];
+  if (Array.isArray(payload.questionIds)) {
+    payload.questionIds.forEach(function (id) { const s = String(id || '').trim(); if (s && wantedIds.indexOf(s) === -1) wantedIds.push(s); });
+  } else if (Array.isArray(payload.questions)) {
+    payload.questions.forEach(function (q) { const s = String((q && q.questionId) || '').trim(); if (s && wantedIds.indexOf(s) === -1) wantedIds.push(s); });
+  }
+  if (!wantedIds.length) throw new Error('حداقل یک سوال تاییدشده برای آزمون کلی انتخاب کنید.');
+  if (wantedIds.length > 10) throw new Error('تعداد سوالات هر آزمون حداکثر ۱۰ سوال است.');
+  const approved = approvedQuestionsForAdmin_();
+  const byId = {};
+  approved.forEach(function (q) { if (q.questionId) byId[q.questionId] = q; });
+  const questions = wantedIds.map(function (id) {
+    const q = byId[id];
+    if (!q) throw new Error('همه سوال‌های آزمون کلی باید از سوال‌های تاییدشده انتخاب شوند. سوال «' + id + '» تایید نشده یا پیدا نشد.');
+    return { q: q.q, options: q.options.slice(), answer: q.answer, source: q.source || '', questionId: q.questionId, itemId: q.itemId };
+  });
+  const cfg = getConfig_();
+  const sheet = ensureSheet_(cfg.GLOBAL_EXAMS_SHEET, GLOBAL_EXAM_HEADERS);
+  let examId = String(payload.examId || '').trim();
+  if (examId && !/^[A-Za-z0-9_-]{3,60}$/.test(examId)) throw new Error('شناسه آزمون کلی معتبر نیست.');
+  if (!examId) examId = newId_('ge-');
+  const nowIso = new Date().toISOString();
+  let created = false;
+  let wasNotifiedActive = false;
+  withLock_(function () {
+    const rows = sheet.getLastRow() > 1 ? sheet.getDataRange().getValues() : [];
+    let rowIndex = -1;
+    for (let i = 1; i < rows.length; i++) {
+      if (String(rows[i][0] || '').trim() === examId) {
+        rowIndex = i + 1;
+        wasNotifiedActive = toBoolCell_(rows[i][7], true);
+        break;
+      }
+    }
+    const values = [examId, title, JSON.stringify(questions), passScore, start.toISOString(), end.toISOString(), teamKeys.join(','), active, user.username, rowIndex > 0 ? toIso_(rows[rowIndex - 1][9]) : nowIso, nowIso];
+    if (rowIndex > 0) sheet.getRange(rowIndex, 1, 1, values.length).setValues([values]);
+    else { sheet.appendRow(values); created = true; }
+  });
+  cacheRemove_(['globalexams_v' + dataVersion_()]);
+  bumpDataVersion_();
+  let notified = 0;
+  if (payload.notify !== false && active && (created || !wasNotifiedActive)) {
+    try {
+      const res = sendNotifications_(user, {
+        title: 'آزمون کلی: ' + title,
+        body: 'آزمون کلی «' + title + '» از ' + start.toLocaleDateString('fa-IR') + ' تا ' + end.toLocaleDateString('fa-IR') + ' فعال است. از خانه وارد آزمون شوید.',
+        type: 'global_exam', refId: examId, teamKeys: teamKeys, all: !teamKeys.length
+      });
+      notified = res.sent;
+    } catch (e) { logServerError_('saveGlobalExam notify', e); }
+  }
+  return { ok: true, examId: examId, notified: notified };
+}
+
+function deleteGlobalExam(token, examId) {
+  const user = getUserContext_(token);
+  requireAdmin_(user);
+  const id = String(examId || '').trim();
+  if (!/^[A-Za-z0-9_-]{3,60}$/.test(id)) throw new Error('شناسه آزمون کلی معتبر نیست.');
+  const sheet = ensureSheet_(getConfig_().GLOBAL_EXAMS_SHEET, GLOBAL_EXAM_HEADERS);
+  withLock_(function () {
+    const rows = sheet.getLastRow() > 1 ? sheet.getDataRange().getValues() : [];
+    for (let i = 1; i < rows.length; i++) {
+      if (String(rows[i][0] || '').trim() === id) { sheet.deleteRow(i + 1); return; }
+    }
+    throw new Error('آزمون کلی پیدا نشد.');
+  });
+  bumpDataVersion_();
+  return { ok: true };
+}
+
+function sendNotifications_(actor, payload) {
+  if (!payload || typeof payload !== 'object') throw new Error('داده پیام معتبر نیست.');
+  const title = cleanText_(payload.title, 200);
+  const body = cleanText_(payload.body, 2000);
+  if (!title) throw new Error('عنوان پیام لازم است.');
+  if (!body) throw new Error('متن پیام لازم است.');
+  const users = loadUsers_();
+  const wantedTeamKeys = parseTeams_(payload.teamKeys);
+  const rawList = Array.isArray(payload.userIds) ? payload.userIds : (Array.isArray(payload.emails) ? payload.emails : (Array.isArray(payload.usernames) ? payload.usernames : String(payload.recipients || '').split(/[,\n،]+/)));
+  const explicit = rawList.map(function (x) { return String(x || '').trim().toLowerCase(); }).filter(function (x) { return !!x; });
+  const all = payload.all === true || payload.target === 'all' || (!wantedTeamKeys.length && !explicit.length);
+  const recipients = [];
+  const seen = {};
+  Object.keys(users).forEach(function (k) {
+    const u = users[k];
+    if (!u || u.status === 'disabled' || u.active === false) return;
+    let hit = false;
+    if (explicit.length) {
+      const uname = String(u.username || '').toLowerCase();
+      hit = explicit.indexOf(userKey_(u.email)) !== -1 || explicit.indexOf(String(u.userId || '').toLowerCase()) !== -1 || explicit.indexOf(uname) !== -1;
+      if (!hit) hit = explicit.some(function (x) { return x.split('@')[0] === uname; });
+    } else if (wantedTeamKeys.length) {
+      hit = (u.teams || []).some(function (tk) { return wantedTeamKeys.indexOf(String(tk).toLowerCase()) !== -1; });
+      if (hit && u.role === 'admin' && explicit.length === 0) hit = false;
+    } else if (all) {
+      hit = u.role !== 'admin';
+    }
+    if (!hit) return;
+    const dedup = userKey_(u.email);
+    if (seen[dedup]) return;
+    seen[dedup] = true;
+    recipients.push(u);
+  });
+  if (!recipients.length) throw new Error('گیرنده‌ای برای ارسال پیام پیدا نشد.');
+  const type = cleanText_(payload.type || 'message', 40) || 'message';
+  const refId = cleanText_(payload.refId || '', 80);
+  const now = new Date();
+  const rows = recipients.map(function (u) {
+    return [newId_('ntf-'), u.userId, u.email, u.name || u.fullName || '', title, body, type, refId, actor ? actor.username : 'system', now, ''];
+  });
+  const cfg = getConfig_();
+  withLock_(function () {
+    const sheet = ensureSheet_(cfg.NOTIFICATIONS_SHEET, NOTIFICATION_HEADERS);
+    const startRow = Math.max(sheet.getLastRow(), 1) + 1;
+    sheet.getRange(startRow, 1, rows.length, NOTIFICATION_HEADERS.length).setValues(rows);
+  });
+  bumpNotificationVersion_();
+  return { ok: true, sent: recipients.length, recipientCount: recipients.length };
+}
+
+function sendNotification(token, payload) {
+  const user = getUserContext_(token);
+  requireAdmin_(user);
+  return sendNotifications_(user, payload);
 }
 
 /* ---------------- کاربران ---------------- */
@@ -757,7 +934,7 @@ function getReports(token, teamKey, rangeKey) {
   const scope = user.role === 'admin' ? 'admin' : ('mgr_' + (user.teams || []).slice().sort().join('_'));
   const safeTeam = String(teamKey || 'all').trim() || 'all';
   const safeRange = normalizeReportRange_(rangeKey);
-  const cacheKey = 'reports_v' + dataVersion_() + '_p' + presenceVersion_() + '_' + scope + '_' + safeTeam + '_' + safeRange;
+  const cacheKey = 'reports_v' + progressVersion_() + '_p' + presenceVersion_() + '_' + scope + '_' + safeTeam + '_' + safeRange;
   const cachedReports = cacheGetBig_(cacheKey);
   if (cachedReports) return cachedReports;
   const data = buildReportsData_(user, teamKey, rangeKey);
@@ -853,7 +1030,7 @@ function getExpertProfileForCaller_(caller, userId) {
   requireRole_(caller, ['admin', 'team_manager']);
   const targetId = validateUserId_(userId);
   const profileScope = caller.role === 'admin' ? 'admin' : ('mgr_' + (caller.teams || []).slice().sort().join('_'));
-  const profileCacheKey = 'expertprofile_v' + dataVersion_() + '_p' + presenceVersion_() + '_' + profileScope + '_' + targetId;
+  const profileCacheKey = 'expertprofile_v' + progressVersion_() + '_p' + presenceVersion_() + '_' + profileScope + '_' + targetId;
   const cachedProfile = cacheGetBig_(profileCacheKey);
   if (cachedProfile) return cachedProfile;
   const rec = getUserById_(targetId);

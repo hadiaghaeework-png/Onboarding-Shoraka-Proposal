@@ -481,7 +481,10 @@ function createEnv(options) {
     'heartbeat', 'getExpertProfile', 'exportReports',
     'getAiData', 'saveAiSettings', 'enqueueQuestionJob', 'runAiQueueNow', 'retryQuestionJob',
     'installAiTrigger', 'reviewQuestions', 'saveQuestionEdit',
-    'openLessonGap', 'markLessonGapViewed', 'getLessonGapsAdmin', 'resolveLessonGap'];
+    'openLessonGap', 'markLessonGapViewed', 'getLessonGapsAdmin', 'resolveLessonGap',
+    'getGlobalExam', 'submitGlobalExam', 'saveGlobalExam', 'deleteGlobalExam', 'getGlobalExamAdmin',
+    'getNotifications', 'markNotificationRead', 'markAllNotificationsRead', 'sendNotification',
+    'getExamHistory', 'exportExamHistory', 'enqueueTeamReview', 'getTeamReview'];
   function installWrappers() {
     TOKEN_FUNCS.forEach(function (name) {
       if (typeof ctx[name] !== 'function') return;

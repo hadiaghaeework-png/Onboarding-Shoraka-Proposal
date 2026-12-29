@@ -92,8 +92,8 @@ test('اعتبارسنجی سوال‌های آزمون', function () {
   assert.match(codeOf(function () { c.parseQuestions_('not json'); }), /ساختار سوالات آزمون/);
   assert.equal(c.normalizeQuestions_([{ q: '  س ', options: [' الف ', 'ب'], answer: 1 }])[0].q, 'س');
   const big = [];
-  for (let i = 0; i < 101; i++) big.push({ q: 'q' + i, options: ['a', 'b'], answer: 0 });
-  assert.match(codeOf(function () { c.normalizeQuestions_(big); }), /حداکثر ۱۰۰/);
+  for (let i = 0; i < 11; i++) big.push({ q: 'q' + i, options: ['a', 'b'], answer: 0 });
+  assert.match(codeOf(function () { c.normalizeQuestions_(big); }), /حداکثر ۱۰/);
 });
 
 /* ---------------- هویت و دسترسی ---------------- */
