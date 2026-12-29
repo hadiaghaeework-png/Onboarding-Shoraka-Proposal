@@ -503,8 +503,6 @@ function issueSession_(rec) {
 
 function touchUserSeen_(rec) {
   const now = Date.now();
-  const last = rec.lastSeenAt ? Date.parse(rec.lastSeenAt) : 0;
-  if (last && now - last < AUTH.PRESENCE_PERSIST_MS) return;
   rec.lastSeenAt = new Date(now).toISOString();
   try {
     const col = USER_HEADERS.indexOf('lastSeenAt') + 1;
@@ -536,18 +534,15 @@ function heartbeat(token) {
   cachePut_(AUTH.PRESENCE_PREFIX + user.userId, { at: now }, 180);
   bumpPresenceVersion_();
   // ثبت دوره‌ای آخرین بازدید در شیت فقط وقتی از کش قدیمی‌تر از ۲ دقیقه باشد (نه در هر تماس).
-  const last = user.lastSeenAt ? Date.parse(user.lastSeenAt) : 0;
-  if (!last || now - last >= AUTH.PRESENCE_PERSIST_MS) {
-    try {
-      const rec = getUserById_(user.userId);
-      if (rec) {
-        touchUserSeen_(rec);
-        const t = String(token || '').trim();
-        const sess = cacheGet_(AUTH.SESSION_PREFIX + t);
-        if (sess) { sess.lastSeenAt = rec.lastSeenAt; cacheSessionPut_(t, sess); }
-      }
-    } catch (e) { /* بی‌اثر */ }
-  }
+  try {
+    const rec = getUserById_(user.userId);
+    if (rec) {
+      touchUserSeen_(rec);
+      const t = String(token || '').trim();
+      const sess = cacheGet_(AUTH.SESSION_PREFIX + t);
+      if (sess) { sess.lastSeenAt = rec.lastSeenAt; cacheSessionPut_(t, sess); }
+    }
+  } catch (e) { /* بی‌اثر */ }
   return { ok: true, at: new Date(now).toISOString(), serverTime: now };
 }
 
@@ -598,7 +593,7 @@ function getAuthContext_(token) {
     name: rec.fullName,
     fullName: rec.fullName,
     role: rec.role,
-    teams: rec.role === 'admin' ? TEAM_KEYS.slice() : (rec.teams || []).filter(function (k) { return TEAM_KEYS.indexOf(k) !== -1; }),
+    teams: rec.role === 'admin' ? teamKeys_() : parseTeams_(rec.teams || []),
     status: rec.status,
     mustChangePassword: !!rec.mustChangePassword,
     lastSeenAt: rec.lastSeenAt || ''
@@ -623,7 +618,7 @@ function sessionInfo_(rec) {
     fullName: rec.fullName,
     name: rec.fullName,
     role: rec.role,
-    teams: rec.role === 'admin' ? TEAM_KEYS.slice() : rec.teams,
+    teams: rec.role === 'admin' ? teamKeys_() : parseTeams_(rec.teams || []),
     status: rec.status,
     menus: menusForRole_(rec.role),
     mustChangePassword: !!rec.mustChangePassword
@@ -765,7 +760,7 @@ function publicUserRecord_(rec) {
     fullName: rec.fullName,
     name: rec.fullName,
     role: rec.role,
-    teams: rec.role === 'admin' ? TEAM_KEYS.slice() : rec.teams,
+    teams: rec.role === 'admin' ? teamKeys_() : parseTeams_(rec.teams || []),
     status: rec.status,
     active: rec.status === 'active',
     mustChangePassword: !!rec.mustChangePassword,
@@ -834,7 +829,7 @@ function setupInitialAdmin_() {
     fullName: 'مدیر سامانه',
     password: password,
     role: 'admin',
-    teams: TEAM_KEYS,
+    teams: teamKeys_(),
     status: 'active',
     mustChangePassword: true
   });

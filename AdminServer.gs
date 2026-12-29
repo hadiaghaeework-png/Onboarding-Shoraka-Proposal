@@ -14,10 +14,11 @@ function getAdminData(token) {
   ensureAcademySheets_(getSpreadsheet_());
 
   const page = queryUsersPage_({});
+  const allTeams = loadTeams_();
 
   // فهرست محتوای تیم اول هم در همان پاسخ می‌آید تا تب مدیریت آزمون‌ها یک تماس اضافه نگیرد.
   let initialContent = null;
-  try { initialContent = getTeamContent(token, TEAM_CONFIG[0].key); } catch (e) { initialContent = null; }
+  try { initialContent = allTeams.length ? getTeamContent(token, allTeams[0].key) : null; } catch (e) { initialContent = null; }
 
   const out = {
     users: page.users,
@@ -25,7 +26,8 @@ function getAdminData(token) {
     usersPage: { page: page.page, pageSize: page.pageSize, total: page.total, totalPages: page.totalPages },
     quizzes: listQuizzesRaw_(),
     paths: loadPathRows_(),
-    teams: TEAM_CONFIG.map(function (t) { return { key: t.key, name: t.name, icon: t.icon }; }),
+    teams: allTeams.map(publicTeam_),
+    sheetInfo: getSpreadsheetInfo_(),
     roles: ALLOWED_ROLES.slice(),
     me: user.userId,
     teamContent: initialContent,
@@ -42,7 +44,7 @@ function getTeamContent(token, teamKey) {
   const user = getUserContext_(token);
   requireRole_(user, ['admin', 'team_manager']);
   const key = String(teamKey || '').trim();
-  if (TEAM_KEYS.indexOf(key) === -1) throw new Error('تیم معتبر نیست.');
+  if (teamKeys_().indexOf(key) === -1) throw new Error('تیم معتبر نیست.');
 
   const teams = findTeamFolders_(user);
   const team = teams.find(function (t) { return t.key === key; });
@@ -331,7 +333,7 @@ function saveUser(token, payload) {
   if (!fullName) throw new Error('نام کامل لازم است.');
   const status = String(payload.status || 'active').trim().toLowerCase() === 'disabled' ? 'disabled' : 'active';
   let teams = parseTeams_(payload.teams);
-  if (role === 'admin') teams = TEAM_KEYS.slice();
+  if (role === 'admin') teams = teamKeys_();
   if (role !== 'admin' && !teams.length) throw new Error('برای این نقش حداقل یک تیم انتخاب کنید.');
   const password = payload.password ? validatePassword_(payload.password) : '';
   const editingId = payload.userId ? validateUserId_(payload.userId) : '';
@@ -408,7 +410,7 @@ function getTeamPath(token, teamKey) {
   const user = getUserContext_(token);
   requireRole_(user, ['admin', 'team_manager']);
   const key = String(teamKey || '').trim();
-  if (TEAM_KEYS.indexOf(key) === -1) throw new Error('تیم معتبر نیست.');
+  if (teamKeys_().indexOf(key) === -1) throw new Error('تیم معتبر نیست.');
   const teams = findTeamFolders_(user);
   const team = teams.find(function (t) { return t.key === key; });
   if (!team) throw new Error('به این تیم دسترسی ندارید.');
@@ -438,7 +440,7 @@ function savePath(token, payload) {
   requireAdmin_(user);
   if (!payload || typeof payload !== 'object') throw new Error('داده مسیر معتبر نیست.');
   const teamKey = String(payload.teamKey || '').trim();
-  if (TEAM_KEYS.indexOf(teamKey) === -1) throw new Error('تیم معتبر نیست.');
+  if (teamKeys_().indexOf(teamKey) === -1) throw new Error('تیم معتبر نیست.');
   if (!Array.isArray(payload.items)) throw new Error('فهرست مراحل مسیر معتبر نیست.');
   if (payload.items.length > getConfig_().MAX_PATH_ITEMS) throw new Error('تعداد مراحل مسیر حداکثر ۱۰۰ است.');
 
@@ -488,7 +490,7 @@ function uploadContent(token, payload) {
   if (!payload || typeof payload !== 'object') throw new Error('داده فایل معتبر نیست.');
 
   const teamKey = String(payload.teamKey || '').trim();
-  if (TEAM_KEYS.indexOf(teamKey) === -1) throw new Error('تیم معتبر نیست.');
+  if (teamKeys_().indexOf(teamKey) === -1) throw new Error('تیم معتبر نیست.');
   const team = allTeamFolders_().find(function (t) { return t.key === teamKey; });
   if (!team) throw new Error('پوشه این تیم در درایو پیدا نشد.');
 
@@ -561,7 +563,7 @@ function sendReminderEmails(token, teamKey) {
   const user = getUserContext_(token);
   requireAdmin_(user);
   const key = String(teamKey || '').trim();
-  if (TEAM_KEYS.indexOf(key) === -1) throw new Error('تیم معتبر نیست.');
+  if (teamKeys_().indexOf(key) === -1) throw new Error('تیم معتبر نیست.');
 
   const props = PropertiesService.getScriptProperties();
   const now = new Date();
@@ -574,7 +576,6 @@ function sendReminderEmails(token, teamKey) {
   const allTeams = allTeamFolders_();
   const team = allTeams.find(function (t) { return t.key === key; });
   if (!team) throw new Error('پوشه این تیم در درایو پیدا نشد.');
-  const teamConfig = TEAM_CONFIG.find(function (t) { return t.key === key; });
 
   let url = '';
   try { url = ScriptApp.getService().getUrl() || ''; } catch (e) { url = ''; }
@@ -1239,3 +1240,261 @@ function exportReports(token, options) {
   wb.attemptsCount = data.attempts.length;
   return wb;
 }
+
+/* ---------------- مدیریت تیم‌ها (افزودن/ویرایش/حذف) ---------------- */
+
+function publicTeam_(t) {
+  return {
+    key: t.key, name: t.name, aliases: (t.aliases || []).slice(),
+    color: t.color || 'blue', icon: t.icon || '◈',
+    folderId: t.folderId || '', order: Number(t.order) || 0,
+    createdAt: t.createdAt || '', updatedAt: t.updatedAt || ''
+  };
+}
+
+function listTeams(token) {
+  const user = getUserContext_(token);
+  requireRole_(user, ['admin', 'team_manager']);
+  return { ok: true, teams: loadTeams_().map(publicTeam_), sheetInfo: getSpreadsheetInfo_() };
+}
+
+function rewriteSheetRows_(sheet, headers, rows) {
+  if (!sheet) return;
+  const last = sheet.getLastRow();
+  if (last > 1) sheet.getRange(2, 1, last - 1, headers.length).clearContent();
+  if (rows.length) sheet.getRange(2, 1, rows.length, headers.length).setValues(rows);
+}
+
+/* تغییر کلید تیم: همه ارجاع‌های شیت‌ها را یک‌جا منتقل می‌کند تا داده‌های قبلی دست‌نخورده بمانند. */
+function migrateTeamKeyReferences_(oldKey, newKey) {
+  if (!oldKey || !newKey || oldKey === newKey) return;
+  let set = {};
+
+  const users = usersSheet_();
+  if (users && users.getLastRow() > 1) {
+    const rows = users.getDataRange().getValues();
+    let changed = false;
+    for (let i = 1; i < rows.length; i++) {
+      const raw = String(rows[i][7] || '');
+      const toks = raw.split(/[|,،]/).map(function (x) { return x.trim().toLowerCase(); }).filter(Boolean);
+      const mapped = [];
+      toks.forEach(function (k) { const v = (k === oldKey) ? newKey : k; if (mapped.indexOf(v) === -1) mapped.push(v); });
+      if (mapped.join('|') !== toks.join('|')) { rows[i][7] = mapped.join('|'); changed = true; }
+    }
+    if (changed) users.getRange(2, 1, rows.length - 1, USER_HEADERS.length).setValues(rows.slice(1));
+  }
+
+  const paths = ensureSheet_(getConfig_().PATHS_SHEET, PATH_HEADERS);
+  if (paths && paths.getLastRow() > 1) {
+    const rows = paths.getDataRange().getValues();
+    let changed = false;
+    for (let i = 1; i < rows.length; i++) {
+      if (String(rows[i][0] || '').trim().toLowerCase() === oldKey) { rows[i][0] = newKey; changed = true; }
+    }
+    if (changed) paths.getRange(2, 1, rows.length - 1, PATH_HEADERS.length).setValues(rows.slice(1));
+  }
+
+  const exams = ensureSheet_(getConfig_().GLOBAL_EXAMS_SHEET, GLOBAL_EXAM_HEADERS);
+  if (exams && exams.getLastRow() > 1) {
+    const rows = exams.getDataRange().getValues();
+    let changed = false;
+    for (let i = 1; i < rows.length; i++) {
+      const raw = String(rows[i][6] || '');
+      const toks = raw.split(/[|,،]/).map(function (x) { return x.trim().toLowerCase(); }).filter(Boolean);
+      if (toks.indexOf(oldKey) !== -1) {
+        const mapped = toks.map(function (k) { return k === oldKey ? newKey : k; });
+        rows[i][6] = mapped.join('|');
+        changed = true;
+      }
+    }
+    if (changed) exams.getRange(2, 1, rows.length - 1, GLOBAL_EXAM_HEADERS.length).setValues(rows.slice(1));
+  }
+
+  const reviews = ensureSheet_(getConfig_().TEAM_REVIEWS_SHEET, TEAM_REVIEW_HEADERS);
+  if (reviews && reviews.getLastRow() > 1) {
+    const rows = reviews.getDataRange().getValues();
+    let changed = false;
+    for (let i = 1; i < rows.length; i++) {
+      if (String(rows[i][1] || '').trim().toLowerCase() === oldKey) { rows[i][1] = newKey; changed = true; }
+    }
+    if (changed) reviews.getRange(2, 1, rows.length - 1, TEAM_REVIEW_HEADERS.length).setValues(rows.slice(1));
+  }
+
+  const gaps = ensureSheet_(getConfig_().LESSON_GAPS_SHEET, LESSON_GAPS_HEADERS);
+  if (gaps && gaps.getLastRow() > 1) {
+    const rows = gaps.getDataRange().getValues();
+    let changed = false;
+    for (let i = 1; i < rows.length; i++) {
+      if (String(rows[i][4] || '').trim().toLowerCase() === oldKey) { rows[i][4] = newKey; changed = true; }
+    }
+    if (changed) gaps.getRange(2, 1, rows.length - 1, LESSON_GAPS_HEADERS.length).setValues(rows.slice(1));
+  }
+
+  const history = ensureSheet_(getConfig_().EXAM_HISTORY_SHEET, EXAM_HISTORY_HEADERS);
+  if (history && history.getLastRow() > 1) {
+    const rows = history.getDataRange().getValues();
+    for (let i = 1; i < rows.length; i++) {
+      const raw = String(rows[i][5] || '').trim();
+      if (!raw) continue;
+      const toks = raw.split(/[|,،]/).map(function (x) { return x.trim(); }).filter(Boolean);
+      if (toks.indexOf(oldKey) !== -1) rows[i][5] = toks.map(function (k) { return k === oldKey ? newKey : k; }).join('|');
+    }
+    history.getRange(2, 1, rows.length - 1, EXAM_HISTORY_HEADERS.length).setValues(rows.slice(1));
+  }
+}
+
+function saveTeam(token, payload) {
+  const user = getUserContext_(token);
+  requireAdmin_(user);
+  const p = payload || {};
+  const originalKey = String(p.originalKey || '').trim().toLowerCase();
+  const key = String(p.key || originalKey || '').trim().toLowerCase();
+  const name = cleanText_(p.name, 80);
+  if (!name) throw new Error('نام تیم را وارد کنید.');
+  if (!TEAM_KEY_RE.test(key)) throw new Error('کلید تیم باید فقط حروف کوچک انگلیسی، عدد و خط تیره باشد (مثل life).');
+  const color = cleanText_(p.color, 20) || 'blue';
+  const icon = cleanText_(p.icon, 8) || '◈';
+  const rawAliases = Array.isArray(p.aliases) ? p.aliases : String(p.aliases || '').split(/[|,،]/);
+  const aliasesIn = rawAliases.map(function (x) { return cleanText_(x, 80); }).filter(Boolean);
+
+  let result = null;
+  withLock_(function () {
+    const sheet = ensureSheet_(getConfig_().TEAMS_SHEET, TEAMS_HEADERS);
+    const teams = loadTeams_();
+    const existing = originalKey ? teams.filter(function (t) { return t.key === originalKey; })[0] : null;
+    if (originalKey && !existing) throw new Error('تیم مورد نظر پیدا نشد.');
+    const clash = teams.filter(function (t) { return t.key === key && t.key !== originalKey; })[0];
+    if (clash) throw new Error('این کلید تیم قبلاً استفاده شده است.');
+
+    const root = ensureRootFolder_();
+    const now = new Date().toISOString();
+
+    if (existing) {
+      const rowIndex = existing.rowIndex;
+      if (originalKey !== key) migrateTeamKeyReferences_(originalKey, key);
+      const aliasSet = [];
+      [existing.key, existing.name, key, name].concat(existing.aliases || [], aliasesIn).forEach(function (a) {
+        const v = cleanText_(a, 80);
+        if (v && aliasSet.indexOf(v) === -1) aliasSet.push(v);
+      });
+      let folderId = existing.folderId || '';
+      if (!folderId) {
+        const cands = teamFolderCandidates_({ key: key, name: name, aliases: aliasSet, folderId: '' });
+        try {
+          const it = root.getFolders();
+          while (it.hasNext()) {
+            const f = it.next();
+            if (cands.indexOf(String(f.getName()).trim().toLowerCase()) !== -1) { folderId = f.getId(); break; }
+          }
+        } catch (e) { folderId = ''; }
+      }
+      if (!folderId) {
+        try { folderId = root.createFolder(name).getId(); } catch (e) { folderId = ''; }
+      }
+      const updated = {
+        key: key, name: name, aliases: aliasSet, color: color, icon: icon,
+        folderId: folderId, order: existing.order, createdAt: existing.createdAt || now, updatedAt: now
+      };
+      sheet.getRange(rowIndex, 1, 1, TEAMS_HEADERS.length).setValues([teamObjToRow_(updated)]);
+      result = updated;
+    } else {
+      const order = teams.reduce(function (m, t) { return Math.max(m, Number(t.order) || 0); }, 0) + 1;
+      const aliasSet = [];
+      [key, name].concat(aliasesIn).forEach(function (a) {
+        const v = cleanText_(a, 80);
+        if (v && aliasSet.indexOf(v) === -1) aliasSet.push(v);
+      });
+      let folderId = '';
+      const cands = teamFolderCandidates_({ key: key, name: name, aliases: aliasSet, folderId: '' });
+      try {
+        const it = root.getFolders();
+        while (it.hasNext()) {
+          const f = it.next();
+          if (cands.indexOf(String(f.getName()).trim().toLowerCase()) !== -1) { folderId = f.getId(); break; }
+        }
+      } catch (e) { folderId = ''; }
+      if (!folderId) {
+        try { folderId = root.createFolder(name).getId(); } catch (e) { folderId = ''; }
+      }
+      const created = {
+        key: key, name: name, aliases: aliasSet, color: color, icon: icon,
+        folderId: folderId, order: order, createdAt: now, updatedAt: now
+      };
+      sheet.appendRow(teamObjToRow_(created));
+      result = created;
+    }
+  });
+
+  invalidateTeamsCache_();
+  invalidateUsersCache_();
+  cacheRemove_(['ready_v1']);
+  return { ok: true, team: publicTeam_(result), teams: loadTeams_().map(publicTeam_), sheetInfo: getSpreadsheetInfo_() };
+}
+
+function deleteTeam(token, key) {
+  const user = getUserContext_(token);
+  requireAdmin_(user);
+  const targetKey = String(key || '').trim().toLowerCase();
+  const teams = loadTeams_();
+  const existing = teams.filter(function (t) { return t.key === targetKey; })[0];
+  if (!existing) throw new Error('تیم مورد نظر پیدا نشد.');
+  if (teams.length <= 1) throw new Error('حداقل یک تیم باید باقی بماند.');
+
+  withLock_(function () {
+    const sheet = ensureSheet_(getConfig_().TEAMS_SHEET, TEAMS_HEADERS);
+    const rows = sheet.getLastRow() > 1 ? sheet.getDataRange().getValues() : [];
+    const kept = [];
+    for (let i = 1; i < rows.length; i++) {
+      if (String(rows[i][0] || '').trim().toLowerCase() === targetKey) continue;
+      kept.push(rows[i].slice(0, TEAMS_HEADERS.length));
+    }
+    rewriteSheetRows_(sheet, TEAMS_HEADERS, kept);
+
+    const users = usersSheet_();
+    if (users && users.getLastRow() > 1) {
+      const urows = users.getDataRange().getValues();
+      let changed = false;
+      for (let i = 1; i < urows.length; i++) {
+        const raw = String(urows[i][7] || '');
+        const toks = raw.split(/[|,،]/).map(function (x) { return x.trim().toLowerCase(); }).filter(Boolean);
+        if (toks.indexOf(targetKey) !== -1) {
+          urows[i][7] = toks.filter(function (k) { return k !== targetKey; }).join('|');
+          changed = true;
+        }
+      }
+      if (changed) users.getRange(2, 1, urows.length - 1, USER_HEADERS.length).setValues(urows.slice(1));
+    }
+
+    const paths = ensureSheet_(getConfig_().PATHS_SHEET, PATH_HEADERS);
+    if (paths && paths.getLastRow() > 1) {
+      const prows = paths.getDataRange().getValues();
+      const keptPaths = [];
+      for (let i = 1; i < prows.length; i++) {
+        if (String(prows[i][0] || '').trim().toLowerCase() === targetKey) continue;
+        keptPaths.push(prows[i].slice(0, PATH_HEADERS.length));
+      }
+      rewriteSheetRows_(paths, PATH_HEADERS, keptPaths);
+    }
+
+    const exams = ensureSheet_(getConfig_().GLOBAL_EXAMS_SHEET, GLOBAL_EXAM_HEADERS);
+    if (exams && exams.getLastRow() > 1) {
+      const erows = exams.getDataRange().getValues();
+      let changed = false;
+      for (let i = 1; i < erows.length; i++) {
+        const raw = String(erows[i][6] || '');
+        const toks = raw.split(/[|,،]/).map(function (x) { return x.trim().toLowerCase(); }).filter(Boolean);
+        if (toks.indexOf(targetKey) !== -1) {
+          erows[i][6] = toks.filter(function (k) { return k !== targetKey; }).join('|');
+          changed = true;
+        }
+      }
+      if (changed) exams.getRange(2, 1, erows.length - 1, GLOBAL_EXAM_HEADERS.length).setValues(erows.slice(1));
+    }
+  });
+
+  invalidateTeamsCache_();
+  invalidateUsersCache_();
+  cacheRemove_(['ready_v1']);
+  return { ok: true, deletedKey: targetKey, folderKept: true, teams: loadTeams_().map(publicTeam_), sheetInfo: getSpreadsheetInfo_() };
+}
+

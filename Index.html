@@ -347,12 +347,18 @@
 
       <!-- مدیریت -->
       <section id="view-admin" class="view" hidden>
+        <section class="card" id="adminSheetCard" style="margin-bottom:14px">
+          <div class="card-head"><h3>شیت داده فعال (منبع حقیقت)</h3><span class="pill ok" id="adminSheetStatus">—</span></div>
+          <p class="muted" style="margin-bottom:8px">همه داده‌ها (کاربران، پیشرفت، تلاش‌ها، تاریخچه، پیام‌ها، تیم‌ها، صف و سوال‌ها) مستقیم در همین گوگل‌شیت ثبت می‌شوند؛ کش فقط برای سرعت است.</p>
+          <div id="adminSheetInfo" class="row-list"></div>
+        </section>
         <div class="segmented tabs" id="adminTabs" role="tablist" aria-label="بخش‌های مدیریت">
           <button type="button" data-tab="quizzes" class="active" role="tab">آزمون‌ها</button>
           <button type="button" data-tab="users" role="tab">کاربرها</button>
           <button type="button" data-tab="paths" role="tab">مسیر یادگیری</button>
           <button type="button" data-tab="content" role="tab">افزودن محتوا</button>
           <button type="button" data-tab="ai" role="tab">هوش مصنوعی</button>
+          <button type="button" data-tab="teams" role="tab">تیم‌ها</button>
         </div>
 
         <div id="admin-quizzes" class="admin-pane">
@@ -523,6 +529,21 @@
             </section>
           </div>
 
+          <section class="card" style="margin-top:16px" id="aiMissingCard">
+            <div class="card-head">
+              <h3>درس‌های بی‌آزمون</h3>
+              <span class="pill warn" id="aiMissingCount">—</span>
+            </div>
+            <p class="muted" id="aiMissingSummary">درس‌هایی که آزمون فعال پایه یا سوال تأییدشده هوش مصنوعی ندارند؛ سوال ساخته‌شده فقط بعد از تأیید شما در آزمون کارشناس می‌آید.</p>
+            <div class="form-actions" style="margin-bottom:8px">
+              <button type="button" class="btn btn-primary btn-sm" id="aiQueueMissingSelectedBtn"><svg class="ico ico-sm"><use href="#i-spark"/></svg>صف برای انتخاب‌شده‌ها</button>
+              <button type="button" class="btn btn-soft btn-sm" id="aiQueueMissingAllBtn">صف برای همه</button>
+              <button type="button" class="btn btn-soft btn-sm" id="aiMissingRefreshBtn">به‌روزرسانی فهرست</button>
+            </div>
+            <div class="banner error" id="aiMissingMsg" hidden></div>
+            <div id="aiMissingList" class="row-list"></div>
+          </section>
+
           <section class="card" style="margin-top:16px">
             <div class="card-head">
               <h3>صف ساخت سوال</h3>
@@ -561,6 +582,35 @@
             <div class="banner error" id="aiReviewMsg" hidden></div>
             <div id="aiReviewResult" class="row-list"></div>
           </section>
+        </div>
+
+        <div id="admin-teams" class="admin-pane" hidden>
+          <div class="admin-layout">
+            <section class="card">
+              <div class="card-head"><h3>تیم‌های سامانه</h3><span class="pill brand" id="adminTeamsCount">—</span></div>
+              <p class="muted" style="margin-bottom:10px">تیم‌ها در برگ تیم‌ها در همین اسپردشیت ذخیره می‌شوند. هر تیم جدید پوشه فایل مخصوص خودش را در درایو می‌گیرد و در کتابخانه، مسیر یادگیری، آزمون‌ها و ورود گروهی قابل استفاده است.</p>
+              <div id="adminTeamList" class="row-list"></div>
+            </section>
+            <section class="card">
+              <div class="card-head"><h3 id="teamFormTitle">افزودن تیم جدید</h3></div>
+              <form id="teamForm" novalidate>
+                <input type="hidden" id="teamOriginalKey">
+                <label class="field"><span>نام تیم (فارسی یا انگلیسی)</span><input id="teamName" maxlength="80" placeholder="مثلاً لایف" autocomplete="off"></label>
+                <label class="field"><span>کلید تیم (حروف کوچک انگلیسی، عدد، خط تیره)</span><input id="teamKey" dir="ltr" maxlength="40" placeholder="life" autocomplete="off"></label>
+                <label class="field"><span>نام‌های جایگزین برای ورود گروهی (اختیاری، با ویرگول جدا کنید)</span><input id="teamAliases" placeholder="Life، لایف" autocomplete="off"></label>
+                <div class="field-row">
+                  <label class="field"><span>رنگ</span><select id="teamColor"><option value="blue">آبی</option><option value="orange">نارنجی</option><option value="green">سبز</option><option value="purple">بنفش</option></select></label>
+                  <label class="field"><span>آیکون</span><input id="teamIcon" maxlength="8" value="◈"></label>
+                </div>
+                <div class="banner error" id="teamMsg" hidden></div>
+                <div class="form-actions">
+                  <button type="submit" class="btn btn-primary" id="teamSaveBtn">ذخیره تیم</button>
+                  <button type="button" class="btn btn-soft" id="teamCancelBtn">انصراف</button>
+                </div>
+              </form>
+              <p class="muted" style="margin-top:10px">با تغییر کلید تیم، ارجاع کاربران، مسیرها، آزمون‌های کلی و تاریخچه خودکار به کلید جدید منتقل می‌شود. حذف تیم پوشه درایو را پاک نمی‌کند.</p>
+            </section>
+          </div>
         </div>
       </section>
     </main>

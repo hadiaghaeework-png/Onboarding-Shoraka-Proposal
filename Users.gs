@@ -54,8 +54,8 @@ function queryUsersPage_(options) {
     if (search && r.username.indexOf(search) === -1 && String(r.fullName || '').toLowerCase().indexOf(search) === -1) return false;
     if (role && ALLOWED_ROLES.indexOf(role) !== -1 && r.role !== role) return false;
     if (status && r.status !== status) return false;
-    if (team && TEAM_KEYS.indexOf(team) !== -1) {
-      const teams = r.role === 'admin' ? TEAM_KEYS : (r.teams || []);
+    if (team && teamKeys_().indexOf(team) !== -1) {
+      const teams = r.role === 'admin' ? teamKeys_() : (r.teams || []);
       if (teams.indexOf(team) === -1) return false;
     }
     return true;
@@ -215,13 +215,14 @@ function resolveImportRole_(raw) {
 function resolveTeamToken_(token) {
   const norm = String(token || '').trim().toLowerCase().replace(/ي/g, 'ی').replace(/ك/g, 'ک');
   if (!norm) return '';
-  for (let i = 0; i < TEAM_CONFIG.length; i++) {
-    const t = TEAM_CONFIG[i];
+  const teams = loadTeams_();
+  for (let i = 0; i < teams.length; i++) {
+    const t = teams[i];
     if (t.key === norm) return t.key;
-    if (String(t.name || '').trim().toLowerCase() === norm) return t.key;
+    if (String(t.name || '').trim().toLowerCase().replace(/ي/g, 'ی').replace(/ك/g, 'ک') === norm) return t.key;
     const aliases = t.aliases || [];
     for (let j = 0; j < aliases.length; j++) {
-      if (String(aliases[j] || '').trim().toLowerCase() === norm) return t.key;
+      if (String(aliases[j] || '').trim().toLowerCase().replace(/ي/g, 'ی').replace(/ك/g, 'ک') === norm) return t.key;
     }
   }
   return '';
@@ -302,7 +303,7 @@ function parseImportMatrix_(matrix) {
     const teamOut = parseImportTeams_(rawTeams);
     if (teamOut.unknown.length) errors.push('تیم ناشناخته: ' + teamOut.unknown.join('، '));
     let teams = teamOut.teams.slice();
-    if (role === 'admin' && !teamOut.unknown.length) teams = TEAM_KEYS.slice();
+    if (role === 'admin' && !teamOut.unknown.length) teams = teamKeys_();
     if (role && role !== 'admin' && !teamOut.unknown.length && !teams.length) {
       errors.push('حداقل یک تیم انتخاب کنید.');
     }
@@ -430,7 +431,7 @@ function importUsers(token, input) {
               username: x.rec.username,
               password: x.password,
               role: x.rec.role,
-              teams: x.rec.role === 'admin' ? TEAM_KEYS.slice() : x.rec.teams,
+              teams: x.rec.role === 'admin' ? teamKeys_() : x.rec.teams,
               status: x.rec.status
             });
           });

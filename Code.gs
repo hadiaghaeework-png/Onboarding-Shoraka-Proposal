@@ -31,20 +31,23 @@ const CONFIG = {
   NOTIFICATIONS_SHEET: 'Notifications',
   TEAM_REVIEWS_SHEET: 'TeamReviews',
   EXAM_HISTORY_SHEET: 'ExamHistory',
+  TEAMS_SHEET: 'Teams',
   CACHE_SECONDS: 300,
   USERS_CACHE_SECONDS: 120,
   MAX_UPLOAD_BYTES: 5 * 1024 * 1024,
   MAX_PATH_ITEMS: 100
 };
 
+/* تیم‌های پیش‌فرض فقط برای مهاجرت خودکار به برگ Teams هستند؛ پس از آن منبع حقیقت برگ Teams است. */
 const TEAM_CONFIG = [
   { key: 'account', name: 'Account', aliases: ['Account', 'اکانت'], color: 'blue', icon: '◈' },
   { key: 'mlm', name: 'MLM', aliases: ['MLM'], color: 'orange', icon: '◇' },
   { key: 'bnpl', name: 'BNPL', aliases: ['BNPL'], color: 'green', icon: '▣' },
   { key: 'telesales', name: 'Tele Sales', aliases: ['Tele Sales', 'Telesales', 'تله‌سلز'], color: 'purple', icon: '◉' }
 ];
-
-const TEAM_KEYS = TEAM_CONFIG.map(function (t) { return t.key; });
+const TEAMS_HEADERS = ['TeamKey', 'TeamName', 'Aliases', 'Color', 'Icon', 'FolderId', 'Order', 'CreatedAt', 'UpdatedAt'];
+const TEAM_KEY_RE = /^[a-z][a-z0-9_-]{1,39}$/;
+let _teamsMemo = null;
 const ALLOWED_ROLES = ['admin', 'team_manager', 'learner'];
 const FOLDER_MIME = 'application/vnd.google-apps.folder';
 const QUIZ_HEADERS = ['ItemId', 'ItemName', 'QuestionsJSON', 'PassScore', 'Active'];
@@ -105,6 +108,7 @@ function getConfig_() {
     NOTIFICATIONS_SHEET: CONFIG.NOTIFICATIONS_SHEET,
     TEAM_REVIEWS_SHEET: CONFIG.TEAM_REVIEWS_SHEET,
     EXAM_HISTORY_SHEET: CONFIG.EXAM_HISTORY_SHEET,
+    TEAMS_SHEET: CONFIG.TEAMS_SHEET,
     CACHE_SECONDS: CONFIG.CACHE_SECONDS,
     USERS_CACHE_SECONDS: CONFIG.USERS_CACHE_SECONDS,
     MAX_UPLOAD_BYTES: CONFIG.MAX_UPLOAD_BYTES,
@@ -126,14 +130,195 @@ function toBoolCell_(value, fallback) {
   return ['false', '0', 'no', 'off', 'خیر', 'غیرفعال'].indexOf(s) === -1;
 }
 
+function normalizeTeamToken_(value) {
+  return String(value === null || value === undefined ? '' : value).trim().toLowerCase()
+    .replace(/ي/g, 'ی').replace(/ك/g, 'ک');
+}
+
 function parseTeams_(value) {
-  const list = Array.isArray(value) ? value : String(value || '').split(/[,\s،]+/);
+  const list = Array.isArray(value) ? value : String(value || '').split(/[,\s،|]+/);
+  const teams = loadTeams_();
   const out = [];
   list.forEach(function (v) {
-    const k = String(v || '').trim().toLowerCase();
-    if (k && TEAM_KEYS.indexOf(k) !== -1 && out.indexOf(k) === -1) out.push(k);
+    const k = normalizeTeamToken_(v);
+    if (!k || out.indexOf(k) !== -1) return;
+    const hit = teams.some(function (t) {
+      if (t.key === k) return true;
+      if (normalizeTeamToken_(t.name) === k) return true;
+      return (t.aliases || []).some(function (a) { return normalizeTeamToken_(a) === k; });
+    });
+    if (!hit) return;
+    const exact = teams.filter(function (t) { return t.key === k; })[0];
+    const key = exact ? exact.key : teams.filter(function (t) {
+      return normalizeTeamToken_(t.name) === k || (t.aliases || []).some(function (a) { return normalizeTeamToken_(a) === k; });
+    })[0].key;
+    if (out.indexOf(key) === -1) out.push(key);
   });
   return out;
+}
+
+
+/* ---------------- تیم‌ها (منبع حقیقت: برگ Teams) ---------------- */
+
+function teamRowToObj_(row, rowIndex) {
+  const rawAliases = String(row[2] || '');
+  const aliases = rawAliases.split(/[|,]/).map(function (x) { return cleanText_(x, 80); }).filter(Boolean);
+  return {
+    key: String(row[0] || '').trim().toLowerCase(),
+    name: cleanText_(row[1] || row[0], 80),
+    aliases: aliases,
+    color: cleanText_(row[3], 20) || 'blue',
+    icon: cleanText_(row[4], 8) || '◈',
+    folderId: String(row[5] || '').trim(),
+    order: Number(row[6]) || 0,
+    createdAt: toIso_(row[7]),
+    updatedAt: toIso_(row[8]),
+    rowIndex: rowIndex
+  };
+}
+
+function teamObjToRow_(team) {
+  return [
+    team.key, team.name, (team.aliases || []).join('|'), team.color || 'blue', team.icon || '◈',
+    team.folderId || '', Number(team.order) || 0, team.createdAt || '', team.updatedAt || ''
+  ];
+}
+
+function seedDefaultTeams_() {
+  const sheet = ensureSheet_(getConfig_().TEAMS_SHEET, TEAMS_HEADERS);
+  if (sheet.getLastRow() > 1) return;
+  const now = new Date().toISOString();
+  const rows = TEAM_CONFIG.map(function (t, i) {
+    return [t.key, t.name, (t.aliases || [t.name]).join('|'), t.color || 'blue', t.icon || '◈', '', i + 1, now, now];
+  });
+  if (rows.length) sheet.getRange(2, 1, rows.length, TEAMS_HEADERS.length).setValues(rows);
+}
+
+function loadTeams_() {
+  if (_teamsMemo) return _teamsMemo;
+  const cached = cacheGet_('teams_v1');
+  if (cached && Array.isArray(cached) && cached.length) { _teamsMemo = cached; return cached; }
+  seedDefaultTeams_();
+  const sheet = ensureSheet_(getConfig_().TEAMS_SHEET, TEAMS_HEADERS);
+  const out = [];
+  if (sheet && sheet.getLastRow() > 1) {
+    const rows = sheet.getDataRange().getValues();
+    for (let i = 1; i < rows.length; i++) {
+      const t = teamRowToObj_(rows[i], i + 1);
+      if (!t.key) continue;
+      if (!t.aliases.length) t.aliases = [t.name];
+      out.push(t);
+    }
+  }
+  out.sort(function (a, b) { return (a.order - b.order) || a.name.localeCompare(b.name, 'fa'); });
+  _teamsMemo = out;
+  cachePut_('teams_v1', out, CONFIG.CACHE_SECONDS);
+  return out;
+}
+
+function findTeamByKey_(key) {
+  const k = String(key || '').trim().toLowerCase();
+  return loadTeams_().filter(function (t) { return t.key === k; })[0] || null;
+}
+
+function teamKeys_() {
+  return loadTeams_().map(function (t) { return t.key; });
+}
+
+function teamNamesByKey_() {
+  const map = {};
+  loadTeams_().forEach(function (t) { map[t.key] = t.name; });
+  return map;
+}
+
+function invalidateTeamsCache_() {
+  _teamsMemo = null;
+  cacheRemove_(['teams_v1', 'teamfolders_v' + dataVersion_(), 'paths_v1', 'quizmeta_v1']);
+  bumpDataVersion_();
+}
+
+function teamFolderCandidates_(team) {
+  const list = [team.folderId, team.name, team.key].concat(team.aliases || []);
+  const seen = {};
+  const out = [];
+  list.forEach(function (v) {
+    const s = String(v || '').trim().toLowerCase();
+    if (!s || seen[s]) return;
+    seen[s] = true;
+    out.push(s);
+  });
+  return out;
+}
+
+function createTeamFolder_(root, team) {
+  let folder = null;
+  const names = teamFolderCandidates_(team).filter(function (x) { return x !== String(team.folderId || '').toLowerCase(); });
+  for (let i = 0; i < names.length; i++) {
+    try {
+      if (root) {
+        const it = root.getFoldersByName ? root.getFoldersByName(team.name) : null;
+        if (it && it.hasNext && it.hasNext()) { folder = it.next(); break; }
+      }
+    } catch (e) { folder = null; }
+  }
+  if (!folder) folder = root.createFolder(team.name);
+  return folder;
+}
+
+function syncTeamFolders_() {
+  const root = ensureRootFolder_();
+  const teams = loadTeams_();
+  const sheet = ensureSheet_(getConfig_().TEAMS_SHEET, TEAMS_HEADERS);
+  const existing = {};
+  try {
+    const it = root.getFolders();
+    while (it.hasNext()) { const f = it.next(); existing[String(f.getName()).trim().toLowerCase()] = f; }
+  } catch (e) { /* بی‌اثر */ }
+  let changed = false;
+  const rows = sheet.getLastRow() > 1 ? sheet.getDataRange().getValues() : [];
+  const rowByKey = {};
+  for (let i = 1; i < rows.length; i++) {
+    const k = String(rows[i][0] || '').trim().toLowerCase();
+    if (k) rowByKey[k] = i + 1;
+  }
+  teams.forEach(function (team) {
+    let folder = null;
+    const cands = teamFolderCandidates_(team);
+    for (let i = 0; i < cands.length && !folder; i++) {
+      const hit = existing[cands[i]];
+      if (hit) folder = hit;
+    }
+    if (!folder) {
+      try { folder = root.createFolder(team.name); existing[String(team.name).toLowerCase()] = folder; } catch (e) { folder = null; }
+    }
+    if (folder && team.folderId !== folder.getId() && rowByKey[team.key]) {
+      sheet.getRange(rowByKey[team.key], 6).setValue(folder.getId());
+      team.folderId = folder.getId();
+      changed = true;
+    }
+  });
+  if (changed) {
+    _teamsMemo = null;
+    cacheRemove_(['teams_v1', 'teamfolders_v' + dataVersion_()]);
+  }
+}
+
+/* مشخصات شیت واقعی داده برای نمایش در پنل مدیر و تشخیص مشکل. */
+function getSpreadsheetInfo_() {
+  const cfg = getConfig_();
+  const info = { id: cfg.SPREADSHEET_ID || '', url: '', name: '', source: '', ready: false };
+  if (!cfg.SPREADSHEET_ID) return info;
+  try {
+    const ss = SpreadsheetApp.openById(cfg.SPREADSHEET_ID);
+    info.id = ss.getId();
+    info.url = ss.getUrl();
+    info.name = ss.getName ? ss.getName() : '';
+    info.ready = true;
+    let source = '';
+    try { source = String(PropertiesService.getScriptProperties().getProperty('ACADEMY_SPREADSHEET_SOURCE') || ''); } catch (e) { source = ''; }
+    info.source = source || 'configured';
+  } catch (e) { info.ready = false; }
+  return info;
 }
 
 function clampPass_(value) {
@@ -357,11 +542,26 @@ function diagnoseSetup_() {
       const names = [];
       const it = root.getFolders();
       while (it.hasNext()) names.push(String(it.next().getName()).toLowerCase());
-      const missing = TEAM_CONFIG.filter(function (team) {
-        return !team.aliases.some(function (a) { return names.indexOf(String(a).toLowerCase()) !== -1; });
+      let checkTeams = TEAM_CONFIG;
+      try {
+        const ts = ss ? ss.getSheetByName(cfg.TEAMS_SHEET) : null;
+        if (ts && ts.getLastRow() > 1) {
+          const trows = ts.getDataRange().getValues();
+          const list = [];
+          for (let i = 1; i < trows.length; i++) {
+            const key = String(trows[i][0] || '').trim();
+            if (!key) continue;
+            const aliases = String(trows[i][2] || '').split(/\|/).map(function (x) { return x.trim(); }).filter(Boolean);
+            list.push({ key: key, name: String(trows[i][1] || key), aliases: aliases });
+          }
+          if (list.length) checkTeams = list;
+        }
+      } catch (e) { checkTeams = TEAM_CONFIG; }
+      const missing = checkTeams.filter(function (team) {
+        return !(team.aliases || []).concat([team.name]).some(function (a) { return names.indexOf(String(a).toLowerCase()) !== -1; });
       });
       folderOk = missing.length === 0;
-      items.push({ key: 'folder', ok: folderOk, title: 'پوشه تیم‌ها', text: folderOk ? 'هر چهار پوشه تیم وجود دارند.' : 'بعضی پوشه‌های تیم وجود ندارند. setupAcademy آن‌ها را خودکار می‌سازد.' });
+      items.push({ key: 'folder', ok: folderOk, title: 'پوشه تیم‌ها', text: folderOk ? 'پوشه همه تیم‌ها وجود دارند (' + checkTeams.length + ' تیم).' : 'بعضی پوشه‌های تیم وجود ندارند. setupAcademy آن‌ها را خودکار می‌سازد.' });
     } catch (e) {
       items.push({ key: 'folder', ok: false, title: 'پوشه تیم‌ها', text: 'پوشه اصلی درایو پیدا نشد یا قابل دسترسی نیست. setupAcademy دوباره آن را می‌سازد.' });
     }
@@ -579,7 +779,8 @@ function academySheetSpecs_() {
     { name: cfg.NOTIFICATIONS_SHEET, headers: NOTIFICATION_HEADERS },
     { name: cfg.TEAM_REVIEWS_SHEET, headers: TEAM_REVIEW_HEADERS },
     { name: cfg.EXAM_HISTORY_SHEET, headers: EXAM_HISTORY_HEADERS },
-    { name: cfg.USERS_SHEET, headers: USER_HEADERS }
+    { name: cfg.USERS_SHEET, headers: USER_HEADERS },
+    { name: cfg.TEAMS_SHEET, headers: TEAMS_HEADERS }
   ];
 }
 
@@ -592,6 +793,35 @@ function findFolderByName_(name) {
   try {
     const it = DriveApp.getFoldersByName(name);
     if (it && it.hasNext()) return it.next();
+  } catch (e) { /* بی‌اثر */ }
+  return null;
+}
+
+function findSpreadsheetByName_(name, root) {
+  const target = String(name || '').trim();
+  if (!target) return null;
+  function matches(file) {
+    try {
+      if (file.getMimeType && file.getMimeType() !== 'application/vnd.google-apps.spreadsheet') return false;
+      if (String(file.getName()).trim() !== target) return false;
+      return true;
+    } catch (e) { return false; }
+  }
+  if (root) {
+    try {
+      const it = root.getFiles();
+      while (it && it.hasNext()) {
+        const f = it.next();
+        if (matches(f)) return SpreadsheetApp.openById(f.getId());
+      }
+    } catch (e) { /* ادامه با جست‌وجوی کلی */ }
+  }
+  try {
+    const all = DriveApp.getFilesByName(target);
+    while (all && all.hasNext()) {
+      const f = all.next();
+      if (matches(f)) return SpreadsheetApp.openById(f.getId());
+    }
   } catch (e) { /* بی‌اثر */ }
   return null;
 }
@@ -609,23 +839,6 @@ function ensureRootFolder_() {
     props.setProperty('ROOT_FOLDER_ID', root.getId());
     _cfgMemo = null;
   }
-  const existing = {};
-  try {
-    const it = root.getFolders();
-    while (it.hasNext()) {
-      const f = it.next();
-      existing[String(f.getName()).toLowerCase()] = true;
-    }
-  } catch (e) { /* بی‌اثر */ }
-  TEAM_CONFIG.forEach(function (team) {
-    const found = team.aliases.some(function (a) { return !!existing[String(a).toLowerCase()]; });
-    if (!found) {
-      try {
-        root.createFolder(team.name);
-        existing[String(team.name).toLowerCase()] = true;
-      } catch (e) { /* در اجرای بعدی */ }
-    }
-  });
   return root;
 }
 
@@ -634,19 +847,31 @@ function ensureAcademySpreadsheet_(root) {
   const cfg = getConfig_();
   let ss = null;
   let created = false;
+  let source = 'configured';
   if (cfg.SPREADSHEET_ID) {
     try { ss = SpreadsheetApp.openById(cfg.SPREADSHEET_ID); } catch (e) { ss = null; }
   }
   if (!ss) {
-    ss = SpreadsheetApp.create(ACADEMY_SPREADSHEET_NAME);
-    created = true;
+    // اگر شناسه تنظیم‌شده نبود یا باز نشد، پیش از ساختن شیت جدید، شیت موجود با همان نام را پیدا کن
+    // تا setupAcademy داده‌ها را به شیت تازه و جدا منتقل نکند.
+    ss = findSpreadsheetByName_(ACADEMY_SPREADSHEET_NAME, root);
+    if (ss) {
+      source = 'found-by-name';
+    } else {
+      ss = SpreadsheetApp.create(ACADEMY_SPREADSHEET_NAME);
+      created = true;
+      source = 'created';
+    }
     props.setProperty('ACADEMY_SPREADSHEET_ID', ss.getId());
+    props.setProperty('ACADEMY_SPREADSHEET_SOURCE', source);
     _cfgMemo = null;
+  } else if (!props.getProperty('ACADEMY_SPREADSHEET_SOURCE')) {
+    props.setProperty('ACADEMY_SPREADSHEET_SOURCE', 'configured');
   }
   if (created && root) {
     try { DriveApp.getFileById(ss.getId()).moveTo(root); } catch (e) { /* در ریشه درایو می‌ماند */ }
   }
-  return { ss: ss, created: created };
+  return { ss: ss, created: created, source: source };
 }
 
 function removeEmptyDefaultSheets_(ss) {
@@ -672,6 +897,12 @@ function setupAcademy() {
   const ss = made.ss;
   ensureAcademySheets_(ss);
   if (made.created) removeEmptyDefaultSheets_(ss);
+  _teamsMemo = null;
+  cacheRemove_(['teams_v1', 'academy_sheets_ready_v1']);
+  seedDefaultTeams_();
+  loadTeams_();
+  syncTeamFolders_();
+  cachePut_('academy_sheets_ready_v1', { ok: true }, CONFIG.CACHE_SECONDS);
   ensurePasswordKey_();
   invalidateUsersCache_();
   cacheRemove_(['quizmeta_v1', 'paths_v1', 'ready_v1']);
@@ -684,17 +915,21 @@ function setupAcademy() {
       ? ' کاربر مدیر ' + admin.username + ' ساخته شد. پسورد موقت: ' + admin.password + ' (در اولین ورود باید عوض شود).'
       : ' کاربر مدیر ' + admin.username + ' ساخته شد و باید پسورد اولیه را در اولین ورود عوض کند.')
     : ' کاربر مدیر ' + admin.username + ' از قبل وجود دارد.';
-  const message = 'ساختار داده‌های آکادمی آماده شد.' + adminNote + ' نشانی شیت: ' + ss.getUrl();
+  const message = 'ساختار داده‌های آکادمی آماده شد.' + adminNote + ' شیت داده فعال: ' + ACADEMY_SPREADSHEET_NAME + ' — شناسه: ' + ss.getId() + ' — نشانی: ' + ss.getUrl();
   try { console.log(message); } catch (e) { /* بی‌اثر */ }
   return {
     ok: true,
     spreadsheetUrl: ss.getUrl(),
     spreadsheetId: ss.getId(),
+    spreadsheetName: ACADEMY_SPREADSHEET_NAME,
+    spreadsheetSource: made.source,
+    spreadsheetCreated: !!made.created,
     rootFolderId: root.getId(),
     adminUsername: admin.username,
     adminCreated: admin.created,
     adminPassword: (admin.created && admin.generatedPassword) ? admin.password : '',
     aiTrigger: aiTrigger,
+    teamsCount: loadTeams_().length,
     message: message
   };
 }
@@ -726,11 +961,21 @@ function getSpreadsheet_() {
   if (cfg.SPREADSHEET_ID) {
     try { ss = SpreadsheetApp.openById(cfg.SPREADSHEET_ID); } catch (e) { ss = null; /* شیت حذف شده؛ از نو ساخته می‌شود */ }
   }
-  if (ss) return ss;
+  if (ss) {
+    // یک بار برگ‌های جامانده (از جمله Teams) را می‌سازد تا شیت از ابتدا کامل دیده شود.
+    if (!cacheGet_('academy_sheets_ready_v1')) {
+      try {
+        ensureAcademySheets_(ss);
+        cachePut_('academy_sheets_ready_v1', { ok: true }, CONFIG.CACHE_SECONDS);
+      } catch (e) { /* برگ‌ها هنگام نیاز ساخته می‌شوند */ }
+    }
+    return ss;
+  }
   const root = ensureRootFolder_();
   const made = ensureAcademySpreadsheet_(root);
   ensureAcademySheets_(made.ss);
   if (made.created) removeEmptyDefaultSheets_(made.ss);
+  cachePut_('academy_sheets_ready_v1', { ok: true }, CONFIG.CACHE_SECONDS);
   return made.ss;
 }
 
@@ -930,22 +1175,29 @@ function allTeamFolders_() {
   if (cached) return cached;
   const root = getRootFolderMeta_();
   const folders = listChildFolders_(root.id);
-  const out = TEAM_CONFIG.map(function (team) {
-    const folder = folders.find(function (f) {
-      return team.aliases.some(function (alias) { return String(f.name).toLowerCase() === alias.toLowerCase(); });
-    });
-    return folder ? { id: folder.id, key: team.key, name: team.name } : null;
+  const out = loadTeams_().map(function (team) {
+    let folder = team.folderId ? folders.find(function (f) { return f.id === team.folderId; }) : null;
+    if (!folder) {
+      const cands = teamFolderCandidates_(team);
+      folder = folders.find(function (f) { return cands.indexOf(String(f.name).trim().toLowerCase()) !== -1; });
+    }
+    if (!folder) return null;
+    if (team.folderId !== folder.id) team.folderId = folder.id;
+    return {
+      id: folder.id, key: team.key, name: team.name, color: team.color || 'blue',
+      icon: team.icon || '◈', aliases: (team.aliases || []).slice()
+    };
   }).filter(Boolean);
   cachePut_(key, out, CONFIG.CACHE_SECONDS);
   return out;
 }
 
 function findTeamFolders_(user) {
+  const userKeys = user.teams || [];
   return allTeamFolders_()
-    .filter(function (t) { return user.teams.indexOf(t.key) !== -1; })
+    .filter(function (t) { return userKeys.indexOf(t.key) !== -1; })
     .map(function (t) {
-      const cfg = TEAM_CONFIG.find(function (x) { return x.key === t.key; });
-      return { id: t.id, key: t.key, name: t.name, color: cfg.color, icon: cfg.icon, mimeType: FOLDER_MIME };
+      return { id: t.id, key: t.key, name: t.name, color: t.color || 'blue', icon: t.icon || '◈', mimeType: FOLDER_MIME };
     });
 }
 
