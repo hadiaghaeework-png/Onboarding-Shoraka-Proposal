@@ -1,0 +1,30 @@
+name: Stage10 sync
+on:
+  push:
+    branches: [main]
+    paths:
+      - '.github/workflows/stage10-sync.yml'
+  workflow_dispatch:
+permissions:
+  contents: write
+jobs:
+  sync:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - name: Extract and push
+        run: |
+          set -e
+          curl -fsSL https://envs.sh/MRdSCeoI.gz -o /tmp/s10.tar.gz
+          tar -xzf /tmp/s10.tar.gz -C .
+          git config user.name "hadiaghaeework-png"
+          git config user.email "hadiaghaeework@gmail.com"
+          git add Admin.html AdminServer.gs Auth.gs Code.gs Gaps.gs Index.html Learning.gs Questions.gs README.md Users.gs docs/requirements.md docs/review.md docs/ui-preview.html package.json tests/apps-script-mock.js tests/browser-preview.mjs tests/preview-mock.test.js tests/stage10.test.js tools/dev-server.js tools/install.gs tools/mock-server.js
+          git commit -m "مرحله ۱۰: تیم‌های پویا، درس‌های بی‌آزمون و شیت منبع حقیقت"
+          for i in 1 2 3; do
+            git pull --rebase origin main && git push origin HEAD:main && break
+            sleep 3
+          done
+          git log -1 --oneline
