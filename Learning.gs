@@ -9,7 +9,7 @@ function bootstrapForUser_(user) {
   const cfg = getConfig_();
   const root = getRootFolderMeta_();
   const teams = findTeamFolders_(user);
-  return {
+  const boot = {
     user: publicUser_(user),
     rootName: root.name,
     teams: teams,
@@ -18,6 +18,9 @@ function bootstrapForUser_(user) {
     canReport: user.role === 'admin' || user.role === 'team_manager',
     demo: !!user.demo
   };
+  // بسته مدیریت فقط برای مدیر در bootstrap می‌آید تا کارشناس‌ها حجم آن را نگیرند.
+  if (user.role === 'admin') boot.adminHtml = include('Admin');
+  return boot;
 }
 
 /* یک تماس واحد برای شروع: bootstrap + داده خانه + وضعیت تغییر پسورد. */
@@ -27,6 +30,15 @@ function getBootstrap(token) {
   boot.mustChangePassword = !!user.mustChangePassword;
   boot.home = homeForUser_(user);
   return boot;
+}
+
+/* بارگذاری تنبل بسته مدیریت/گزارش‌ها؛ کارشناس اجازه ندارد. */
+function getAdminBundle(token) {
+  const user = getUserContext_(token);
+  if (user.role !== 'admin' && user.role !== 'team_manager') {
+    throw new Error('شما دسترسی لازم برای این عملیات را ندارید.');
+  }
+  return { html: include('Admin') };
 }
 
 function getLibraryPage(token, folderId, pageToken, searchText, typeFilter, teamKey) {
@@ -90,7 +102,7 @@ function markViewed(token, itemId) {
     }
     sheet.appendRow([user.email, id, new Date()]);
   });
-  bumpDataVersion_();
+  bumpAttemptVersion_();
   return { ok: true };
 }
 
@@ -105,7 +117,7 @@ function parseQuestions_(raw) {
 
 function normalizeQuestions_(list) {
   if (!Array.isArray(list) || !list.length) throw new Error('آزمون باید حداقل یک سوال داشته باشد.');
-  if (list.length > 100) throw new Error('تعداد سوالات آزمون حداکثر ۱۰۰ است.');
+  if (list.length > 10) throw new Error('تعداد سوالات هر آزمون حداکثر ۱۰ سوال است.');
   return list.map(function (q, idx) {
     const num = idx + 1;
     if (!q || typeof q !== 'object') throw new Error('سوال ' + num + ' معتبر نیست.');
@@ -123,6 +135,8 @@ function normalizeQuestions_(list) {
     const out = { q: text, options: options, answer: answer };
     const source = cleanText_(q.source, 300);
     if (source) out.source = source;
+    if (q.questionId) out.questionId = String(q.questionId).trim().slice(0, 80);
+    if (q.itemId) out.itemId = String(q.itemId).trim().slice(0, 80);
     return out;
   });
 }
@@ -187,7 +201,7 @@ function combineQuizQuestions_(baseQuestions, aiQuestions) {
       explanation: q.explanation || '', source: q.source || '', questionId: q.questionId || '', ai: true
     });
   });
-  return out;
+  return out.slice(0, 10);
 }
 
 function findQuiz_(itemId, includeInactive) {
@@ -202,7 +216,7 @@ function findQuiz_(itemId, includeInactive) {
     if (!row.active && !includeInactive) out = null;
     else {
       const base = baseQuestionsFromRow_(row.rawQuestions);
-      const combined = combineQuizQuestions_(base, aiList);
+      const combined = combineQuizQuestions_(base, aiList).slice(0, 10);
       out = combined.length ? {
         rowIndex: row.rowIndex,
         itemId: itemId,
@@ -283,6 +297,7 @@ function submitQuiz(token, itemId, answers) {
   if (!quiz) throw new Error('آزمون پیدا نشد.');
   assertNoPendingGap_(user, id);
   if (answers.length !== quiz.questions.length) throw new Error('تعداد پاسخ‌ها با تعداد سوالات برابر نیست.');
+  if (quiz.questions.length > 10) throw new Error('تعداد سوالات هر آزمون حداکثر ۱۰ سوال است.');
 
   let correct = 0;
   const cleanAnswers = quiz.questions.map(function (q, i) {
@@ -296,15 +311,20 @@ function submitQuiz(token, itemId, answers) {
   const passed = score >= quiz.passScore;
   const cfg = getConfig_();
 
+  const ts = new Date();
   withLock_(function () {
     ensureSheet_(cfg.ATTEMPTS_SHEET, ATTEMPTS_HEADERS)
-      .appendRow([new Date(), user.email, quiz.itemId, quiz.itemName, score, passed, JSON.stringify(cleanAnswers)]);
+      .appendRow([ts, user.email, quiz.itemId, quiz.itemName, score, passed, JSON.stringify(cleanAnswers)]);
+    try {
+      ensureSheet_(cfg.EXAM_HISTORY_SHEET, EXAM_HISTORY_HEADERS)
+        .appendRow([attemptId_(ts, user.email, quiz.itemId, 'lesson'), ts, user.email, user.userId, user.name, (user.teams || []).join(','), 'lesson', quiz.itemId, quiz.itemName, periodOfIso_(ts.toISOString()), score, passed, quiz.passScore, quiz.questions.length, correct]);
+    } catch (e) { logServerError_('submitQuiz history', e); }
   });
 
   // برای هر پاسخ غلط یک مورد «بخش دیده‌نشده» ساخته می‌شود؛ آزمون همین درس تا دیدن بخش‌ها بسته می‌ماند.
-  bumpDataVersion_();
+  bumpAttemptVersion_();
   const created = createGapsForWrongAnswers_(user, team ? team.key : '', quiz, cleanAnswers);
-  if (created.length) bumpDataVersion_();
+  if (created.length) bumpAttemptVersion_();
   const gapByQuestion = {};
   const gapList = [];
   if (created.length) {
@@ -339,7 +359,7 @@ function submitQuiz(token, itemId, answers) {
 /* ---------------- تلاش‌ها، پیشرفت و مسیر ---------------- */
 
 function loadUserAttempts_(email) {
-  const key = 'att_v' + dataVersion_() + '_' + userKey_(email);
+  const key = 'att_v' + progressVersion_() + '_' + userKey_(email);
   const cached = cacheGetBig_(key);
   if (cached) return cached;
   const sheet = ensureSheet_(getConfig_().ATTEMPTS_SHEET, ATTEMPTS_HEADERS);
@@ -390,7 +410,7 @@ function aggregateAttempts_(rows) {
 }
 
 function loadUserViews_(email) {
-  const key = 'views_v' + dataVersion_() + '_' + userKey_(email);
+  const key = 'views_v' + progressVersion_() + '_' + userKey_(email);
   const cached = cacheGetBig_(key);
   if (cached) return cached;
   const map = {};
@@ -508,7 +528,7 @@ function buildLearningState_(user, teams, meta, byQuiz, views) {
 
 function getHomeDashboard_(user) {
   const scope = user.role === 'admin' ? 'admin' : ('mgr_' + (user.teams || []).slice().sort().join('_'));
-  const key = 'homedash_v' + dataVersion_() + '_' + scope;
+  const key = 'homedash_v' + progressVersion_() + '_' + scope;
   const cached = cacheGetBig_(key);
   if (cached) return cached;
   const out = buildHomeDashboard_(user);
@@ -628,7 +648,8 @@ function homeForUser_(user) {
     return {
       user: publicUser_(user),
       teams: findTeamFolders_(user),
-      dashboard: getHomeDashboard_(user)
+      dashboard: getHomeDashboard_(user),
+      notifications: notificationSummaryForUser_(user)
     };
   }
   const teams = findTeamFolders_(user);
@@ -637,6 +658,8 @@ function homeForUser_(user) {
   const agg = aggregateAttempts_(rows);
   const views = loadUserViews_(user.email);
   const learning = buildLearningState_(user, teams, meta, agg.byQuiz, views);
+  const globalExams = globalExamSummaryForUser_(user);
+  const history = loadUserExamHistory_(user).slice(0, 100);
 
   return {
     user: publicUser_(user),
@@ -654,7 +677,10 @@ function homeForUser_(user) {
     nextTasks: learning.nextTasks,
     recent: agg.recent,
     quizzes: learning.quizzes,
-    gaps: gapSummaryForUser_(user)
+    globalExams: globalExams,
+    history: history,
+    gaps: gapSummaryForUser_(user),
+    notifications: notificationSummaryForUser_(user)
   };
 }
 
@@ -698,8 +724,461 @@ function getMyProgress(token) {
     pathTotal: learning.total,
     pathDone: learning.done,
     pathPercent: learning.percent,
+    pathPercent: learning.percent,
     usingDefaultPath: learning.usingDefault,
+    globalExams: globalExamSummaryForUser_(user),
+    history: loadUserExamHistory_(user).slice(0, 100),
     gaps: gapSummaryForUser_(user),
+    notifications: notificationSummaryForUser_(user),
     profile: profile
   };
 }
+
+/* ---------------- آزمون‌های کلی، نوتیفیکیشن و تاریخچه آزمون ---------------- */
+
+function attemptId_(ts, email, examId, examType) {
+  return 'ah-' + String((ts instanceof Date ? ts.getTime() : Date.now())) + '-' + userKey_(email).replace(/[^a-z0-9]/g, '').slice(0, 12) + '-' + String(examType || 'lesson').slice(0, 6) + '-' + String(examId || '').replace(/[^A-Za-z0-9_-]/g, '').slice(0, 10);
+}
+
+function periodOfIso_(value) {
+  const s = toIso_(value);
+  const m = /^(\d{4})-(\d{2})/.exec(s);
+  return m ? (m[1] + '-' + m[2]) : '';
+}
+
+function parseDateInput_(value) {
+  if (value instanceof Date && !isNaN(value.getTime())) return value;
+  const s = String(value === null || value === undefined ? '' : value).trim();
+  if (!s) return null;
+  const d = new Date(s);
+  if (isNaN(d.getTime())) return null;
+  return d;
+}
+
+function globalExamRowToObj_(row, withQuestions) {
+  const obj = {
+    examId: String(row[0] || '').trim(),
+    title: cleanText_(row[1], 200),
+    passScore: clampPass_(row[3]),
+    startAt: toIso_(row[4]),
+    endAt: toIso_(row[5]),
+    teamKeys: parseTeams_(row[6]),
+    active: toBoolCell_(row[7], true),
+    createdBy: String(row[8] || ''),
+    createdAt: toIso_(row[9]),
+    updatedAt: toIso_(row[10])
+  };
+  if (withQuestions) {
+    let questions = [];
+    try { questions = normalizeQuestions_(JSON.parse(row[2] || '[]')).slice(0, 10); } catch (e) { questions = []; }
+    obj.questions = questions;
+  }
+  return obj;
+}
+
+function loadGlobalExams_() {
+  const key = 'globalexams_v' + dataVersion_();
+  const cached = cacheGetBig_(key);
+  if (cached) return cached;
+  const cfg = getConfig_();
+  const out = [];
+  const sheet = ensureSheet_(cfg.GLOBAL_EXAMS_SHEET, GLOBAL_EXAM_HEADERS);
+  if (sheet && sheet.getLastRow() > 1) {
+    const rows = sheet.getDataRange().getValues();
+    for (let i = 1; i < rows.length; i++) {
+      if (!String(rows[i][0] || '').trim()) continue;
+      out.push(globalExamRowToObj_(rows[i], true));
+    }
+  }
+  cachePutBig_(key, out, CONFIG.CACHE_SECONDS);
+  return out;
+}
+
+function globalExamStatus_(exam, nowMs) {
+  const start = Date.parse(exam.startAt);
+  const end = Date.parse(exam.endAt);
+  if (!exam.active) return 'inactive';
+  if (isFinite(start) && nowMs < start) return 'upcoming';
+  if (isFinite(end) && nowMs > end) return 'closed';
+  return 'active';
+}
+
+function globalExamAllowedForUser_(exam, user) {
+  if (user.role === 'admin') return true;
+  const teams = (user.teams || []).map(function (t) { return String(t).toLowerCase(); });
+  if (!exam.teamKeys.length) return true;
+  return exam.teamKeys.some(function (k) { return teams.indexOf(k) !== -1; });
+}
+
+function loadUserExamHistory_(user) {
+  const key = 'userhist_v' + progressVersion_() + '_' + userKey_(user.email);
+  const cached = cacheGetBig_(key);
+  if (cached) return cached;
+  const cfg = getConfig_();
+  const email = userKey_(user.email);
+  const out = [];
+  const sheet = ensureSheet_(cfg.EXAM_HISTORY_SHEET, EXAM_HISTORY_HEADERS);
+  if (sheet && sheet.getLastRow() > 1) {
+    const rows = sheet.getDataRange().getValues();
+    for (let i = 1; i < rows.length; i++) {
+      if (userKey_(rows[i][2]) !== email) continue;
+      out.push({
+        at: toIso_(rows[i][1]), email: String(rows[i][2] || ''), userId: String(rows[i][3] || ''),
+        name: cleanText_(rows[i][4], 120), teamKeys: parseTeams_(rows[i][5]),
+        examType: String(rows[i][6] || 'lesson'), examId: String(rows[i][7] || ''),
+        examTitle: cleanText_(rows[i][8], 200), period: String(rows[i][9] || periodOfIso_(rows[i][1])),
+        score: Number(rows[i][10]) || 0, passed: toBoolCell_(rows[i][11], false),
+        passScore: clampPass_(rows[i][12]), total: Number(rows[i][13]) || 0, correct: Number(rows[i][14]) || 0
+      });
+    }
+  }
+  out.sort(function (a, b) { return String(b.at).localeCompare(String(a.at)); });
+  cachePutBig_(key, out, Math.min(CONFIG.CACHE_SECONDS, 120));
+  return out;
+}
+
+function globalExamSummaryForUser_(user) {
+  const now = Date.now();
+  const list = loadGlobalExams_().filter(function (e) { return globalExamAllowedForUser_(e, user) && e.active; });
+  const hist = loadUserExamHistory_(user);
+  return list.map(function (e) {
+    const mine = hist.filter(function (h) { return h.examType === 'global' && h.examId === e.examId; });
+    let best = 0; let passed = false; let last = 0;
+    mine.forEach(function (h) { if (h.score > best) best = h.score; if (h.passed) passed = true; last = h.score; });
+    const status = globalExamStatus_(e, now);
+    return {
+      examId: e.examId, title: e.title || 'آزمون کلی', passScore: e.passScore,
+      startAt: e.startAt, endAt: e.endAt, teamKeys: e.teamKeys,
+      status: status, available: status === 'active', questionCount: (e.questions || []).length,
+      attempts: mine.length, bestScore: best, lastScore: mine.length ? last : 0, passed: passed
+    };
+  }).sort(function (a, b) {
+    const rank = { active: 0, upcoming: 1, closed: 2, inactive: 3 };
+    return (rank[a.status] - rank[b.status]) || String(a.startAt).localeCompare(String(b.startAt));
+  });
+}
+
+function findGlobalExam_(examId) {
+  const id = String(examId || '').trim();
+  if (!/^[A-Za-z0-9_-]{3,60}$/.test(id)) throw new Error('شناسه آزمون کلی معتبر نیست.');
+  const exam = loadGlobalExams_().filter(function (e) { return e.examId === id; })[0];
+  if (!exam) throw new Error('آزمون کلی پیدا نشد.');
+  return exam;
+}
+
+function getGlobalExam(token, examId) {
+  const user = getUserContext_(token);
+  const exam = findGlobalExam_(examId);
+  if (!globalExamAllowedForUser_(exam, user)) throw new Error('این آزمون برای تیم شما تعریف نشده است.');
+  const status = globalExamStatus_(exam, Date.now());
+  if (status === 'upcoming') throw new Error('زمان شروع این آزمون کلی هنوز نرسیده است.');
+  if (status === 'closed') throw new Error('زمان این آزمون کلی تمام شده است.');
+  if (status !== 'active') throw new Error('این آزمون کلی فعال نیست.');
+  const sourceIds = {};
+  (exam.questions || []).forEach(function (q) {
+    const parts = String(q.source || '').split(' — ');
+    if (parts[0]) sourceIds[parts[0]] = true;
+  });
+  (exam.questions || []).forEach(function (q) { if (q.itemId) sourceIds[q.itemId] = true; });
+  if (!exam.questions || !exam.questions.length) throw new Error('سوالی برای این آزمون کلی ثبت نشده است.');
+  return {
+    examId: exam.examId, itemName: exam.title, title: exam.title,
+    passScore: exam.passScore, endAt: exam.endAt, kind: 'global',
+    questions: exam.questions.map(function (q) { return { q: q.q, options: q.options }; })
+  };
+}
+
+function submitGlobalExam(token, examId, answers) {
+  const user = getUserContext_(token);
+  const exam = findGlobalExam_(examId);
+  if (!globalExamAllowedForUser_(exam, user)) throw new Error('این آزمون برای تیم شما تعریف نشده است.');
+  const status = globalExamStatus_(exam, Date.now());
+  if (status === 'upcoming') throw new Error('زمان شروع این آزمون کلی هنوز نرسیده است.');
+  if (status === 'closed') throw new Error('زمان این آزمون کلی تمام شده است.');
+  if (status !== 'active') throw new Error('این آزمون کلی فعال نیست.');
+  const quiz = findGlobalExam_(examId);
+  const questions = quiz.questions || [];
+  if (!questions.length) throw new Error('سوالی برای این آزمون کلی ثبت نشده است.');
+  if (questions.length > 10) throw new Error('تعداد سوالات هر آزمون حداکثر ۱۰ سوال است.');
+  if (!Array.isArray(answers) || answers.length !== questions.length) throw new Error('تعداد پاسخ‌ها با تعداد سوالات برابر نیست.');
+  let correct = 0;
+  const cleanAnswers = questions.map(function (q, i) {
+    const a = Number(answers[i]);
+    const ok = isFinite(a) && Math.floor(a) === a && a >= 0 && a < q.options.length;
+    if (ok && a === Number(q.answer)) correct++;
+    return ok ? a : -1;
+  });
+  const score = Math.round((correct / questions.length) * 100);
+  const passed = score >= quiz.passScore;
+  const cfg = getConfig_();
+  const ts = new Date();
+  withLock_(function () {
+    ensureSheet_(cfg.EXAM_HISTORY_SHEET, EXAM_HISTORY_HEADERS).appendRow([
+      attemptId_(ts, user.email, quiz.examId, 'global'), ts, user.email, user.userId, user.name,
+      (user.teams || []).join(','), 'global', quiz.examId, quiz.title,
+      periodOfIso_(ts.toISOString()), score, passed, quiz.passScore, questions.length, correct
+    ]);
+  });
+  bumpAttemptVersion_();
+  return {
+    examId: quiz.examId, itemId: quiz.examId, itemName: quiz.title,
+    score: score, passed: passed, correct: correct, total: questions.length,
+    passScore: quiz.passScore, gaps: [],
+    review: questions.map(function (q, i) {
+      return { q: q.q, options: q.options, correct: q.answer, chosen: cleanAnswers[i], source: q.source || '', hasSource: !!q.source, gapId: '' };
+    })
+  };
+}
+
+function loadAllExamHistoryRows_() {
+  const key = 'examhist_v' + progressVersion_();
+  const cached = cacheGetBig_(key);
+  if (cached) return cached;
+  const cfg = getConfig_();
+  const users = loadUsers_();
+  const meta = loadQuizMeta_();
+  const out = [];
+  const seen = {};
+  function add(row) {
+    const k = userKey_(row.email) + '|' + row.examType + '|' + row.examId + '|' + row.at + '|' + row.score;
+    if (seen[k]) return;
+    seen[k] = true;
+    out.push(row);
+  }
+  const attemptsSheet = ensureSheet_(cfg.ATTEMPTS_SHEET, ATTEMPTS_HEADERS);
+  if (attemptsSheet && attemptsSheet.getLastRow() > 1) {
+    const rows = attemptsSheet.getDataRange().getValues();
+    for (let i = 1; i < rows.length; i++) {
+      const email = String(rows[i][1] || '').trim();
+      if (!email) continue;
+      const rec = users[userKey_(email)];
+      const itemId = String(rows[i][2] || '').trim();
+      const at = toIso_(rows[i][0]);
+      add({
+        attemptId: attemptId_(new Date(at), email, itemId, 'lesson'), at: at, email: email,
+        userId: rec ? rec.userId : '', name: rec ? rec.name : DELETED_USER_NAME,
+        teamKeys: rec ? (rec.teams || []).slice() : [], examType: 'lesson', examId: itemId,
+        examTitle: cleanText_(rows[i][3], 200), period: periodOfIso_(at),
+        score: Number(rows[i][4]) || 0, passed: toBoolCell_(rows[i][5], false),
+        passScore: meta[itemId] ? meta[itemId].passScore : 70, total: 0, correct: 0
+      });
+    }
+  }
+  const histSheet = ensureSheet_(cfg.EXAM_HISTORY_SHEET, EXAM_HISTORY_HEADERS);
+  if (histSheet && histSheet.getLastRow() > 1) {
+    const rows = histSheet.getDataRange().getValues();
+    for (let i = 1; i < rows.length; i++) {
+      const email = String(rows[i][2] || '').trim();
+      if (!email) continue;
+      const at = toIso_(rows[i][1]);
+      add({
+        attemptId: String(rows[i][0] || ''), at: at, email: email, userId: String(rows[i][3] || ''),
+        name: cleanText_(rows[i][4], 120) || DELETED_USER_NAME, teamKeys: parseTeams_(rows[i][5]),
+        examType: String(rows[i][6] || 'lesson'), examId: String(rows[i][7] || ''),
+        examTitle: cleanText_(rows[i][8], 200), period: String(rows[i][9] || periodOfIso_(at)),
+        score: Number(rows[i][10]) || 0, passed: toBoolCell_(rows[i][11], false),
+        passScore: clampPass_(rows[i][12]), total: Number(rows[i][13]) || 0, correct: Number(rows[i][14]) || 0
+      });
+    }
+  }
+  out.sort(function (a, b) { return String(b.at).localeCompare(String(a.at)); });
+  cachePutBig_(key, out, Math.min(CONFIG.CACHE_SECONDS, 120));
+  return out;
+}
+
+function filterHistoryRows_(rows, user, filters) {
+  const f = filters && typeof filters === 'object' ? filters : {};
+  const allowedTeams = user.role === 'admin' ? TEAM_KEYS.slice() : (user.teams || []).slice();
+  const teamKey = String(f.teamKey || '').trim().toLowerCase();
+  const email = String(f.email || f.userId || '').trim().toLowerCase();
+  const type = String(f.examType || '').trim().toLowerCase();
+  const from = String(f.from || '').trim();
+  const to = String(f.to || '').trim();
+  return rows.filter(function (r) {
+    if (user.role !== 'admin' && !(r.teamKeys || []).some(function (k) { return (user.teams || []).indexOf(k) !== -1; })) return false;
+    if (teamKey && teamKey !== 'all' && (r.teamKeys || []).indexOf(teamKey) === -1) return false;
+    if (email && userKey_(r.email) !== email && String(r.userId || '').toLowerCase() !== email) return false;
+    if (type && type !== 'all' && r.examType !== type) return false;
+    const day = String(r.at || '').slice(0, 10);
+    if (from && day < from) return false;
+    if (to && day > to) return false;
+    if (f.period && r.period !== String(f.period)) return false;
+    return true;
+  });
+}
+
+function summarizeHistory_(rows) {
+  const periodsMap = {};
+  const expertsMap = {};
+  const teamsMap = {};
+  let totalScore = 0;
+  let passedCount = 0;
+  let best = 0;
+  rows.forEach(function (r) {
+    totalScore += r.score;
+    if (r.passed) passedCount++;
+    if (r.score > best) best = r.score;
+    const p = r.period || periodOfIso_(r.at) || 'نامشخص';
+    if (!periodsMap[p]) periodsMap[p] = { period: p, count: 0, sum: 0, best: 0, last: 0, passed: 0, lastAt: '' };
+    const pm = periodsMap[p];
+    pm.count++; pm.sum += r.score; if (r.score > pm.best) pm.best = r.score; if (r.passed) pm.passed++;
+    if (!pm.lastAt || r.at > pm.lastAt) { pm.lastAt = r.at; pm.last = r.score; }
+    const em = userKey_(r.email);
+    if (!expertsMap[em]) expertsMap[em] = { email: r.email, userId: r.userId, name: r.name, teamKeys: r.teamKeys || [], count: 0, sum: 0, best: 0, last: 0, lastAt: '', passed: 0, periods: {} };
+    const ex = expertsMap[em];
+    ex.count++; ex.sum += r.score; if (r.score > ex.best) ex.best = r.score; if (r.passed) ex.passed++;
+    if (!ex.lastAt || r.at > ex.lastAt) { ex.lastAt = r.at; ex.last = r.score; }
+    if (!ex.periods[p]) ex.periods[p] = { period: p, count: 0, sum: 0, best: 0 };
+    ex.periods[p].count++; ex.periods[p].sum += r.score; if (r.score > ex.periods[p].best) ex.periods[p].best = r.score;
+    (r.teamKeys || []).forEach(function (tk) {
+      if (!teamsMap[tk]) teamsMap[tk] = { teamKey: tk, count: 0, sum: 0, best: 0, last: 0, lastAt: '', passed: 0 };
+      const tm = teamsMap[tk];
+      tm.count++; tm.sum += r.score; if (r.score > tm.best) tm.best = r.score; if (r.passed) tm.passed++;
+      if (!tm.lastAt || r.at > tm.lastAt) { tm.lastAt = r.at; tm.last = r.score; }
+    });
+  });
+  const periods = Object.keys(periodsMap).map(function (k) {
+    const x = periodsMap[k];
+    return { period: x.period, count: x.count, avg: Math.round(x.sum / x.count), best: x.best, last: x.last, passRate: Math.round((x.passed / x.count) * 100), lastAt: x.lastAt };
+  }).sort(function (a, b) { return String(b.period).localeCompare(String(a.period)); });
+  const experts = Object.keys(expertsMap).map(function (k) {
+    const x = expertsMap[k];
+    const pList = Object.keys(x.periods).sort().map(function (pk) {
+      const p = x.periods[pk];
+      return { period: pk, count: p.count, avg: Math.round(p.sum / p.count), best: p.best };
+    });
+    const recent = pList.slice(-2);
+    const trend = recent.length < 2 ? 'flat' : (recent[1].avg > recent[0].avg ? 'up' : (recent[1].avg < recent[0].avg ? 'down' : 'flat'));
+    return { email: x.email, userId: x.userId, name: x.name, teamKeys: x.teamKeys, count: x.count, avg: Math.round(x.sum / x.count), best: x.best, last: x.last, lastAt: x.lastAt, passRate: Math.round((x.passed / x.count) * 100), trend: trend, periods: pList };
+  }).sort(function (a, b) { return (b.avg - a.avg) || String(b.lastAt).localeCompare(String(a.lastAt)); });
+  const teams = Object.keys(teamsMap).map(function (k) {
+    const x = teamsMap[k];
+    const tm = TEAM_CONFIG.filter(function (t) { return t.key === k; })[0];
+    return { teamKey: k, teamName: tm ? tm.name : k, count: x.count, avg: Math.round(x.sum / x.count), best: x.best, last: x.last, lastAt: x.lastAt, passRate: Math.round((x.passed / x.count) * 100) };
+  });
+  const sorted = rows.slice().sort(function (a, b) { return String(b.at).localeCompare(String(a.at)); });
+  return {
+    summary: { count: rows.length, avg: rows.length ? Math.round(totalScore / rows.length) : 0, best: best, last: sorted[0] ? sorted[0].score : 0, lastAt: sorted[0] ? sorted[0].at : '', passRate: rows.length ? Math.round((passedCount / rows.length) * 100) : 0, passed: passedCount },
+    periods: periods, experts: experts, teams: teams
+  };
+}
+
+function getExamHistory(token, filters) {
+  const user = getUserContext_(token);
+  requireRole_(user, ['admin', 'team_manager']);
+  const f = filters && typeof filters === 'object' ? filters : {};
+  const rows = filterHistoryRows_(loadAllExamHistoryRows_(), user, f);
+  const s = summarizeHistory_(rows);
+  return {
+    rows: rows.slice(0, 400), totalRows: rows.length, summary: s.summary,
+    periods: s.periods, experts: s.experts, teams: s.teams, filters: f,
+    generatedAt: new Date().toISOString()
+  };
+}
+
+function exportExamHistory(token, filters) {
+  const user = getUserContext_(token);
+  requireRole_(user, ['admin', 'team_manager']);
+  const f = filters && typeof filters === 'object' ? filters : {};
+  const rows = filterHistoryRows_(loadAllExamHistoryRows_(), user, f);
+  const s = summarizeHistory_(rows);
+  const sumRows = [['تاریخچه آزمون‌های آکادمی شوراکا'], ['تاریخ گزارش', jalaliDateLabel_(new Date())], ['تعداد نتایج', s.summary.count], ['میانگین', s.summary.avg + '٪'], ['بهترین', s.summary.best + '٪'], ['آخرین', s.summary.last + '٪'], ['نرخ قبولی', s.summary.passRate + '٪'], [], ['دوره', 'تعداد', 'میانگین', 'بهترین', 'آخرین', 'نرخ قبولی']];
+  s.periods.forEach(function (p) { sumRows.push([p.period, p.count, p.avg + '٪', p.best + '٪', p.last + '٪', p.passRate + '٪']); });
+  const expRows = [['نام', 'ایمیل', 'تیم‌ها', 'تعداد', 'میانگین', 'بهترین', 'آخرین', 'نرخ قبولی', 'روند']];
+  s.experts.forEach(function (e) { expRows.push([e.name, e.email, e.teamKeys.join('، '), e.count, e.avg + '٪', e.best + '٪', e.last + '٪', e.passRate + '٪', e.trend === 'up' ? 'صعودی' : (e.trend === 'down' ? 'نزولی' : 'ثابت')]); });
+  const rowRows = [['زمان', 'نام', 'ایمیل', 'تیم‌ها', 'نوع', 'عنوان آزمون', 'دوره', 'نمره', 'نتیجه', 'حدنصاب']];
+  rows.forEach(function (r) { rowRows.push([exportDateText_(r.at), r.name, r.email, (r.teamKeys || []).join('، '), r.examType === 'global' ? 'آزمون کلی' : 'آزمون درس', r.examTitle, r.period, r.score + '٪', r.passed ? 'قبول' : 'رد', r.passScore + '٪']); });
+  return writeWorkbook_('تاریخچه آزمون‌ها ' + jalaliDateLabel_(new Date()), [
+    { name: 'خلاصه', rows: sumRows }, { name: 'دوره‌ها', rows: [['دوره', 'میانگین']].concat(s.periods.map(function (p) { return [p.period, p.avg]; })) },
+    { name: 'کارشناسان', rows: expRows }, { name: 'نتایج', rows: rowRows }
+  ]);
+}
+
+/* ---------------- نوتیفیکیشن‌ها ---------------- */
+
+function loadNotificationRows_() {
+  const key = 'notifrows_v' + notificationVersion_();
+  const cached = cacheGetBig_(key);
+  if (cached) return cached;
+  const cfg = getConfig_();
+  const out = [];
+  const sheet = ensureSheet_(cfg.NOTIFICATIONS_SHEET, NOTIFICATION_HEADERS);
+  if (sheet && sheet.getLastRow() > 1) {
+    const rows = sheet.getDataRange().getValues();
+    for (let i = 1; i < rows.length; i++) {
+      if (!String(rows[i][0] || '').trim()) continue;
+      out.push({
+        id: String(rows[i][0] || ''), userId: String(rows[i][1] || ''), email: String(rows[i][2] || ''),
+        fullName: cleanText_(rows[i][3], 120), title: cleanText_(rows[i][4], 200), body: cleanText_(rows[i][5], 2000),
+        type: String(rows[i][6] || 'message'), refId: String(rows[i][7] || ''),
+        createdBy: String(rows[i][8] || ''), createdAt: toIso_(rows[i][9]), readAt: toIso_(rows[i][10])
+      });
+    }
+  }
+  cachePutBig_(key, out, CONFIG.CACHE_SECONDS);
+  return out;
+}
+
+function notificationSummaryForUser_(user) {
+  const email = userKey_(user.email);
+  const all = loadNotificationRows_();
+  let unread = 0;
+  all.forEach(function (n) { if (userKey_(n.email) === email && !n.readAt) unread++; });
+  return { unread: unread };
+}
+
+function getNotifications(token) {
+  const user = getUserContext_(token);
+  const email = userKey_(user.email);
+  const all = loadNotificationRows_();
+  const items = all.filter(function (n) { return userKey_(n.email) === email; })
+    .sort(function (a, b) { return String(b.createdAt).localeCompare(String(a.createdAt)); })
+    .slice(0, 100)
+    .map(function (n) { return { id: n.id, title: n.title, body: n.body, type: n.type, refId: n.refId, createdAt: n.createdAt, readAt: n.readAt, read: !!n.readAt }; });
+  let unread = 0;
+  items.forEach(function (n) { if (!n.read) unread++; });
+  return { items: items, unread: unread };
+}
+
+function markNotificationRead(token, id) {
+  const user = getUserContext_(token);
+  const nid = String(id || '').trim();
+  if (!nid) throw new Error('شناسه پیام معتبر نیست.');
+  const cfg = getConfig_();
+  const email = userKey_(user.email);
+  withLock_(function () {
+    const sheet = ensureSheet_(cfg.NOTIFICATIONS_SHEET, NOTIFICATION_HEADERS);
+    if (!sheet || sheet.getLastRow() < 2) throw new Error('پیام پیدا نشد.');
+    const rows = sheet.getDataRange().getValues();
+    for (let i = 1; i < rows.length; i++) {
+      if (String(rows[i][0] || '').trim() !== nid || userKey_(rows[i][2]) !== email) continue;
+      if (!rows[i][10]) sheet.getRange(i + 1, 11).setValue(new Date());
+      return;
+    }
+    throw new Error('پیام پیدا نشد.');
+  });
+  bumpNotificationVersion_();
+  const sum = notificationSummaryForUser_(user);
+  return { ok: true, unread: sum.unread };
+}
+
+function markAllNotificationsRead(token) {
+  const user = getUserContext_(token);
+  const cfg = getConfig_();
+  const email = userKey_(user.email);
+  let updated = 0;
+  withLock_(function () {
+    const sheet = ensureSheet_(cfg.NOTIFICATIONS_SHEET, NOTIFICATION_HEADERS);
+    if (!sheet || sheet.getLastRow() < 2) return;
+    const rows = sheet.getDataRange().getValues();
+    const now = new Date();
+    for (let i = 1; i < rows.length; i++) {
+      if (userKey_(rows[i][2]) !== email || rows[i][10]) continue;
+      sheet.getRange(i + 1, 11).setValue(now);
+      updated++;
+    }
+  });
+  if (updated) bumpNotificationVersion_();
+  return { ok: true, updated: updated, unread: 0 };
+}
+

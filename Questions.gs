@@ -393,7 +393,11 @@ function processAiQueueCore_() {
     logServerError_('processAiQueue claim', e);
     return { ok: false, processed: false, reason: 'locked', message: 'سامانه مشغول است؛ در اجرای بعدی صف پردازش می‌شود.' };
   }
-  if (!claimed) return { ok: true, processed: false, reason: 'empty', message: 'کاری در صف نیست.' };
+  if (!claimed) {
+    const review = processTeamReviewCore_(settings);
+    if (review && review.processed) return review;
+    return { ok: true, processed: false, reason: 'empty', message: 'کاری در صف نیست.' };
+  }
 
   return executeClaimedAiJob_(claimed, settings);
 }
@@ -559,6 +563,214 @@ function handleAiJobFailure_(job, err, settings) {
     });
   });
   return { ok: false, processed: true, jobId: job.jobId, status: AI_QUEUE_ERROR, error: message, message: message };
+}
+
+/* ---------------- بررسی کل دیتای تیم با هوش مصنوعی (صف و کش) ---------------- */
+
+function teamReviewsSheet_() {
+  const cfg = getConfig_();
+  return ensureSheet_(cfg.TEAM_REVIEWS_SHEET, TEAM_REVIEW_HEADERS);
+}
+
+function teamReviewRowToObj_(row) {
+  let result = null;
+  try { result = row[3] ? JSON.parse(row[3]) : null; } catch (e) { result = null; }
+  return {
+    reviewId: String(row[0] || '').trim(), teamKey: String(row[1] || '').trim(),
+    status: String(row[2] || '').trim(), result: result, summary: cleanText_(row[4], 400),
+    error: cleanText_(row[5], 800), requestedBy: String(row[6] || ''),
+    requestedAt: toIso_(row[7]), startedAt: toIso_(row[8]), finishedAt: toIso_(row[9]),
+    model: String(row[10] || ''), dataVersion: String(row[11] || '')
+  };
+}
+
+function readTeamReviews_() {
+  const sheet = teamReviewsSheet_();
+  const out = [];
+  if (sheet && sheet.getLastRow() > 1) {
+    const rows = sheet.getDataRange().getValues();
+    for (let i = 1; i < rows.length; i++) {
+      if (!String(rows[i][0] || '').trim()) continue;
+      out.push(teamReviewRowToObj_(rows[i]));
+    }
+  }
+  return out;
+}
+
+function pubTeamReview_(r) {
+  if (!r) return null;
+  return {
+    reviewId: r.reviewId, teamKey: r.teamKey, status: r.status, result: r.result,
+    summary: r.summary, error: r.error, requestedBy: r.requestedBy,
+    requestedAt: r.requestedAt, startedAt: r.startedAt, finishedAt: r.finishedAt,
+    model: r.model, cached: r.status === AI_QUEUE_READY && r.dataVersion === progressVersion_()
+  };
+}
+
+function teamReviewAccess_(user, teamKey) {
+  const key = String(teamKey || '').trim().toLowerCase();
+  if (TEAM_KEYS.indexOf(key) === -1) throw new Error('تیم معتبر نیست.');
+  if (user.role === 'admin') return key;
+  if (user.role === 'team_manager' && (user.teams || []).indexOf(key) !== -1) return key;
+  throw new Error('شما اجازه بررسی این تیم را ندارید.');
+}
+
+function getTeamReview(token, teamKey) {
+  const user = getUserContext_(token);
+  const key = teamReviewAccess_(user, teamKey);
+  const list = readTeamReviews_().filter(function (r) { return r.teamKey === key; });
+  list.sort(function (a, b) { return String(b.requestedAt).localeCompare(String(a.requestedAt)); });
+  return { job: pubTeamReview_(list[0] || null) };
+}
+
+function enqueueTeamReview(token, teamKey) {
+  const user = getUserContext_(token);
+  const key = teamReviewAccess_(user, teamKey);
+  const settings = getGeminiSettings_();
+  if (!settings.hasKey) throw new Error('کلید Gemini ثبت نشده است. ابتدا در بخش هوش مصنوعی کلید را وارد و ذخیره کنید.');
+  const ver = progressVersion_();
+  const existing = readTeamReviews_().filter(function (r) { return r.teamKey === key; });
+  existing.sort(function (a, b) { return String(b.requestedAt).localeCompare(String(a.requestedAt)); });
+  const latest = existing[0] || null;
+  if (latest && latest.status === AI_QUEUE_READY && latest.dataVersion === ver) {
+    return { ok: true, cached: true, processed: false, job: pubTeamReview_(latest) };
+  }
+  if (latest && (latest.status === AI_QUEUE_PENDING || latest.status === AI_QUEUE_RUNNING)) {
+    return { ok: true, cached: false, processed: false, job: pubTeamReview_(latest) };
+  }
+  const now = new Date().toISOString();
+  const row = [newId_('tr-'), key, AI_QUEUE_PENDING, '', '', '', user.username, now, '', '', settings.model, ver];
+  withLock_(function () {
+    const sheet = teamReviewsSheet_();
+    sheet.appendRow(row);
+  });
+  return { ok: true, cached: false, processed: false, job: pubTeamReview_(teamReviewRowToObj_(row)) };
+}
+
+function buildTeamReviewInput_(teamKey) {
+  const users = loadUsers_();
+  const teamCfg = TEAM_CONFIG.filter(function (t) { return t.key === teamKey; })[0];
+  const rows = loadAllExamHistoryRows_().filter(function (r) { return (r.teamKeys || []).indexOf(teamKey) !== -1; });
+  const gaps = loadGapRowsCached_().filter(function (g) { return g.teamKey === teamKey; });
+  const pendingGapsByEmail = {};
+  gaps.forEach(function (g) { if (g.status === GAP_PENDING) pendingGapsByEmail[userKey_(g.email)] = (pendingGapsByEmail[userKey_(g.email)] || 0) + 1; });
+  const byUser = {};
+  Object.keys(users).forEach(function (k) {
+    const u = users[k];
+    if (!u || u.role !== 'learner' || (u.teams || []).indexOf(teamKey) === -1) return;
+    byUser[userKey_(u.email)] = { name: u.name || u.fullName || u.username, attempts: 0, sum: 0, best: 0, last: 0, lastAt: '', passed: 0 };
+  });
+  rows.forEach(function (r) {
+    const k = userKey_(r.email);
+    if (!byUser[k]) byUser[k] = { name: r.name || r.email, attempts: 0, sum: 0, best: 0, last: 0, lastAt: '', passed: 0 };
+    const x = byUser[k];
+    x.attempts++; x.sum += r.score; if (r.score > x.best) x.best = r.score; if (r.passed) x.passed++;
+    if (!x.lastAt || r.at > x.lastAt) { x.lastAt = r.at; x.last = r.score; }
+  });
+  const experts = Object.keys(byUser).map(function (k) {
+    const x = byUser[k];
+    return { name: x.name, attempts: x.attempts, avg: x.attempts ? Math.round(x.sum / x.attempts) : 0, best: x.best, last: x.last, passedRate: x.attempts ? Math.round((x.passed / x.attempts) * 100) : 0, pendingGaps: pendingGapsByEmail[k] || 0 };
+  });
+  const totalAttempts = rows.length;
+  const avgAll = totalAttempts ? Math.round(rows.reduce(function (s, r) { return s + r.score; }, 0) / totalAttempts) : 0;
+  const passedAll = rows.filter(function (r) { return r.passed; }).length;
+  return {
+    teamKey: teamKey, teamName: teamCfg ? teamCfg.name : teamKey,
+    generatedAt: new Date().toISOString(),
+    totals: { experts: experts.length, attempts: totalAttempts, avg: avgAll, passRate: totalAttempts ? Math.round((passedAll / totalAttempts) * 100) : 0, pendingGaps: gaps.filter(function (g) { return g.status === GAP_PENDING; }).length },
+    experts: experts,
+    recentExams: rows.slice(0, 30).map(function (r) { return { name: r.name, exam: r.examTitle, score: r.score, passed: r.passed, period: r.period }; })
+  };
+}
+
+function buildTeamReviewPrompt_(input) {
+  return [
+    'تو دستیار تحلیل عملکرد آموزشی تیم فروش بیمه هستی.',
+    'فقط بر اساس خلاصه داده زیر تحلیل کن و از دانش بیرونی یا حدس استفاده نکن.',
+    'خروجی فقط JSON معتبر با کلیدهای score (عدد ۰ تا ۱۰۰)، summary (دو تا سه جمله فارسی)، strengths (آرایه حداکثر ۵ مورد)، risks (آرایه حداکثر ۵ مورد) و recommendations (آرایه حداکثر ۵ پیشنهاد عملی) باشد.',
+    'نمره تیم را از میانگین نمرات آزمون‌ها، نرخ قبولی و بخش‌های دیده‌نشده تخمین بزن.',
+    '',
+    'خلاصه داده تیم:',
+    JSON.stringify(input)
+  ].join('\n');
+}
+
+function validateTeamReviewResult_(parsed) {
+  if (!parsed || typeof parsed !== 'object') throw aiError_('خروجی بررسی تیم ساختار درست ندارد.', 'output');
+  const score = Number(parsed.score);
+  if (!isFinite(score) || score < 0 || score > 100) throw aiError_('نمره خروجی هوش مصنوعی باید بین ۰ تا ۱۰۰ باشد.', 'output');
+  const summary = cleanText_(parsed.summary, 2000);
+  if (!summary) throw aiError_('خلاصه خروجی هوش مصنوعی خالی است.', 'output');
+  function arr(x) { return Array.isArray(x) ? x.map(function (v) { return cleanText_(v, 300); }).filter(function (v) { return !!v; }).slice(0, 5) : []; }
+  return { score: Math.round(score), summary: summary, strengths: arr(parsed.strengths), risks: arr(parsed.risks), recommendations: arr(parsed.recommendations) };
+}
+
+function parseTeamReviewJson_(raw) {
+  let s = String(raw === null || raw === undefined ? '' : raw).trim();
+  s = s.replace(/^```(?:json)?\s*/i, '').replace(/```\s*$/i, '').trim();
+  const start = s.indexOf('{');
+  const end = s.lastIndexOf('}');
+  if (start === -1 || end <= start) throw aiError_('خروجی هوش مصنوعی JSON معتبر نبود.', 'output');
+  try { return JSON.parse(s.slice(start, end + 1)); }
+  catch (e) { throw aiError_('خروجی هوش مصنوعی JSON معتبر نبود و خوانده نشد.', 'output'); }
+}
+
+function updateTeamReviewRow_(reviewId, patch) {
+  withLock_(function () {
+    const sheet = teamReviewsSheet_();
+    if (!sheet || sheet.getLastRow() < 2) throw new Error('درخواست بررسی تیم پیدا نشد.');
+    const rows = sheet.getDataRange().getValues();
+    for (let i = 1; i < rows.length; i++) {
+      if (String(rows[i][0] || '').trim() !== reviewId) continue;
+      const old = teamReviewRowToObj_(rows[i]);
+      const next = patch || {};
+      const obj = {
+        reviewId: old.reviewId, teamKey: old.teamKey,
+        status: next.status !== undefined ? next.status : old.status,
+        result: next.result !== undefined ? next.result : old.result,
+        summary: next.summary !== undefined ? next.summary : old.summary,
+        error: next.error !== undefined ? next.error : old.error,
+        requestedBy: old.requestedBy, requestedAt: old.requestedAt,
+        startedAt: next.startedAt !== undefined ? next.startedAt : old.startedAt,
+        finishedAt: next.finishedAt !== undefined ? next.finishedAt : old.finishedAt,
+        model: next.model !== undefined ? next.model : old.model,
+        dataVersion: old.dataVersion
+      };
+      const row = [obj.reviewId, obj.teamKey, obj.status, obj.result ? JSON.stringify(obj.result) : '', obj.summary, obj.error, obj.requestedBy, obj.requestedAt ? new Date(obj.requestedAt) : '', obj.startedAt ? new Date(obj.startedAt) : '', obj.finishedAt ? new Date(obj.finishedAt) : '', obj.model, obj.dataVersion];
+      sheet.getRange(i + 1, 1, 1, TEAM_REVIEW_HEADERS.length).setValues([row]);
+      return;
+    }
+    throw new Error('درخواست بررسی تیم پیدا نشد.');
+  });
+}
+
+function processTeamReviewCore_(settings) {
+  let claimed = null;
+  try {
+    const list = readTeamReviews_().filter(function (r) { return r.status === AI_QUEUE_PENDING; });
+    if (list.length) {
+      list.sort(function (a, b) { return String(a.requestedAt).localeCompare(String(b.requestedAt)); });
+      claimed = list[0];
+    }
+  } catch (e) { claimed = null; }
+  if (!claimed) return { ok: true, processed: false, reason: 'empty', message: 'کاری در صف نیست.' };
+  try {
+    updateTeamReviewRow_(claimed.reviewId, { status: AI_QUEUE_RUNNING, startedAt: new Date().toISOString(), finishedAt: '', error: '', model: settings.model });
+    claimed.status = AI_QUEUE_RUNNING;
+  } catch (e) {
+    return { ok: true, processed: false, reason: 'locked', message: 'سامانه مشغول است؛ در اجرای بعدی صف پردازش می‌شود.' };
+  }
+  try {
+    const input = buildTeamReviewInput_(claimed.teamKey);
+    const raw = callGeminiGenerate_(buildTeamReviewPrompt_(input), settings.model, settings.key);
+    const result = validateTeamReviewResult_(parseTeamReviewJson_(raw));
+    updateTeamReviewRow_(claimed.reviewId, { status: AI_QUEUE_READY, result: result, summary: result.summary, finishedAt: new Date().toISOString(), error: '' });
+    return { ok: true, processed: true, type: 'team_review', jobId: claimed.reviewId, status: AI_QUEUE_READY, review: pubTeamReview_(teamReviewRowToObj_([claimed.reviewId, claimed.teamKey, AI_QUEUE_READY, JSON.stringify(result), result.summary, '', claimed.requestedBy, claimed.requestedAt, claimed.startedAt, new Date().toISOString(), settings.model, claimed.dataVersion])) };
+  } catch (e) {
+    const msg = (e && e.message) || 'بررسی تیم با هوش مصنوعی ناموفق بود.';
+    try { updateTeamReviewRow_(claimed.reviewId, { status: AI_QUEUE_ERROR, error: cleanText_(msg, 800), finishedAt: new Date().toISOString() }); } catch (e2) { /* بی‌اثر */ }
+    return { ok: false, processed: true, type: 'team_review', jobId: claimed.reviewId, status: AI_QUEUE_ERROR, error: msg, message: msg };
+  }
 }
 
 /* ---------------- بررسی و ویرایش سوال‌ها ---------------- */

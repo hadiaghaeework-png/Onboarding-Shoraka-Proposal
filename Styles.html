@@ -546,8 +546,9 @@
     .tu-text small{font-size:10.5px;color:var(--c-muted);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;max-width:130px}
     @media (max-width:560px){
       .topbar{gap:8px}
-      .topbar-title p{font-size:10.5px}
+      .topbar-title p{font-size:10.5px;white-space:normal;overflow:visible;text-overflow:clip;line-height:1.6}
       .tu-avatar{display:none}
+      .topbar-user .tu-text{display:none}
       .tu-text small{display:none}
       .tu-text strong{max-width:110px;font-size:11.5px}
       .topbar-user{gap:6px}
@@ -610,4 +611,13 @@
       .expert-progress{align-items:flex-start;text-align:right}
       .profile-lesson-top .pill{flex:none}
     }
+    .notif-btn{position:relative}
+    .notif-badge{position:absolute;top:-4px;left:-4px;min-width:18px;height:18px;padding:0 5px;border-radius:999px;background:var(--c-danger,#d93025);color:#fff;font-size:10.5px;font-weight:800;line-height:18px;text-align:center;box-shadow:0 0 0 2px var(--c-surface,#fff)}
+    .notif-item{border:1px solid var(--c-border);border-radius:12px;padding:10px 12px;background:var(--c-surface)}
+    .notif-item.unread{background:var(--c-primary-soft,var(--c-surface-2));border-color:var(--c-primary)}
+    .notif-head{display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap}
+    .notif-item p{margin:6px 0;font-size:13px;line-height:1.85;white-space:pre-line;overflow-wrap:anywhere}
+    .notif-item small{color:var(--c-muted);font-size:11px}
+    #geQuestions{max-height:220px;overflow:auto;padding:2px}
+    #geQuestions .check,#notifTeams .check{font-size:12.5px;line-height:1.8}
 </style>

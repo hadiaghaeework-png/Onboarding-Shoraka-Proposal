@@ -406,8 +406,15 @@ function renderAdmin() {
   fillSelect($('pathTeamSelect'), state.admin.teams.map(function (t) { return { value: t.key, label: t.name }; }));
   if (!state.pathTeamKey && state.admin.teams.length) state.pathTeamKey = state.admin.teams[0].key;
   $('pathTeamSelect').value = state.pathTeamKey;
+  if ($('histTeam')) {
+    fillSelect($('histTeam'), [{ value: 'all', label: 'همه تیم‌ها' }].concat(state.admin.teams.map(function (t) { return { value: t.key, label: t.name }; })));
+    $('histTeam').value = state.historyTeam || 'all';
+  }
+  syncNotifTarget_();
+  if ($('histList') && !state.history) $('histList').innerHTML = '<p class="muted">برای دیدن تاریخچه، تیم/کارشناس/نوع آزمون را انتخاب کنید و «اعمال فیلتر» را بزنید.</p>';
   fillUploadTeams();
   if (!state.quizEditing) loadQuizItems(state.quizTeamKey);
+  renderGlobalExamAdmin();
   if (state.adminTab === 'paths') loadPathAdmin(state.pathTeamKey);
   if (state.adminTab === 'users') initUsersPanel();
   if (state.adminTab === 'ai' && state.ai) renderAi();
@@ -1189,6 +1196,12 @@ function initAiPanel() {
   fillSelect($('aiTeamSelect'), state.admin.teams.map(function (t) { return { value: t.key, label: t.name }; }));
   if (!state.aiTeamKey && state.admin.teams.length) state.aiTeamKey = state.admin.teams[0].key;
   $('aiTeamSelect').value = state.aiTeamKey;
+  if ($('aiReviewTeam')) {
+    fillSelect($('aiReviewTeam'), state.admin.teams.map(function (t) { return { value: t.key, label: t.name }; }));
+    if (!state.aiReviewTeamKey && state.admin.teams.length) state.aiReviewTeamKey = state.admin.teams[0].key;
+    $('aiReviewTeam').value = state.aiReviewTeamKey;
+    loadTeamReview(state.aiReviewTeamKey);
+  }
   if (!state.ai) {
     $('aiQueueList').innerHTML = skRows(2);
     $('aiQList').innerHTML = skRows(2);
@@ -1521,9 +1534,277 @@ function onSaveQuestionEdit(e) {
   });
 }
 
+/* ---------------- آزمون کلی، تاریخچه، پیام‌ها و بررسی تیم ---------------- */
+function toLocalInput_(iso) {
+  if (!iso) return '';
+  var d = new Date(iso);
+  if (isNaN(d.getTime())) return '';
+  var p = function (n) { return String(n).padStart(2, '0'); };
+  return d.getFullYear() + '-' + p(d.getMonth() + 1) + '-' + p(d.getDate()) + 'T' + p(d.getHours()) + ':' + p(d.getMinutes());
+}
+
+function renderGlobalExamAdmin() {
+  if (!state.admin) return;
+  var list = state.admin.globalExams || [];
+  var el = $('globalExamList');
+  if (el) {
+    if (!list.length) el.innerHTML = emptyState('quiz', 'هنوز آزمون کلی تعریف نشده است', 'از فرم پایین یک آزمون دوره‌ای از سوال‌های تأییدشده بسازید.');
+    else el.innerHTML = list.map(function (e) {
+      var st = e.status === 'active' ? '<span class="pill ok">فعال</span>' : (e.status === 'upcoming' ? '<span class="pill">به‌زودی</span>' : (e.status === 'closed' ? '<span class="pill">پایان‌یافته</span>' : '<span class="pill">غیرفعال</span>'));
+      return '<div class="list-card"><div class="l-info"><strong>' + esc(e.title) + ' ' + st + '</strong><small>' + faNum(e.questionCount) + ' سوال • حدنصاب ' + faPct(e.passScore) + ' • ' + faDateTime(e.startAt) + ' تا ' + faDateTime(e.endAt) + (e.teamKeys && e.teamKeys.length ? ' • تیم‌های: ' + esc(e.teamKeys.join('، ')) : ' • همه کارشناسان') + '</small></div>' +
+        '<div class="l-actions"><button type="button" class="btn btn-soft btn-sm" data-action="global-exam-edit" data-id="' + esc(e.examId) + '">' + ico('edit', 'ico-sm') + 'ویرایش</button><button type="button" class="btn btn-danger btn-sm" data-action="global-exam-delete" data-id="' + esc(e.examId) + '">' + ico('trash', 'ico-sm') + 'حذف</button></div></div>';
+    }).join('');
+  }
+  var teamsBox = $('geTeams');
+  if (teamsBox) {
+    var checkedTeams = {};
+    teamsBox.querySelectorAll('input:checked').forEach(function (i) { checkedTeams[i.value] = true; });
+    teamsBox.innerHTML = (state.admin.teams || []).map(function (t) {
+      return '<label class="check"><input type="checkbox" value="' + esc(t.key) + '"' + (checkedTeams[t.key] ? ' checked' : '') + '><span>' + esc(t.name) + '</span></label>';
+    }).join('');
+  }
+  var qBox = $('geQuestions');
+  if (qBox) {
+    var approved = state.admin.approvedQuestions || [];
+    var checkedQ = {};
+    qBox.querySelectorAll('input:checked').forEach(function (i) { checkedQ[i.value] = true; });
+    if (!approved.length) qBox.innerHTML = '<p class="muted">سوال تأییدشده‌ای وجود ندارد. ابتدا در بخش هوش مصنوعی سوال بسازید و تأیید کنید.</p>';
+    else qBox.innerHTML = approved.slice(0, 80).map(function (q) {
+      return '<label class="check"><input type="checkbox" value="' + esc(q.questionId) + '"' + (checkedQ[q.questionId] ? ' checked' : '') + '><span>' + esc(q.itemName || 'درس') + ' — ' + esc(String(q.q || '').slice(0, 70)) + '</span></label>';
+    }).join('');
+  }
+}
+
+function resetGlobalExamForm() {
+  if ($('geExamId')) $('geExamId').value = '';
+  if ($('geTitle')) $('geTitle').value = '';
+  if ($('gePass')) $('gePass').value = '70';
+  if ($('geActive')) $('geActive').checked = true;
+  if ($('geStart')) $('geStart').value = toLocalInput_(new Date().toISOString());
+  if ($('geEnd')) $('geEnd').value = toLocalInput_(new Date(Date.now() + 7 * 86400000).toISOString());
+  if ($('geMsg')) $('geMsg').hidden = true;
+  if ($('geSaveBtn')) $('geSaveBtn').textContent = 'ذخیره و انتشار';
+  document.querySelectorAll('#geTeams input, #geQuestions input').forEach(function (i) { i.checked = false; });
+}
+
+function editGlobalExam(examId) {
+  var e = (state.admin.globalExams || []).find(function (x) { return x.examId === examId; });
+  if (!e) return;
+  callServer('getGlobalExamAdmin').then(function (res) {
+    var full = (res.exams || []).find(function (x) { return x.examId === examId; });
+    if (!full) { showToast('آزمون کلی پیدا نشد.', true); return; }
+    if (state.admin) { state.admin.globalExams = res.exams || []; state.admin.approvedQuestions = res.approvedQuestions || []; }
+    renderGlobalExamAdmin();
+    $('geExamId').value = full.examId;
+    $('geTitle').value = full.title;
+    $('gePass').value = full.passScore;
+    $('geActive').checked = !!full.active;
+    $('geStart').value = toLocalInput_(full.startAt);
+    $('geEnd').value = toLocalInput_(full.endAt);
+    var tk = full.teamKeys || [];
+    document.querySelectorAll('#geTeams input').forEach(function (i) { i.checked = tk.indexOf(i.value) !== -1; });
+    var qids = (full.questions || []).map(function (q) { return q.questionId; });
+    document.querySelectorAll('#geQuestions input').forEach(function (i) { i.checked = qids.indexOf(i.value) !== -1; });
+    $('geSaveBtn').textContent = 'ذخیره تغییرات';
+    $('geMsg').hidden = true;
+    $('globalExamAdminCard').scrollIntoView({ behavior: reducedMotion() ? 'auto' : 'smooth', block: 'start' });
+  }).catch(function (e2) { showToast(e2.message, true); });
+}
+
+function onSaveGlobalExam(e) {
+  e.preventDefault();
+  var title = $('geTitle').value.trim();
+  var startRaw = $('geStart').value;
+  var endRaw = $('geEnd').value;
+  var msg = $('geMsg');
+  msg.hidden = true;
+  if (!title) { msg.textContent = 'عنوان آزمون کلی لازم است.'; msg.hidden = false; return; }
+  if (!startRaw || !endRaw) { msg.textContent = 'تاریخ و زمان شروع و پایان را وارد کنید.'; msg.hidden = false; return; }
+  var qids = [];
+  document.querySelectorAll('#geQuestions input:checked').forEach(function (i) { qids.push(i.value); });
+  if (!qids.length) { msg.textContent = 'حداقل یک سوال تاییدشده انتخاب کنید.'; msg.hidden = false; return; }
+  if (qids.length > 10) { msg.textContent = 'تعداد سوالات هر آزمون حداکثر ۱۰ سوال است.'; msg.hidden = false; return; }
+  var teamKeys = [];
+  document.querySelectorAll('#geTeams input:checked').forEach(function (i) { teamKeys.push(i.value); });
+  var btn = $('geSaveBtn');
+  btn.disabled = true;
+  callServer('saveGlobalExam', {
+    examId: $('geExamId').value,
+    title: title, passScore: Number($('gePass').value) || 70,
+    startAt: new Date(startRaw).toISOString(), endAt: new Date(endRaw).toISOString(),
+    teamKeys: teamKeys, active: $('geActive').checked, questionIds: qids
+  }).then(function (res) {
+    btn.disabled = false;
+    state.home = null;
+    showToast(res.notified ? 'آزمون کلی ذخیره و به ' + faNum(res.notified) + ' نفر اطلاع‌رسانی شد.' : 'آزمون کلی ذخیره شد.');
+    refreshAdmin().then(function () { resetGlobalExamForm(); });
+  }).catch(function (e2) {
+    btn.disabled = false;
+    msg.textContent = e2.message || 'ذخیره آزمون کلی ممکن نشد.';
+    msg.hidden = false;
+  });
+}
+
+function deleteGlobalExam(examId) {
+  if (!window.confirm('این آزمون کلی حذف شود؟ نتایج قبلی در تاریخچه می‌ماند.')) return;
+  callServer('deleteGlobalExam', examId).then(function () {
+    showToast('آزمون کلی حذف شد.');
+    refreshAdmin();
+  }).catch(function (e) { showToast(e.message, true); });
+}
+
+function historyFilters() {
+  return {
+    teamKey: $('histTeam') ? $('histTeam').value : 'all',
+    examType: $('histType') ? $('histType').value : 'all',
+    email: $('histExpert') ? $('histExpert').value.trim() : '',
+    from: $('histFrom') ? $('histFrom').value : '',
+    to: $('histTo') ? $('histTo').value : ''
+  };
+}
+
+function loadHistory() {
+  if (!$('histList')) return;
+  $('histSummary').innerHTML = '<div class="sk sk-card" style="height:70px"></div>';
+  $('histList').innerHTML = skRows(2);
+  callServer('getExamHistory', historyFilters()).then(function (res) {
+    state.history = res;
+    renderHistory(res);
+  }).catch(function (e) {
+    $('histSummary').innerHTML = '';
+    $('histList').innerHTML = retryable('history', loadHistory, e.message);
+  });
+}
+
+function renderHistory(res) {
+  var s = res.summary || {};
+  $('histSummary').innerHTML =
+    '<div class="stat"><span class="stat-ico teal">' + ico('quiz') + '</span><div><small>تعداد نتایج</small><strong>' + faNum(s.count || 0) + '</strong></div></div>' +
+    '<div class="stat"><span class="stat-ico">' + ico('chart') + '</span><div><small>میانگین</small><strong>' + faPct(s.avg || 0) + '</strong></div></div>' +
+    '<div class="stat"><span class="stat-ico ok">' + ico('check') + '</span><div><small>بهترین</small><strong>' + faPct(s.best || 0) + '</strong></div></div>' +
+    '<div class="stat"><span class="stat-ico warn">' + ico('clock') + '</span><div><small>آخرین</small><strong>' + faPct(s.last || 0) + '</strong></div></div>' +
+    '<div class="stat"><span class="stat-ico">' + ico('users') + '</span><div><small>نرخ قبولی</small><strong>' + faPct(s.passRate || 0) + '</strong></div></div>';
+  var periods = res.periods || [];
+  $('histPeriods').innerHTML = periods.length ? '<div class="list-card"><div class="l-info"><strong>خلاصه دوره‌ای</strong>' + periods.map(function (p) {
+    return '<small>دوره ' + esc(p.period) + ': میانگین ' + faPct(p.avg) + ' • بهترین ' + faPct(p.best) + ' • آخرین ' + faPct(p.last) + ' • ' + faNum(p.count) + ' نتیجه</small>';
+  }).join('') + '</div></div>' : '';
+  var experts = res.experts || [];
+  var expHtml = experts.length ? '<div class="list-card"><div class="l-info"><strong>خلاصه کارشناسان</strong>' + experts.slice(0, 30).map(function (x) {
+    var trend = x.trend === 'up' ? 'صعودی' : (x.trend === 'down' ? 'نزولی' : 'ثابت');
+    return '<small>' + esc(x.name) + ': میانگین ' + faPct(x.avg) + ' • بهترین ' + faPct(x.best) + ' • آخرین ' + faPct(x.last) + ' • روند ' + trend + '</small>';
+  }).join('') + '</div></div>' : '';
+  var rows = res.rows || [];
+  $('histList').innerHTML = (expHtml + (rows.length ? rows.slice(0, 60).map(function (r) {
+    return '<div class="list-card"><div class="l-info"><strong>' + esc(r.examTitle || 'آزمون') + '</strong><small>' + esc(r.name) + ' • ' + (r.examType === 'global' ? 'آزمون کلی' : 'آزمون درس') + ' • دوره ' + esc(r.period) + ' • ' + esc(faDateTime(r.at)) + '</small></div><span class="pill ' + (r.passed ? 'ok' : 'warn') + '">' + faPct(r.score) + '</span></div>';
+  }).join('') : '<p class="muted">نتیجه‌ای با این فیلتر پیدا نشد.</p>'));
+}
+
+function onExportHistory() {
+  var btn = $('histExportBtn');
+  if (btn) btn.disabled = true;
+  callServer('exportExamHistory', historyFilters()).then(function (res) {
+    if (btn) btn.disabled = false;
+    showExportModal(res);
+  }).catch(function (e) { if (btn) btn.disabled = false; showToast(e.message || 'ساخت خروجی ممکن نشد.', true); });
+}
+
+function syncNotifTarget_() {
+  var target = $('notifTarget') ? $('notifTarget').value : 'all';
+  if ($('notifTeamsWrap')) $('notifTeamsWrap').hidden = target !== 'team';
+  if ($('notifUsersWrap')) $('notifUsersWrap').hidden = target !== 'users';
+  if (target === 'team' && $('notifTeams') && !$('notifTeams').innerHTML.trim()) {
+    $('notifTeams').innerHTML = (state.admin && state.admin.teams || []).map(function (t) {
+      return '<label class="check"><input type="checkbox" value="' + esc(t.key) + '"><span>' + esc(t.name) + '</span></label>';
+    }).join('');
+  }
+}
+
+function onSendNotification(e) {
+  e.preventDefault();
+  var msg = $('notifMsg');
+  msg.hidden = true;
+  var title = $('notifTitle').value.trim();
+  var body = $('notifBody').value.trim();
+  if (!title) { msg.textContent = 'عنوان پیام لازم است.'; msg.hidden = false; return; }
+  if (!body) { msg.textContent = 'متن پیام لازم است.'; msg.hidden = false; return; }
+  var target = $('notifTarget').value;
+  var payload = { title: title, body: body, target: target };
+  if (target === 'team') {
+    payload.teamKeys = [];
+    document.querySelectorAll('#notifTeams input:checked').forEach(function (i) { payload.teamKeys.push(i.value); });
+    if (!payload.teamKeys.length) { msg.textContent = 'حداقل یک تیم انتخاب کنید.'; msg.hidden = false; return; }
+  } else if (target === 'users') {
+    payload.recipients = $('notifRecipients').value;
+    if (!payload.recipients.trim()) { msg.textContent = 'یوزرنیم یا ایمیل حداقل یک کاربر را وارد کنید.'; msg.hidden = false; return; }
+  }
+  var btn = $('notifSendBtn');
+  btn.disabled = true;
+  callServer('sendNotification', payload).then(function (res) {
+    btn.disabled = false;
+    showToast('پیام برای ' + faNum(res.sent) + ' نفر ارسال شد.');
+    $('notifTitle').value = '';
+    $('notifBody').value = '';
+    $('notifRecipients').value = '';
+  }).catch(function (e2) {
+    btn.disabled = false;
+    msg.textContent = e2.message || 'ارسال پیام ممکن نشد.';
+    msg.hidden = false;
+  });
+}
+
+function teamReviewStatusLabel_(s) {
+  return { pending: 'در صف', running: 'در حال بررسی', ready: 'آماده', error: 'خطا' }[s] || s || '—';
+}
+
+function renderTeamReview(res) {
+  var el = $('aiReviewResult');
+  if (!el) return;
+  var job = res && res.job;
+  if (!job) { el.innerHTML = '<p class="muted">هنوز بررسی‌ای برای این تیم ثبت نشده است. با دکمه «درخواست بررسی تیم» یک کار در صف ثبت کنید.</p>'; return; }
+  var pillCls = job.status === 'ready' ? 'ok' : (job.status === 'error' ? 'danger' : 'warn');
+  var html = '<div class="list-card"><div class="l-info"><strong>وضعیت: <span class="pill ' + pillCls + '">' + teamReviewStatusLabel_(job.status) + '</span>' + (job.cached ? ' <span class="pill ok">کش‌شده</span>' : '') + '</strong><small>درخواست: ' + esc(faDateTime(job.requestedAt)) + (job.finishedAt ? ' • پایان: ' + esc(faDateTime(job.finishedAt)) : '') + '</small>' + (job.error ? '<small>' + esc(job.error) + '</small>' : '') + '</div></div>';
+  if (job.result) {
+    var r = job.result;
+    html += '<div class="list-card"><div class="l-info"><strong>نمره تیم: ' + faPct(r.score) + '</strong><small>' + esc(r.summary || '') + '</small>' +
+      (r.strengths && r.strengths.length ? '<small><b>نقاط قوت:</b> ' + esc(r.strengths.join('؛ ')) + '</small>' : '') +
+      (r.risks && r.risks.length ? '<small><b>ریسک‌ها:</b> ' + esc(r.risks.join('؛ ')) + '</small>' : '') +
+      (r.recommendations && r.recommendations.length ? '<small><b>پیشنهادها:</b> ' + esc(r.recommendations.join('؛ ')) + '</small>' : '') + '</div></div>';
+  }
+  el.innerHTML = html;
+}
+
+function loadTeamReview(teamKey) {
+  var key = teamKey || (state.admin && state.admin.teams && state.admin.teams[0] && state.admin.teams[0].key);
+  if (!key || !$('aiReviewResult')) return;
+  callServer('getTeamReview', key).then(renderTeamReview).catch(function (e) {
+    if ($('aiReviewMsg')) { $('aiReviewMsg').hidden = false; $('aiReviewMsg').textContent = e.message; }
+  });
+}
+
+function onStartTeamReview() {
+  var key = $('aiReviewTeam') ? $('aiReviewTeam').value : '';
+  if (!key) return;
+  var btn = $('aiReviewStartBtn');
+  btn.disabled = true;
+  $('aiReviewMsg').hidden = true;
+  callServer('enqueueTeamReview', key).then(function (res) {
+    btn.disabled = false;
+    renderTeamReview(res);
+    if (res.cached) showToast('نتیجه کش‌شده همین داده‌ها استفاده شد؛ تماس جدید با هوش مصنوعی انجام نشد.');
+    else if (res.job && res.job.status === 'pending') showToast('بررسی تیم در صف ثبت شد و در پس‌زمینه اجرا می‌شود.');
+    else showToast('درخواست بررسی تیم ثبت شد.');
+  }).catch(function (e) {
+    btn.disabled = false;
+    $('aiReviewMsg').hidden = false;
+    $('aiReviewMsg').textContent = e.message || 'ثبت بررسی تیم ممکن نشد.';
+  });
+}
+
 /* ---------------- رویدادها ---------------- */
 function handleAdminAction(action, ds, btn) {
   if (action === 'quiz-edit') { editQuiz(ds.id); return true; }
+  if (action === 'global-exam-edit') { editGlobalExam(ds.id); return true; }
+  if (action === 'global-exam-delete') { deleteGlobalExam(ds.id); return true; }
   if (action === 'gap-filter') {
     state.reportGapStatus = ds.status || 'all';
     loadReportGaps(state.reports ? state.reports.selectedTeam : 'all');
@@ -1577,82 +1858,20 @@ function handleAdminAction(action, ds, btn) {
   return false;
 }
 
-function handleCoreAction(action, ds, btn) {
-  if (action === 'open-team') { openTeam(ds.team); return; }
-  if (action === 'crumb') { goCrumb(Number(ds.index)); return; }
-  if (action === 'open-folder') { enterFolder(ds.id, ds.name); return; }
-  if (action === 'open-file') { openFile(ds.id, ds.url); return; }
-  if (action === 'open-item') { openFile(ds.id, 'https://drive.google.com/open?id=' + encodeURIComponent(ds.id)); return; }
-  if (action === 'start-quiz') { openQuiz(ds.id); return; }
-  if (action === 'gap-open') { onGapOpen(ds, btn); return; }
-  if (action === 'gap-reopen') { onGapReopen(ds.id); return; }
-  if (action === 'gap-mark') { onGapMark(ds.id); return; }
-  if (action === 'retry') {
-    var fn = state.retry[ds.retry];
-    if (typeof fn === 'function') fn();
-    return;
-  }
-}
-
-function bindEvents() {
-  document.addEventListener('click', function (e) {
-    var nav = e.target.closest('[data-view]');
-    if (nav) { e.preventDefault(); setView(nav.dataset.view); return; }
-    var act = e.target.closest('[data-action]');
-    if (!act) return;
-    if (act.dataset.action === 'gap-open') e.preventDefault();
-    if (handleAdminAction(act.dataset.action, act.dataset, act)) return;
-    handleCoreAction(act.dataset.action, act.dataset, act);
-  });
-
-  $('themeBtnSide').addEventListener('click', toggleTheme);
-  $('themeBtnTop').addEventListener('click', toggleTheme);
-  $('sideToggleBtn').addEventListener('click', toggleSidebar);
-  $('sideCloseBtn').addEventListener('click', toggleSidebar);
-  applySidebarUi();
-
-  $('continueBtn').addEventListener('click', onContinue);
-  $('backToTeams').addEventListener('click', showTeamPicker);
-  $('typeFilter').addEventListener('click', function (e) {
-    var b = e.target.closest('button[data-type]');
-    if (!b || !state.activeTeam) return;
-    state.typeFilter = b.dataset.type;
-    document.querySelectorAll('#typeFilter button').forEach(function (x) { x.classList.toggle('active', x === b); });
-    resetPaging();
-    loadPage(1);
-  });
-  $('search').addEventListener('input', onSearchInput);
-  $('prevBtn').addEventListener('click', function () { if (state.page > 1) loadPage(state.page - 1); });
-  $('nextBtn').addEventListener('click', function () { if (state.nextToken) loadPage(state.page + 1); });
-
-  $('quizCloseBtn').addEventListener('click', function () { closeQuiz(false); });
-  $('gapModalCloseBtn').addEventListener('click', closeGapModal);
-  $('gapModal').addEventListener('click', function (e) { if (e.target === this) closeGapModal(); });
-  document.addEventListener('keydown', function (e) {
-    if (e.key === 'Escape' && $('gapModal').classList.contains('open')) { e.preventDefault(); closeGapModal(); }
-  });
-  $('quizOverlay').addEventListener('click', function (e) { if (e.target === this) closeQuiz(false); });
-  $('quizOverlay').addEventListener('keydown', function (e) {
-    if (e.key === 'Escape') { e.preventDefault(); closeQuiz(false); }
-    else trapFocus(e);
-  });
-  $('quizBody').addEventListener('change', function (e) {
-    if (e.target && e.target.name === 'quizOpt') onQuizAnswer(e.target.value);
-  });
-  $('quizBody').addEventListener('click', function (e) {
-    var b = e.target.closest('[data-qact]');
-    if (b) onQuizNav(b.dataset.qact);
-  });
-  $('quizFoot').addEventListener('click', function (e) {
-    var b = e.target.closest('[data-qact]');
-    if (b) onQuizNav(b.dataset.qact);
-  });
-
-  var topbar = $('topbar');
-  window.addEventListener('scroll', function () {
-    topbar.classList.toggle('scrolled', (window.scrollY || 0) > 4);
-  }, { passive: true });
-
+/* ---------------- رویدادهای بخش مدیریت و گزارش‌ها ---------------- */
+function bindAdminEvents() {
+  if (window.__adminChunkBound) return;
+  window.__adminChunkBound = true;
+  if ($('globalExamForm')) $('globalExamForm').addEventListener('submit', onSaveGlobalExam);
+  if ($('geNewBtn')) $('geNewBtn').addEventListener('click', resetGlobalExamForm);
+  if ($('geCancelBtn')) $('geCancelBtn').addEventListener('click', resetGlobalExamForm);
+  if ($('histFilterBtn')) $('histFilterBtn').addEventListener('click', function () { state.historyTeam = $('histTeam').value; loadHistory(); });
+  if ($('histExportBtn')) $('histExportBtn').addEventListener('click', onExportHistory);
+  if ($('notifTarget')) $('notifTarget').addEventListener('change', syncNotifTarget_);
+  if ($('notifForm')) $('notifForm').addEventListener('submit', onSendNotification);
+  if ($('aiReviewStartBtn')) $('aiReviewStartBtn').addEventListener('click', onStartTeamReview);
+  if ($('aiReviewRefreshBtn')) $('aiReviewRefreshBtn').addEventListener('click', function () { loadTeamReview($('aiReviewTeam').value); });
+  if ($('aiReviewTeam')) $('aiReviewTeam').addEventListener('change', function () { state.aiReviewTeamKey = this.value; loadTeamReview(this.value); });
   /* تب‌های مدیریت */
   $('adminTabs').addEventListener('click', function (e) {
     var b = e.target.closest('button[data-tab]');
@@ -1787,262 +2006,7 @@ function bindEvents() {
       else trapFocusIn(this.querySelector('.sheet'), e);
     });
   });
-  document.addEventListener('visibilitychange', function () {
-    if (!document.hidden && readToken() && state.boot) sendHeartbeat();
-  });
-
-  /* ورود، خروج و تغییر پسورد */
-  $('loginForm').addEventListener('submit', onLoginSubmit);
-  $('toggleLoginPassword').addEventListener('click', toggleLoginPassword);
-  $('loginSetupRetryBtn').addEventListener('click', function () { location.reload(); });
-  $('logoutBtn').addEventListener('click', logout);
-  $('changePassForm').addEventListener('submit', onChangePassSubmit);
-  $('cpCancel').addEventListener('click', logout);
-  $('demoAccounts').addEventListener('click', function (e) {
-    var b = e.target.closest('[data-demo-user]');
-    if (!b) return;
-    $('loginUsername').value = b.dataset.demoUser;
-    $('loginPassword').value = b.dataset.demoPass || '';
-    if ($('loginForm').requestSubmit) $('loginForm').requestSubmit(); else onLoginSubmit({ preventDefault: function () {} });
-  });
 }
 
-/* ---------------- ورود با یوزر و پسورد ---------------- */
-function setLoginError(msg) {
-  var el = $('loginError');
-  el.textContent = msg || '';
-  el.hidden = !msg;
-}
-
-function setLoginLoading(busy) {
-  var b = $('loginBtn');
-  b.disabled = !!busy;
-  b.textContent = busy ? 'در حال ورود...' : 'ورود';
-}
-
-function toggleLoginPassword() {
-  var input = $('loginPassword');
-  var btn = $('toggleLoginPassword');
-  var show = input.type === 'password';
-  input.type = show ? 'text' : 'password';
-  btn.textContent = show ? 'مخفی کردن' : 'نمایش';
-  btn.setAttribute('aria-label', show ? 'مخفی کردن پسورد' : 'نمایش پسورد');
-}
-
-function renderDemoAccounts() {
-  var box = $('demoAccounts');
-  var accounts = (window.AcademyMock && window.AcademyMock.DEMO_ACCOUNTS) || [];
-  if (!accounts.length) { box.hidden = true; return; }
-  box.hidden = false;
-  box.innerHTML = '<span>حساب‌های نمونه پیش‌نمایش:</span> ' + accounts.map(function (a) {
-    return '<button type="button" data-demo-user="' + esc(a.username) + '" data-demo-pass="' + esc(a.password) + '">' + esc(a.label) + '</button>';
-  }).join('');
-}
-
-function isSetupNeededMessage(msg) {
-  return String(msg || '').indexOf('SETUP_NEEDED:') === 0;
-}
-
-function cleanSetupMessage(msg) {
-  return String(msg || '').replace(/^SETUP_NEEDED:\s*/, '');
-}
-
-function showLoginSetup(msg) {
-  var box = $('loginSetup');
-  if (!box) return;
-  var text = $('loginSetupText');
-  if (msg) {
-    if (text) text.textContent = cleanSetupMessage(msg);
-    box.hidden = false;
-  } else {
-    if (text) text.textContent = '';
-    box.hidden = true;
-  }
-}
-
-function showLogin(msg) {
-  var shell = $('appShell');
-  if (shell) shell.hidden = true;
-  var screen = $('loginScreen');
-  if (screen) screen.hidden = false;
-  $('changePassOverlay').classList.remove('open');
-  var setup = isSetupNeededMessage(msg);
-  setLoginError(setup ? '' : (msg || ''));
-  showLoginSetup(setup ? msg : '');
-  setLoginLoading(false);
-  $('loginPassword').value = '';
-  renderDemoAccounts();
-  updateThemeUi();
-  setTimeout(function () { try { $('loginUsername').focus(); } catch (e) { /* بی‌اثر */ } }, 40);
-}
-
-function applyUserChrome(user) {
-  var label = user.fullName || user.name || user.username || '؟';
-  var initial = (String(label).trim().charAt(0) || '؟').toUpperCase();
-  $('meAvatar').textContent = initial;
-  $('meName').textContent = label;
-  $('meRole').textContent = roleLabel(user.role) + ' • ' + (user.username || '');
-  $('topUserAvatar').textContent = initial;
-  $('topUserName').textContent = label;
-  $('topUserRole').textContent = roleLabel(user.role) + ' • ' + (user.username || '');
-  document.querySelectorAll('[data-roles]').forEach(function (b) {
-    b.hidden = b.dataset.roles.split(',').indexOf(user.role) === -1;
-  });
-}
-
-function finishEnterApp(data) {
-  state.boot = data;
-  state.home = data.home || null;
-  applyUserChrome(data.user);
-  showBanner('');
-  startHeartbeat();
-  setView('home');
-}
-
-function enterApp(preloaded) {
-  $('loginScreen').hidden = true;
-  $('appShell').hidden = false;
-  $('changePassOverlay').classList.remove('open');
-  if (preloaded && preloaded.boot) { finishEnterApp(preloaded.boot); return; }
-  callServer('getBootstrap').then(function (data) {
-    if (data.mustChangePassword) {
-      state.boot = data;
-      showForcePasswordChange('برای ادامه، پسورد خود را عوض کنید.');
-      return;
-    }
-    finishEnterApp(data);
-  }).catch(function (e) {
-    if (!readToken()) return;
-    if (e && e.setupNeeded) { showLogin(e.message); return; }
-    showBanner('اتصال به سامانه ممکن نشد.', true);
-    $('homeHeroText').textContent = 'بارگذاری اطلاعات ممکن نشد.';
-    $('homeStats').innerHTML = '';
-    $('homeRecent').innerHTML = '';
-    $('homeTeams').innerHTML = '';
-    $('nextTasks').innerHTML = retryable('boot', function () { enterApp(); }, e.message);
-  });
-}
-
-function showForcePasswordChange(hint) {
-  $('loginScreen').hidden = true;
-  $('appShell').hidden = true;
-  $('changePassHint').textContent = hint || 'برای امنیت حساب، پسورد جدید تعیین کنید.';
-  $('cpCurrent').value = $('loginPassword').value;
-  $('cpNew').value = '';
-  $('cpConfirm').value = '';
-  $('cpError').hidden = true;
-  $('changePassOverlay').classList.add('open');
-  setTimeout(function () { try { $('cpNew').focus(); } catch (e) { /* بی‌اثر */ } }, 60);
-}
-
-function afterLogin(result) {
-  storeToken(result.token);
-  state.session = result.user || null;
-  if (result.mustChangePassword) {
-    showForcePasswordChange('پسورد اولیه باید عوض شود.');
-    return;
-  }
-  enterApp(result.boot ? result : null);
-}
-
-function onLoginSubmit(e) {
-  if (e && e.preventDefault) e.preventDefault();
-  var username = $('loginUsername').value.trim().toLowerCase();
-  var password = $('loginPassword').value;
-  if (!username || !password) { setLoginError('یوزرنیم و پسورد را وارد کنید.'); return; }
-  setLoginError('');
-  setLoginLoading(true);
-  callServer('doLogin', username, password).then(function (res) {
-    setLoginLoading(false);
-    afterLogin(res);
-  }).catch(function (err) {
-    setLoginLoading(false);
-    if (err && err.setupNeeded) {
-      setLoginError('');
-      showLoginSetup(err.message);
-    } else {
-      showLoginSetup('');
-      setLoginError(cleanServerMessage(err));
-    }
-    $('loginPassword').value = '';
-    $('loginPassword').focus();
-  });
-}
-
-function onChangePassSubmit(e) {
-  e.preventDefault();
-  var cur = $('cpCurrent').value;
-  var next = $('cpNew').value;
-  var confirm = $('cpConfirm').value;
-  var err = $('cpError');
-  err.hidden = true;
-  if (!cur || !next) { err.textContent = 'پسورد فعلی و پسورد جدید را وارد کنید.'; err.hidden = false; return; }
-  if (next !== confirm) { err.textContent = 'پسورد جدید و تکرار آن برابر نیستند.'; err.hidden = false; return; }
-  if (next.length < 8 || !/[A-Za-z]/.test(next) || !/[0-9]/.test(next)) {
-    err.textContent = 'پسورد جدید باید حداقل ۸ کاراکتر و شامل حرف و عدد باشد.'; err.hidden = false; return;
-  }
-  var btn = $('cpSubmit');
-  btn.disabled = true;
-  callServer('changePassword', cur, next).then(function (res) {
-    btn.disabled = false;
-    $('changePassOverlay').classList.remove('open');
-    if (state.session) state.session.mustChangePassword = false;
-    if ($('loginPassword')) $('loginPassword').value = '';
-    showToast('پسورد با موفقیت تغییر کرد.');
-    enterApp(res && res.boot ? res : null);
-  }).catch(function (e2) {
-    btn.disabled = false;
-    err.textContent = cleanServerMessage(e2);
-    err.hidden = false;
-  });
-}
-
-function logout() {
-  var wasLoggedIn = !!readToken();
-  var done = function () {
-    storeToken('');
-    state.session = null;
-    state.boot = null; state.home = null; state.progress = null;
-    state.admin = null; state.adminLoaded = false; state.reports = null; state.quiz = null; state.libraryCache = {}; state.ai = null;
-    state.users = null; state.userFilters = { search: '', team: '', role: '', status: '' };
-    state.reportsRange = 'all'; state.expertProfile = null; state.exportData = null;
-    stopHeartbeat();
-    $('userModal').classList.remove('open');
-    $('importModal').classList.remove('open');
-    if ($('expertModal')) $('expertModal').classList.remove('open');
-    if ($('activeUsersModal')) $('activeUsersModal').classList.remove('open');
-    if ($('exportModal')) $('exportModal').classList.remove('open');
-    document.body.style.overflow = '';
-    document.documentElement.style.overflow = '';
-    $('changePassOverlay').classList.remove('open');
-    showLogin('');
-  };
-  if (wasLoggedIn) callServer('doLogout').catch(function () {}).then(done);
-  else done();
-}
-
-function bootAuth() {
-  window.__academyBooted = true;
-  updateThemeUi();
-  var token = readToken();
-  if (!token) { showLogin(''); return; }
-  state.token = token;
-  // یک تماس واحد: نشست + bootstrap + داده خانه با هم برمی‌گردد.
-  callServer('getBootstrap').then(function (data) {
-    state.session = data.user || null;
-    if (data.mustChangePassword) {
-      state.boot = data;
-      showForcePasswordChange('برای ادامه، پسورد خود را عوض کنید.');
-      return;
-    }
-    $('loginScreen').hidden = true;
-    $('appShell').hidden = false;
-    finishEnterApp(data);
-  }).catch(function (e) {
-    showLogin(cleanServerMessage(e));
-  });
-}
-
-bindEvents();
-bootAuth();
+window.initAdminChunk = function () { bindAdminEvents(); };
 </script>

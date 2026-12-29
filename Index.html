@@ -200,6 +200,7 @@
           <svg class="ico"><use href="#i-search"/></svg>
           <input id="search" type="search" placeholder="جست‌وجوی محتوا..." aria-label="جست‌وجو در محتوا" autocomplete="off">
         </div>
+        <button type="button" class="icon-btn notif-btn" id="notifBtn" aria-label="پیام‌ها" title="پیام‌ها"><svg class="ico"><use href="#i-bell"/></svg><span class="notif-badge" id="notifBadge" hidden>۰</span></button>
         <div class="topbar-user">
           <span class="tu-avatar" id="topUserAvatar" aria-hidden="true">؟</span>
           <span class="tu-text"><strong id="topUserName">—</strong><small id="topUserRole">—</small></span>
@@ -227,6 +228,11 @@
           </div>
         </div>
         <div class="stat-grid" id="homeStats"></div>
+        <section class="card" id="homeGlobalExamsCard" hidden>
+          <div class="card-head"><h3>آزمون‌های کلی</h3><span class="pill brand" id="homeGlobalExamsCount">—</span></div>
+          <p class="muted" style="margin-bottom:10px">آزمون‌های دوره‌ای همه کارشناسان یا تیم‌های انتخاب‌شده؛ نتیجه در پرونده شما ثبت می‌شود.</p>
+          <div id="homeGlobalExams" class="row-list"></div>
+        </section>
         <section class="card" id="homeGapsCard" hidden>
           <div class="card-head"><h3>بخش‌های دیده‌نشده درس</h3><span class="pill warn" id="homeGapsCount">—</span></div>
           <p class="muted" style="margin-bottom:10px">تا وقتی این بخش‌ها را ببینید، آزمون همان درس برای شما فعال نمی‌شود.</p>
@@ -289,6 +295,14 @@
       <!-- پیشرفت من -->
       <section id="view-progress" class="view" hidden>
         <div id="progressSummary" class="stat-grid"></div>
+        <section class="card" id="progressGlobalCard" hidden style="margin-bottom:14px">
+          <div class="card-head"><h3>آزمون‌های کلی و نتایج من</h3><span class="pill brand" id="progressGlobalCount">—</span></div>
+          <div id="progressGlobalList" class="row-list"></div>
+        </section>
+        <section class="card" id="progressHistoryCard" hidden style="margin-bottom:14px">
+          <div class="card-head"><h3>تاریخچه آزمون‌های من</h3><span class="muted">درس و آزمون کلی</span></div>
+          <div id="progressHistoryList" class="row-list"></div>
+        </section>
         <section class="card" id="progressGapsCard" hidden style="margin-bottom:14px">
           <div class="card-head"><h3>بخش‌های دیده‌نشده درس</h3><span class="pill warn" id="progressGapsCount">—</span></div>
           <p class="muted" style="margin-bottom:10px">برای فعال شدن دوباره آزمون هر درس، بخش دیده‌نشده همان درس را باز کنید.</p>
@@ -367,6 +381,41 @@
               </form>
             </section>
           </div>
+          <section class="card" style="margin-top:16px" id="globalExamAdminCard">
+            <div class="card-head"><h3>آزمون کلی (دوره‌ای)</h3><button type="button" class="btn btn-soft btn-sm" id="geNewBtn">آزمون جدید</button></div>
+            <p class="muted" style="margin-bottom:10px">آزمون کلی از سوال‌های تأییدشده هوش مصنوعی ساخته می‌شود، حداکثر ۱۰ سوال دارد و در بازه زمانی مشخص برای همه یا تیم‌های انتخابی فعال می‌شود.</p>
+            <div id="globalExamList"></div>
+            <form id="globalExamForm" novalidate style="margin-top:14px">
+              <input type="hidden" id="geExamId">
+              <label class="field"><span>عنوان آزمون کلی</span><input id="geTitle" maxlength="200" autocomplete="off"></label>
+              <div class="field-row">
+                <label class="field"><span>حدنصاب قبولی (٪)</span><input id="gePass" type="number" inputmode="numeric" min="1" max="100" value="70"></label>
+                <label class="switch"><input type="checkbox" id="geActive" checked><span>فعال باشد</span></label>
+              </div>
+              <div class="field-row">
+                <label class="field"><span>شروع (تاریخ و ساعت)</span><input id="geStart" type="datetime-local"></label>
+                <label class="field"><span>پایان (تاریخ و ساعت)</span><input id="geEnd" type="datetime-local"></label>
+              </div>
+              <div class="field"><span>تیم‌ها (خالی یعنی همه کارشناسان)</span><div id="geTeams" class="check-grid"></div></div>
+              <div class="field"><span>سوال‌های تأییدشده (حداکثر ۱۰ سوال)</span><div id="geQuestions" class="check-grid"></div></div>
+              <div class="banner error" id="geMsg" hidden></div>
+              <div class="form-actions"><button type="submit" class="btn btn-primary" id="geSaveBtn">ذخیره و انتشار</button><button type="button" class="btn btn-soft" id="geCancelBtn">انصراف</button></div>
+            </form>
+          </section>
+          <section class="card" style="margin-top:16px" id="examHistoryAdminCard">
+            <div class="card-head"><h3>تاریخچه آزمون‌ها</h3><button type="button" class="btn btn-soft btn-sm" id="histExportBtn"><svg class="ico ico-sm"><use href="#i-download"/></svg>خروجی اکسل</button></div>
+            <div class="field-row">
+              <label class="field"><span>تیم</span><select id="histTeam"></select></label>
+              <label class="field"><span>نوع آزمون</span><select id="histType"><option value="all">همه</option><option value="lesson">آزمون درس</option><option value="global">آزمون کلی</option></select></label>
+              <label class="field"><span>کارشناس (ایمیل یا نام)</span><input id="histExpert" placeholder="مثلاً sara@bimebazar.com" autocomplete="off"></label>
+              <label class="field"><span>از تاریخ</span><input id="histFrom" type="date"></label>
+              <label class="field"><span>تا تاریخ</span><input id="histTo" type="date"></label>
+            </div>
+            <div class="form-actions"><button type="button" class="btn btn-primary btn-sm" id="histFilterBtn">اعمال فیلتر</button></div>
+            <div id="histSummary" class="stat-grid" style="margin-top:10px"></div>
+            <div id="histPeriods"></div>
+            <div id="histList" class="row-list" style="margin-top:10px"></div>
+          </section>
         </div>
 
         <div id="admin-users" class="admin-pane" hidden>
@@ -392,6 +441,21 @@
               <span class="muted" id="userPageInfo"></span>
               <button type="button" class="btn btn-soft btn-sm" id="userNextBtn">بعدی</button>
             </div>
+          </section>
+          <section class="card" style="margin-top:16px" id="notifAdminCard">
+            <div class="card-head"><h3>ارسال پیام به کاربران</h3></div>
+            <p class="muted" style="margin-bottom:10px">پیام در زنگ اعلان کاربران نمایش داده می‌شود و خوانده‌شده/نخوانده مشخص می‌شود. اطلاع‌رسانی آزمون کلی هم از همین مسیر ثبت می‌شود.</p>
+            <form id="notifForm" novalidate>
+              <label class="field"><span>عنوان پیام</span><input id="notifTitle" maxlength="200" autocomplete="off"></label>
+              <label class="field"><span>متن پیام</span><textarea id="notifBody" rows="3" maxlength="2000"></textarea></label>
+              <div class="field-row">
+                <label class="field"><span>گیرنده</span><select id="notifTarget"><option value="all">همه کاربران</option><option value="team">تیم‌های انتخاب‌شده</option><option value="users">کاربران مشخص</option></select></label>
+                <label class="field" id="notifUsersWrap" hidden><span>یوزرنیم یا ایمیل کاربران (با ویرگول جدا کنید)</span><input id="notifRecipients" dir="ltr" placeholder="sara, reza@bimebazar.com" autocomplete="off"></label>
+              </div>
+              <div class="field" id="notifTeamsWrap" hidden><span>تیم‌ها</span><div id="notifTeams" class="check-grid"></div></div>
+              <div class="banner error" id="notifMsg" hidden></div>
+              <div class="form-actions"><button type="submit" class="btn btn-primary" id="notifSendBtn">ارسال پیام</button></div>
+            </form>
           </section>
         </div>
 
@@ -486,6 +550,17 @@
             </div>
             <div id="aiQList"></div>
           </section>
+
+          <section class="card" style="margin-top:16px" id="aiTeamReviewCard">
+            <div class="card-head"><h3>بررسی کل دیتای تیم با هوش مصنوعی</h3></div>
+            <p class="muted">درخواست در صف اجرا می‌شود و نتیجه کش می‌شود؛ تا وقتی داده‌ها عوض نشده، درخواست تکراری تماس جدید با هوش مصنوعی نمی‌گیرد.</p>
+            <div class="field-row">
+              <label class="field"><span>تیم</span><select id="aiReviewTeam"></select></label>
+              <div class="form-actions" style="align-items:end"><button type="button" class="btn btn-primary" id="aiReviewStartBtn">درخواست بررسی تیم</button><button type="button" class="btn btn-soft" id="aiReviewRefreshBtn">به‌روزرسانی نتیجه</button></div>
+            </div>
+            <div class="banner error" id="aiReviewMsg" hidden></div>
+            <div id="aiReviewResult" class="row-list"></div>
+          </section>
         </div>
       </section>
     </main>
@@ -507,6 +582,19 @@
       <div class="sheet-title"><h3 id="gapModalTitle">راهنمای بخش درس</h3></div>
     </div>
     <div class="quiz-body" id="gapModalBody"></div>
+  </div>
+</div>
+
+<div class="overlay" id="notifModal" role="dialog" aria-modal="true" aria-labelledby="notifModalTitle">
+  <div class="sheet">
+    <div class="sheet-head">
+      <button type="button" class="icon-btn sm" id="notifCloseBtn" aria-label="بستن پیام‌ها"><svg class="ico"><use href="#i-close"/></svg></button>
+      <div class="sheet-title"><h3 id="notifModalTitle">پیام‌های من</h3></div>
+    </div>
+    <div class="quiz-body">
+      <div class="form-actions" style="margin-bottom:10px"><button type="button" class="btn btn-soft btn-sm" id="notifMarkAllBtn">خواندن همه</button></div>
+      <div id="notifList" class="row-list"></div>
+    </div>
   </div>
 </div>
 
@@ -671,6 +759,5 @@
 </div>
 
 <?!= include('App'); ?>
-<?!= include('Admin'); ?>
 </body>
 </html>

@@ -131,7 +131,7 @@ function loadGapRows_() {
 
 /* خواندن فقط-خواندنی LessonGaps با کش نسخه‌دار؛ نوشتن‌ها همیشه مستقیم از شیت می‌خوانند. */
 function loadGapRowsCached_() {
-  const key = 'gaps_all_v' + dataVersion_();
+  const key = 'gaps_all_v' + progressVersion_();
   const cached = cacheGetBig_(key);
   if (cached) return cached;
   const rows = loadGapRows_();
@@ -453,7 +453,7 @@ function openLessonGap(token, gapId) {
         g.openedAt = now;
       }
     });
-    bumpDataVersion_();
+    bumpAttemptVersion_();
   }
   return {
     ok: true,
@@ -475,7 +475,7 @@ function markLessonGapViewed(token, gapId) {
   withLock_(function () {
     gapSetViewed_(g, user.username, user.fullName || user.name || user.username, new Date().toISOString());
   });
-  bumpDataVersion_();
+  bumpAttemptVersion_();
   return { ok: true, gap: pubGap_(g), alreadyViewed: false };
 }
 
@@ -492,7 +492,7 @@ function buildLessonGapsAdmin_(user, options) {
   const allowedKeys = user.role === 'admin' ? TEAM_KEYS.slice() : (user.teams || []).slice();
   const wantedTeamCache = String(opts.teamKey || '').trim();
   const wantedStatusCache = String(opts.status || '').trim();
-  const cacheKey = 'gapsadmin_v' + dataVersion_() + '_' + allowedKeys.slice().sort().join('_') + '_' + wantedTeamCache + '_' + wantedStatusCache;
+  const cacheKey = 'gapsadmin_v' + progressVersion_() + '_' + allowedKeys.slice().sort().join('_') + '_' + wantedTeamCache + '_' + wantedStatusCache;
   const cachedAdmin = cacheGetBig_(cacheKey);
   if (cachedAdmin) return cachedAdmin;
   if (!allowedKeys.length) throw new Error('به هیچ تیمی دسترسی ندارید.');
@@ -570,7 +570,7 @@ function resolveLessonGap(token, gapId) {
   withLock_(function () {
     gapSetViewed_(g, user.username, actorName, new Date().toISOString());
   });
-  bumpDataVersion_();
+  bumpAttemptVersion_();
   return { ok: true, gap: pubGap_(g), alreadyViewed: false };
 }
 
@@ -578,7 +578,7 @@ function resolveLessonGap(token, gapId) {
 
 function gapSummaryForUser_(user) {
   const email = userKey_(user.email);
-  const cacheKey = 'gapsum_v' + dataVersion_() + '_' + email;
+  const cacheKey = 'gapsum_v' + progressVersion_() + '_' + email;
   const cachedSummary = cacheGetBig_(cacheKey);
   if (cachedSummary) return cachedSummary;
   const rows = loadGapRowsCached_();
