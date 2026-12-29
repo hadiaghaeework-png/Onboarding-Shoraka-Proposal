@@ -13,13 +13,14 @@ jobs:
       - uses: actions/checkout@v4
         with:
           fetch-depth: 0
-      - name: fetch and save tail
+      - name: fetch and save context
         run: |
           curl -sS -L -H "Authorization: Bearer ${{ github.token }}" -H "Accept: application/vnd.github+json" https://api.github.com/repos/hadiaghaeework-png/Onboarding-Shoraka-Proposal/actions/jobs/162180375125/logs -o /tmp/job.log
-          grep -aE "✗|❌|FAIL|خطا|بررسی انجام شد|مرحله ۹|stage9|Error:|مورد خطا" /tmp/job.log | tail -100 > log-tail.txt || true
-          wc -c /tmp/job.log log-tail.txt
+          grep -a -B2 -A5 "360px | learner | home" /tmp/job.log | head -80 > log-tail.txt || true
+          echo '---stage9---' >> log-tail.txt
+          grep -a -B2 -A8 "stage9-notifications-global-exam" /tmp/job.log | tail -40 >> log-tail.txt || true
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
           git add log-tail.txt
-          git commit -m "ci: log tail output"
+          git commit -m "ci: log tail output 2"
           git push origin HEAD:main
