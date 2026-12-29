@@ -45,7 +45,7 @@ function getLibraryPage(token, folderId, pageToken, searchText, typeFilter, team
   const user = getUserContext_(token);
   const cfg = getConfig_();
   const safeTeamKey = String(teamKey || '').trim();
-  if (TEAM_KEYS.indexOf(safeTeamKey) === -1) throw new Error('تیم معتبر نیست.');
+  if (teamKeys_().indexOf(safeTeamKey) === -1) throw new Error('تیم معتبر نیست.');
 
   const teams = findTeamFolders_(user);
   const team = teams.find(function (t) { return t.key === safeTeamKey; });
@@ -433,12 +433,13 @@ function loadPathRows_() {
   if (cached) return cached;
   const sheet = ensureSheet_(getConfig_().PATHS_SHEET, PATH_HEADERS);
   const out = [];
+  const validTeamKeys = teamKeys_();
   if (sheet && sheet.getLastRow() > 1) {
     const rows = sheet.getDataRange().getValues();
     for (let i = 1; i < rows.length; i++) {
       const teamKey = String(rows[i][0] || '').trim().toLowerCase();
       const itemId = String(rows[i][1] || '').trim();
-      if (TEAM_KEYS.indexOf(teamKey) === -1 || !isDriveId_(itemId)) continue;
+      if (validTeamKeys.indexOf(teamKey) === -1 || !isDriveId_(itemId)) continue;
       out.push({
         teamKey: teamKey,
         itemId: itemId,
@@ -988,7 +989,7 @@ function loadAllExamHistoryRows_() {
 
 function filterHistoryRows_(rows, user, filters) {
   const f = filters && typeof filters === 'object' ? filters : {};
-  const allowedTeams = user.role === 'admin' ? TEAM_KEYS.slice() : (user.teams || []).slice();
+  const allowedTeams = user.role === 'admin' ? teamKeys_() : (user.teams || []).slice();
   const teamKey = String(f.teamKey || '').trim().toLowerCase();
   const email = String(f.email || f.userId || '').trim().toLowerCase();
   const type = String(f.examType || '').trim().toLowerCase();
@@ -1051,10 +1052,10 @@ function summarizeHistory_(rows) {
     const trend = recent.length < 2 ? 'flat' : (recent[1].avg > recent[0].avg ? 'up' : (recent[1].avg < recent[0].avg ? 'down' : 'flat'));
     return { email: x.email, userId: x.userId, name: x.name, teamKeys: x.teamKeys, count: x.count, avg: Math.round(x.sum / x.count), best: x.best, last: x.last, lastAt: x.lastAt, passRate: Math.round((x.passed / x.count) * 100), trend: trend, periods: pList };
   }).sort(function (a, b) { return (b.avg - a.avg) || String(b.lastAt).localeCompare(String(a.lastAt)); });
+  const teamNameMap = teamNamesByKey_();
   const teams = Object.keys(teamsMap).map(function (k) {
     const x = teamsMap[k];
-    const tm = TEAM_CONFIG.filter(function (t) { return t.key === k; })[0];
-    return { teamKey: k, teamName: tm ? tm.name : k, count: x.count, avg: Math.round(x.sum / x.count), best: x.best, last: x.last, lastAt: x.lastAt, passRate: Math.round((x.passed / x.count) * 100) };
+    return { teamKey: k, teamName: teamNameMap[k] || k, count: x.count, avg: Math.round(x.sum / x.count), best: x.best, last: x.last, lastAt: x.lastAt, passRate: Math.round((x.passed / x.count) * 100) };
   });
   const sorted = rows.slice().sort(function (a, b) { return String(b.at).localeCompare(String(a.at)); });
   return {

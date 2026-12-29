@@ -145,6 +145,7 @@ const ALLOWED = ['doLogin', 'doLogout', 'getSession', 'changePassword', 'getUser
   'getNotifications', 'markNotificationRead', 'markAllNotificationsRead', 'sendNotification',
   'getExamHistory', 'exportExamHistory', 'enqueueTeamReview', 'getTeamReview', 'getAiData', 'saveAiSettings',
   'enqueueQuestionJob', 'runAiQueueNow', 'retryQuestionJob', 'installAiTrigger', 'reviewQuestions', 'saveQuestionEdit',
+  'getMissingQuizLessons', 'enqueueMissingQuizJobs', 'listTeams', 'saveTeam', 'deleteTeam',
   'openLessonGap', 'markLessonGapViewed', 'getLessonGapsAdmin', 'resolveLessonGap', 'heartbeat', 'getExpertProfile'];
 
 function callFn(fn, args) {

@@ -635,3 +635,70 @@ test('پیش‌نمایش: بسته مدیریت فقط برای مدیر در b
   assert.match(loadMock('team_manager').api.getAdminBundle().html, /function loadReports/);
   assert.throws(() => loadMock('learner').api.getAdminBundle(), /دسترسی/);
 });
+
+test('پیش‌نمایش مرحله ۱۰: تیم‌های پویا، شیت فعال و درس‌های بی‌آزمون', () => {
+  const { api } = loadMock('admin');
+  const admin = api.getAdminData();
+  assert.equal(admin.teams.length, 4);
+  assert.equal(admin.sheetInfo.ready, true);
+  assert.equal(admin.sheetInfo.id, 'mock-sheet-001');
+  assert.match(admin.sheetInfo.url, /docs\.google\.com\/spreadsheets/);
+
+  const made = api.saveTeam({ name: 'لایف', key: 'life', aliases: 'Life، لایف', color: 'green', icon: '♥' });
+  assert.equal(made.ok, true);
+  assert.equal(made.team.key, 'life');
+  assert.ok(made.team.folderId);
+  assert.throws(() => api.saveTeam({ name: 'بد', key: 'Bad!' }), /کلید تیم/);
+  assert.throws(() => api.saveTeam({ name: 'تکراری', key: 'account' }), /قبلاً استفاده/);
+
+  const u = api.saveUser({ username: 'leila', fullName: 'لیلا', role: 'learner', teams: ['life'], password: 'Pass@1234' });
+  assert.equal(u.user.teams.includes('life'), true);
+  const csv = 'نام کامل,یوزرنیم,پسورد,نقش,تیم‌ها\nعلی,ali1,,کارشناس,لایف\nمحمد,mo1,,کارشناس,life\nزهرا,z1,,کارشناس,ناموجود\n';
+  const preview = api.previewUserImport({ csvText: csv });
+  assert.equal(preview.validCount, 2);
+  assert.equal(preview.errorCount, 1);
+  const imported = api.importUsers({ csvText: csv });
+  assert.equal(imported.createdCount, 2);
+  assert.equal(api.listUsers({ team: 'life' }).users.some((x) => x.username === 'leila'), true);
+  const lib = api.getLibraryPage('', '', '', 'all', 'life');
+  assert.equal(lib.items.length, 0);
+  const up = api.uploadContent({ teamKey: 'life', name: 'راهنمای لایف.pdf', mimeType: 'application/pdf', dataBase64: 'aGVsbG8=' });
+  assert.equal(api.getTeamContent('life').items.length, 1);
+  assert.equal(api.savePath({ teamKey: 'life', items: [{ itemId: up.id, title: 'راهنما', required: true }] }).ok, true);
+  assert.equal(api.getTeamPath('life').items.length, 1);
+
+  const renamed = api.saveTeam({ originalKey: 'life', key: 'life', name: 'لایف پلاس', icon: '★' });
+  assert.equal(renamed.team.name, 'لایف پلاس');
+  assert.equal(renamed.team.folderId, made.team.folderId);
+  const changed = api.saveTeam({ originalKey: 'life', key: 'lifeplus', name: 'لایف پلاس' });
+  assert.equal(changed.team.key, 'lifeplus');
+  assert.equal(changed.team.folderId, made.team.folderId);
+  assert.equal(api.getTeamContent('lifeplus').items.length, 1);
+  assert.equal(api.listUsers({ team: 'lifeplus' }).users.some((x) => x.username === 'leila'), true);
+  assert.equal(api.getTeamPath('lifeplus').items.length, 1);
+  assert.equal(api.deleteTeam('lifeplus').ok, true);
+  assert.equal(api.getAdminData().teams.some((t) => t.key === 'lifeplus'), false);
+
+  // درس‌های بی‌آزمون و صف گروهی
+  const ai = api.getAiData();
+  assert.ok(ai.missing.items.length >= 1);
+  assert.equal(ai.missing.summary.missing, ai.missing.items.length);
+  const missingApi = api.getMissingQuizLessons();
+  assert.equal(missingApi.missing.summary.missing, ai.missing.items.length);
+  const first = ai.missing.items.find((x) => !x.jobStatus);
+  assert.ok(first, 'حداقل یک درس بدون کار فعال');
+  const sel = api.enqueueMissingQuizJobs({ itemIds: [first.itemId], count: 2 });
+  assert.equal(sel.queued, 1);
+  const afterSel = api.getAiData().missing.items.find((x) => x.itemId === first.itemId);
+  assert.equal(afterSel.jobStatus, 'pending');
+  const all = api.enqueueMissingQuizJobs({ all: true, count: 2 });
+  assert.ok(all.queued >= 1);
+  assert.ok(all.skipped.length >= 1);
+  assert.throws(() => api.enqueueMissingQuizJobs({ itemIds: [], count: 2 }), /هیچ درسی/);
+  assert.throws(() => api.enqueueMissingQuizJobs({ all: true, count: 0 }), /تعداد سوال/);
+  api.saveAiSettings({ clearKey: true });
+  assert.throws(() => api.enqueueMissingQuizJobs({ all: true, count: 2 }), /کلید Gemini ثبت نشده/);
+  const learner = loadMock('learner').api;
+  assert.throws(() => learner.getMissingQuizLessons(), /دسترسی/);
+  assert.throws(() => learner.enqueueMissingQuizJobs({ all: true, count: 2 }), /دسترسی/);
+});

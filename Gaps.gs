@@ -169,7 +169,7 @@ function pubGap_(g, extra) {
 }
 
 function gapTeamName_(key) {
-  const t = TEAM_CONFIG.find(function (x) { return x.key === key; });
+  const t = findTeamByKey_(key);
   return t ? t.name : (key || '');
 }
 
@@ -489,7 +489,7 @@ function getLessonGapsAdmin(token, options) {
 function buildLessonGapsAdmin_(user, options) {
   requireRole_(user, ['admin', 'team_manager']);
   const opts = options && typeof options === 'object' ? options : {};
-  const allowedKeys = user.role === 'admin' ? TEAM_KEYS.slice() : (user.teams || []).slice();
+  const allowedKeys = user.role === 'admin' ? teamKeys_() : (user.teams || []).slice();
   const wantedTeamCache = String(opts.teamKey || '').trim();
   const wantedStatusCache = String(opts.status || '').trim();
   const cacheKey = 'gapsadmin_v' + progressVersion_() + '_' + allowedKeys.slice().sort().join('_') + '_' + wantedTeamCache + '_' + wantedStatusCache;

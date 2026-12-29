@@ -28,10 +28,10 @@ return u;
 }
 
 var TEAMS = [
-{ key: 'account', name: 'Account', color: 'blue', icon: '◈', id: 't-account' },
-{ key: 'mlm', name: 'MLM', color: 'orange', icon: '◇', id: 't-mlm' },
-{ key: 'bnpl', name: 'BNPL', color: 'green', icon: '▣', id: 't-bnpl' },
-{ key: 'telesales', name: 'Tele Sales', color: 'purple', icon: '◉', id: 't-telesales' }
+{ key: 'account', name: 'Account', aliases: ['Account', 'اکانت'], color: 'blue', icon: '◈', id: 't-account' },
+{ key: 'mlm', name: 'MLM', aliases: ['MLM'], color: 'orange', icon: '◇', id: 't-mlm' },
+{ key: 'bnpl', name: 'BNPL', aliases: ['BNPL'], color: 'green', icon: '▣', id: 't-bnpl' },
+{ key: 'telesales', name: 'Tele Sales', aliases: ['Tele Sales', 'Telesales', 'تله‌سلز'], color: 'purple', icon: '◉', id: 't-telesales' }
 ];
 var PAGE = 6;
 
@@ -323,7 +323,9 @@ function canReport() { if (['admin', 'team_manager'].indexOf(ME.role) === -1) er
 function myTeams() {
 return TEAMS.filter(function (t) { return ME.role === 'admin' || ME.teams.indexOf(t.key) !== -1; });
 }
-function pubTeam(t) { return { key: t.key, name: t.name, color: t.color, icon: t.icon, id: t.id }; }
+function pubTeam(t) { return { key: t.key, name: t.name, aliases: (t.aliases || []).slice(), color: t.color, icon: t.icon, id: t.id }; }
+function pubAdminTeam(t) { return { key: t.key, name: t.name, aliases: (t.aliases || []).slice(), color: t.color, icon: t.icon, folderId: t.id, order: 0, createdAt: '', updatedAt: '' }; }
+function mockSheetInfo() { return { id: 'mock-sheet-001', url: 'https://docs.google.com/spreadsheets/d/mock-sheet-001/edit', name: 'داده‌های آکادمی شوراکا', source: 'configured', ready: true }; }
 function pubUser() { return { userId: ME.userId, username: ME.username, fullName: ME.fullName || ME.name, name: ME.name, role: ME.role, teams: ME.role === 'admin' ? TEAMS.map(function (t) { return t.key; }) : ME.teams.slice(), status: ME.status || 'active', mustChangePassword: false }; }
 function pubUserRecord(u) { var pr = presenceFor(u); return { userId: u.userId, username: u.username, fullName: u.fullName || u.name, name: u.name, role: u.role, teams: u.role === 'admin' ? TEAMS.map(function (t) { return t.key; }) : (u.teams || []).slice(), status: u.status || 'active', active: u.status !== 'disabled', online: pr.online, mustChangePassword: !!u.mustChangePassword, createdAt: u.createdAt || '', lastLoginAt: u.lastLoginAt || '', lastSeenAt: pr.lastSeenAt || u.lastSeenAt || '' }; }
 function sessionMenus(role) { var m = ['home', 'library', 'progress']; if (role === 'admin' || role === 'team_manager') m.push('reports'); if (role === 'admin') m.push('admin'); return m; }
@@ -987,8 +989,9 @@ var page = buildUserPage({});
 return {
 users: page.users, userSummary: page.summary, usersPage: { page: page.page, pageSize: page.pageSize, total: page.total, totalPages: page.totalPages },
 quizzes: listQuizzesRaw(), paths: flatPaths(),
-teams: TEAMS.map(function (t) { return { key: t.key, name: t.name, icon: t.icon }; }),
-roles: ['admin', 'team_manager', 'learner'], me: ME.userId, teamContent: buildMockTeamContent('account'),
+teams: TEAMS.map(pubAdminTeam),
+sheetInfo: mockSheetInfo(),
+roles: ['admin', 'team_manager', 'learner'], me: ME.userId, teamContent: (TEAMS.length ? buildMockTeamContent(TEAMS[0].key) : null),
 globalExams: GLOBAL_EXAMS.map(function (e) { return { examId: e.examId, title: e.title, passScore: e.passScore, startAt: e.startAt, endAt: e.endAt, teamKeys: e.teamKeys.slice(), active: e.active, questionCount: e.questions.length, status: mockGlobalStatus(e, Date.now()) }; }),
 approvedQuestions: mockApprovedQuestions()
 };
@@ -1041,9 +1044,10 @@ return rows;
 }
 function mockResolveTeam(tok) {
 var n = String(tok || '').trim().toLowerCase();
-var extra = { 'اکانت': 'account', 'تلهسلز': 'telesales' };
-if (extra[n] && TEAMS.some(function (t) { return t.key === extra[n]; })) return extra[n];
-var t = TEAMS.find(function (x) { return x.key === n || String(x.name).toLowerCase() === n; });
+var t = TEAMS.find(function (x) {
+if (x.key === n || String(x.name || '').trim().toLowerCase() === n) return true;
+return (x.aliases || []).some(function (a) { return String(a || '').trim().toLowerCase() === n; });
+});
 return t ? t.key : '';
 }
 function mockBuildImport(input) {
@@ -1210,8 +1214,9 @@ var sortedJobs = AI_QUEUE.slice().sort(function (a, b) { return String(b.request
 var sortedQs = AI_QUESTIONS.slice().sort(function (a, b) { return String(b.createdAt).localeCompare(String(a.createdAt)); }).slice(0, 300);
 return {
 settings: aiSettingsPayload(),
-queue: { items: sortedJobs, summary: aiQueueSummary(), cooldownUntil: AI_STATE.cooldownUntil, maxAttempts: 5, maxPending: 10 },
+queue: { items: sortedJobs, summary: aiQueueSummary(), cooldownUntil: AI_STATE.cooldownUntil, maxAttempts: 5, maxPending: 10, maxBulk: 200 },
 questions: { items: sortedQs, summary: aiQuestionSummary() },
+missing: buildMockMissing(),
 questionCountDefault: 5, questionCountMax: 10
 };
 };
@@ -1929,6 +1934,123 @@ var result = { score: score, summary: 'میانگین نمرات تیم ' + (tc 
 r.result = result; r.summary = result.summary; r.status = 'ready'; r.finishedAt = mockNow(); r.model = AI_STATE.model;
 return { ok: true, processed: true, type: 'team_review', jobId: r.reviewId, status: 'ready', review: mockPubTeamReview(r) };
 }
+
+
+/* ---------------- درس‌های بی‌آزمون و مدیریت تیم‌ها (پیش‌نمایش) ---------------- */
+function buildMockMissing() {
+var quizMap = {};
+listQuizzesRaw().forEach(function (q) { quizMap[q.itemId] = q; });
+var pendingByItem = {};
+AI_QUESTIONS.forEach(function (q) { if (q.status === 'pending_review') pendingByItem[q.itemId] = (pendingByItem[q.itemId] || 0) + 1; });
+var activeJobs = {};
+AI_QUEUE.forEach(function (j) { if ((j.status === 'pending' || j.status === 'running') && j.itemId) activeJobs[j.itemId] = j; });
+var items = [], seen = {}, total = 0, withQuiz = 0;
+ITEMS.forEach(function (it) {
+if (it.kind !== 'file' || seen[it.id]) return;
+seen[it.id] = true; total++;
+var base = quizMap[it.id];
+var hasBase = !!(base && base.active && base.questionCount > 0);
+var approvedN = aiApprovedFor(it.id).length;
+if (hasBase || approvedN > 0) { withQuiz++; return; }
+var tc = teamByKey(it.teamKey);
+var job = activeJobs[it.id] || null;
+items.push({
+itemId: it.id, itemName: it.name, path: it.name, teamKey: it.teamKey, teamName: tc ? tc.name : it.teamKey,
+baseQuestionCount: base ? base.questionCount : 0, baseActive: !!(base && base.active),
+aiApprovedCount: approvedN, aiPendingCount: pendingByItem[it.id] || 0,
+jobStatus: job ? job.status : '', jobId: job ? job.jobId : '', jobAttempts: job ? job.attempts : 0
+});
+});
+items.sort(function (a, b) { if (a.teamName !== b.teamName) return String(a.teamName).localeCompare(String(b.teamName), 'fa'); return String(a.path).localeCompare(String(b.path), 'fa'); });
+return { items: items, summary: { total: total, missing: items.length, withQuiz: withQuiz, pendingReview: items.filter(function (x) { return x.aiPendingCount > 0; }).length, queued: items.filter(function (x) { return !!x.jobStatus; }).length } };
+}
+API.getMissingQuizLessons = function () { isAdmin(); return { ok: true, missing: buildMockMissing() }; };
+API.enqueueMissingQuizJobs = function (payload) {
+isAdmin(); requireAiKey();
+payload = payload || {};
+var count = parseInt(payload.count, 10); if (!isFinite(count)) count = 5;
+if (count < 1 || count > 10) err('تعداد سوال باید بین ۱ تا ۱۰ باشد.');
+var missing = buildMockMissing();
+var candidates = [];
+if (payload.all === true || payload.all === 'true' || payload.all === 1) candidates = missing.items.slice();
+else {
+var wanted = Array.isArray(payload.itemIds) ? payload.itemIds.map(function (x) { return String(x || '').trim(); }).filter(Boolean) : [];
+if (!wanted.length) err('هیچ درسی انتخاب نشده است.');
+var byId = {}; missing.items.forEach(function (it) { byId[it.itemId] = it; });
+if (wanted.some(function (id) { return !byId[id]; })) err('برخی درس‌های انتخاب‌شده پیدا نشدند یا اکنون آزمون تأییدشده دارند. فهرست را تازه کنید.');
+var seen = {}; wanted.forEach(function (id) { if (!seen[id]) { seen[id] = true; candidates.push(byId[id]); } });
+}
+var skipped = [], jobs = [], capped = false;
+var activeItems = {}, activeTotal = 0;
+AI_QUEUE.forEach(function (j) { if (j.status === 'pending' || j.status === 'running') { activeTotal++; if (j.itemId) activeItems[j.itemId] = true; } });
+var nowIso = new Date().toISOString();
+candidates.forEach(function (it) {
+if (activeItems[it.itemId]) { skipped.push({ itemId: it.itemId, itemName: it.itemName, reason: 'active_job' }); return; }
+if (activeTotal >= 200) { capped = true; return; }
+activeItems[it.itemId] = true; activeTotal++;
+var job = { jobId: 'j-ai-' + (++AI_STATE.seq) + '-' + Date.now(), itemId: it.itemId, itemName: it.itemName, status: 'pending', questionCount: count, resultCount: 0, attempts: 0, requestedBy: ME.username, requestedAt: nowIso, startedAt: '', finishedAt: '', nextAttemptAt: '', model: AI_STATE.model, error: '' };
+AI_QUEUE.push(job); jobs.push(job);
+});
+return { ok: true, queued: jobs.length, jobs: jobs, skipped: skipped, capped: capped, maxBulk: 200, message: jobs.length ? ('برای ' + jobs.length + ' درس کار ساخت سوال در صف ثبت شد. هر اجرا یک درس را به Gemini می‌فرستد.') : 'کاری جدیدی در صف ثبت نشد.' };
+};
+
+API.listTeams = function () { if (ME.role !== 'admin' && ME.role !== 'team_manager') err('شما دسترسی لازم برای این عملیات را ندارید.'); return { ok: true, teams: TEAMS.map(pubAdminTeam), sheetInfo: mockSheetInfo() }; };
+API.saveTeam = function (payload) {
+isAdmin();
+payload = payload || {};
+var originalKey = String(payload.originalKey || '').trim().toLowerCase();
+var key = String(payload.key || originalKey || '').trim().toLowerCase();
+var name = clean(payload.name, 80);
+if (!name) err('نام تیم را وارد کنید.');
+if (!/^[a-z][a-z0-9_-]{1,39}$/.test(key)) err('کلید تیم باید فقط حروف کوچک انگلیسی، عدد و خط تیره باشد (مثل life).');
+var existing = originalKey ? teamByKey(originalKey) : null;
+if (originalKey && !existing) err('تیم مورد نظر پیدا نشد.');
+if (TEAMS.some(function (t) { return t.key === key && t.key !== originalKey; })) err('این کلید تیم قبلاً استفاده شده است.');
+var aliasIn = Array.isArray(payload.aliases) ? payload.aliases : String(payload.aliases || '').split(/[|,،]/);
+var aliases = [];
+[existing ? existing.key : '', existing ? existing.name : '', key, name].concat(existing ? (existing.aliases || []) : [], aliasIn).forEach(function (a) {
+var v = clean(a, 80); if (v && aliases.indexOf(v) === -1) aliases.push(v);
+});
+var color = clean(payload.color, 20) || 'blue';
+var icon = clean(payload.icon, 8) || '◈';
+var team;
+if (existing) {
+if (originalKey !== key) {
+USERS.forEach(function (u) {
+if (u.role === 'admin') return;
+if ((u.teams || []).indexOf(originalKey) !== -1) {
+u.teams = (u.teams || []).map(function (k) { return k === originalKey ? key : k; }).filter(function (k, i, a) { return a.indexOf(k) === i; });
+}
+});
+ITEMS.forEach(function (it) { if (it.teamKey === originalKey) it.teamKey = key; });
+if (PATHS[originalKey]) { PATHS[key] = PATHS[originalKey]; delete PATHS[originalKey]; }
+GLOBAL_EXAMS.forEach(function (e) { e.teamKeys = (e.teamKeys || []).map(function (k) { return k === originalKey ? key : k; }); });
+TEAM_REVIEWS.forEach(function (r) { if (r.teamKey === originalKey) r.teamKey = key; });
+GAPS.forEach(function (g) { if (g.teamKey === originalKey) g.teamKey = key; });
+}
+team = { key: key, name: name, aliases: aliases, color: color, icon: icon, id: existing.id };
+var idx = TEAMS.indexOf(existing); TEAMS[idx] = team;
+} else {
+team = { key: key, name: name, aliases: aliases, color: color, icon: icon, id: 't-' + key + '-' + Date.now() };
+TEAMS.push(team);
+}
+return { ok: true, team: pubAdminTeam(team), teams: TEAMS.map(pubAdminTeam), sheetInfo: mockSheetInfo() };
+};
+API.deleteTeam = function (key) {
+isAdmin();
+var targetKey = String(key || '').trim().toLowerCase();
+var existing = teamByKey(targetKey);
+if (!existing) err('تیم مورد نظر پیدا نشد.');
+if (TEAMS.length <= 1) err('حداقل یک تیم باید باقی بماند.');
+TEAMS = TEAMS.filter(function (t) { return t.key !== targetKey; });
+USERS.forEach(function (u) { if (u.role !== 'admin') u.teams = (u.teams || []).filter(function (k) { return k !== targetKey; }); });
+ITEMS = ITEMS.filter(function (it) { return it.teamKey !== targetKey; });
+delete PATHS[targetKey];
+GLOBAL_EXAMS.forEach(function (e) { e.teamKeys = (e.teamKeys || []).filter(function (k) { return k !== targetKey; }); });
+GAPS = GAPS.filter(function (g) { return g.teamKey !== targetKey; });
+TEAM_REVIEWS = TEAM_REVIEWS.filter(function (r) { return r.teamKey !== targetKey; });
+return { ok: true, deletedKey: targetKey, folderKept: true, teams: TEAMS.map(pubAdminTeam), sheetInfo: mockSheetInfo() };
+};
 
 /* ---------------- احراز هویت پیش‌نمایش ---------------- */
 API.doLogin = function (username, password) {

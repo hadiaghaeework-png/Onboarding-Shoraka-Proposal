@@ -35,6 +35,15 @@ class FakeRange {
     return this.setValues([[v]]);
   }
   setFontWeight() { return this; }
+  clearContent() {
+    if (this.sheet._state && this.sheet._state.metrics) this.sheet._state.metrics.sheetWrites++;
+    for (let r = 0; r < this.numRows; r++) {
+      while (this.sheet.data.length < this.row + r) this.sheet.data.push([]);
+      const line = this.sheet.data[this.row + r - 1];
+      for (let c = 0; c < this.numCols; c++) line[this.col + c - 1] = '';
+    }
+    return this;
+  }
   getValues() {
     if (this.sheet._state && this.sheet._state.metrics) this.sheet._state.metrics.sheetReads++;
     const out = [];
@@ -122,6 +131,9 @@ function makeDriveItem(drive, opts) {
   if (opts.mimeType === 'application/vnd.google-apps.folder') {
     item.getFolders = function () {
       return new FakeIterator(drive.list().filter(function (x) { return x.mimeType === 'application/vnd.google-apps.folder' && x.parents.indexOf(item.id) !== -1; }));
+    };
+    item.getFoldersByName = function (name) {
+      return new FakeIterator(drive.list().filter(function (x) { return x.mimeType === 'application/vnd.google-apps.folder' && x.parents.indexOf(item.id) !== -1 && x.name === name; }));
     };
     item.createFolder = function (name) {
       return drive.addFolder(name, item.id);
@@ -246,7 +258,12 @@ function createEnv(options) {
     getFileById: function (id) { return state.drive.getFileById(id); },
     getFolderById: function (id) { return state.drive.getFolderById(id); },
     createFolder: function (name) { return state.drive.addFolder(name, null); },
-    getFoldersByName: function (name) { return state.drive.getFoldersByName(name); }
+    getFoldersByName: function (name) { return state.drive.getFoldersByName(name); },
+    getFilesByName: function (name) {
+      return new FakeIterator(state.drive.list().filter(function (x) {
+        return x.mimeType !== 'application/vnd.google-apps.folder' && x.name === name;
+      }));
+    }
   };
 
   const session = {
@@ -481,6 +498,7 @@ function createEnv(options) {
     'heartbeat', 'getExpertProfile', 'exportReports',
     'getAiData', 'saveAiSettings', 'enqueueQuestionJob', 'runAiQueueNow', 'retryQuestionJob',
     'installAiTrigger', 'reviewQuestions', 'saveQuestionEdit',
+    'getMissingQuizLessons', 'enqueueMissingQuizJobs', 'listTeams', 'saveTeam', 'deleteTeam',
     'openLessonGap', 'markLessonGapViewed', 'getLessonGapsAdmin', 'resolveLessonGap',
     'getGlobalExam', 'submitGlobalExam', 'saveGlobalExam', 'deleteGlobalExam', 'getGlobalExamAdmin',
     'getNotifications', 'markNotificationRead', 'markAllNotificationsRead', 'sendNotification',
@@ -531,7 +549,7 @@ function createEnv(options) {
       Array.from(state.cache.keys()).forEach(function (k) {
         if (k.indexOf('sess_v2_') !== 0) state.cache.delete(k);
       });
-      try { vm.runInContext('_cfgMemo = null; _aiApprovedMemo = null', ctx); } catch (e) { /* بی‌اهمیت */ }
+      try { vm.runInContext('_cfgMemo = null; _aiApprovedMemo = null; _teamsMemo = null;', ctx); } catch (e) { /* بی‌اهمیت */ }
     },
     setGemini: function (handler) { state.gemini = handler || null; },
     addTrigger: function (handler) { const t = state.triggers.find(function (x) { return x.handler === handler; }); return t || null; },

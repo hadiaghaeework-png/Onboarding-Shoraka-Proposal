@@ -26,6 +26,7 @@ state.aiItems = [];
 state.aiItemsReq = 0;
 state.aiQuestionFilter = 'pending_review';
 state.aiForm = null;
+state.teamEditing = null;
 
 /* ---------------- ابزار جدول ---------------- */
 function rtable(headers, rows, emptyMsg) {
@@ -382,7 +383,7 @@ function refreshAdmin() {
 }
 
 function switchAdminTab(tab) {
-  var tabs = ['quizzes', 'users', 'paths', 'content', 'ai'];
+  var tabs = ['quizzes', 'users', 'paths', 'content', 'ai', 'teams'];
   state.adminTab = tabs.indexOf(tab) !== -1 ? tab : 'quizzes';
   document.querySelectorAll('#adminTabs button').forEach(function (b) {
     b.classList.toggle('active', b.dataset.tab === state.adminTab);
@@ -395,10 +396,12 @@ function switchAdminTab(tab) {
   else if (state.adminTab === 'paths') loadPathAdmin(state.pathTeamKey);
   else if (state.adminTab === 'content') fillUploadTeams();
   else if (state.adminTab === 'ai') initAiPanel();
+  else if (state.adminTab === 'teams') renderTeamsAdmin();
 }
 
 function renderAdmin() {
   if (!state.admin) return;
+  renderSheetInfo();
   renderQuizList();
   fillSelect($('quizTeamSelect'), state.admin.teams.map(function (t) { return { value: t.key, label: t.name }; }));
   if (!state.quizTeamKey && state.admin.teams.length) state.quizTeamKey = state.admin.teams[0].key;
@@ -418,6 +421,121 @@ function renderAdmin() {
   if (state.adminTab === 'paths') loadPathAdmin(state.pathTeamKey);
   if (state.adminTab === 'users') initUsersPanel();
   if (state.adminTab === 'ai' && state.ai) renderAi();
+  renderTeamsAdmin();
+}
+
+
+/* ---------------- شیت داده فعال ---------------- */
+function sheetSourceLabel_(src) {
+  return { created: 'ساخته‌شده توسط setupAcademy', configured: 'تنظیم‌شده در Script Properties', 'found-by-name': 'پیدا‌شده با نام موجود (بدون ساخت شیت جدید)' }[src] || (src || '—');
+}
+
+function renderSheetInfo() {
+  var wrap = $('adminSheetInfo');
+  if (!wrap) return;
+  var info = (state.admin && state.admin.sheetInfo) || {};
+  var status = $('adminSheetStatus');
+  if (info.ready) {
+    if (status) { status.className = 'pill ok'; status.textContent = 'متصل'; }
+    wrap.innerHTML = '<div class="list-card"><div class="l-info">' +
+      '<strong>نام شیت: ' + esc(info.name || '—') + '</strong>' +
+      '<small>شناسه (ACADEMY_SPREADSHEET_ID): <span dir="ltr">' + esc(info.id || '—') + '</span></small>' +
+      '<small>منبع تنظیم: ' + esc(sheetSourceLabel_(info.source)) + '</small>' +
+      '</div><div class="l-actions"><a class="btn btn-soft btn-sm" id="adminSheetLink" href="' + esc(info.url || '#') + '" target="_blank" rel="noopener">باز کردن گوگل‌شیت</a></div></div>';
+  } else {
+    if (status) { status.className = 'pill danger'; status.textContent = 'نامتصل'; }
+    wrap.innerHTML = '<div class="banner error">شیت داده فعال باز نشد. یک بار setupAcademy را اجرا کنید تا شناسه شیت در Script Properties ثبت و درست شود.</div>';
+  }
+}
+
+/* ---------------- مدیریت تیم‌ها ---------------- */
+function renderTeamsAdmin() {
+  if (!state.admin || !$('adminTeamList')) return;
+  var teams = state.admin.teams || [];
+  if ($('adminTeamsCount')) $('adminTeamsCount').textContent = faNum(teams.length) + ' تیم';
+  if (!teams.length) {
+    $('adminTeamList').innerHTML = emptyState('team', 'تیمی ثبت نشده است', 'اولین تیم را از فرم روبه‌رو بسازید.');
+    return;
+  }
+  $('adminTeamList').innerHTML = teams.map(function (t) {
+    return '<div class="list-card" data-team-row="' + esc(t.key) + '"><div class="l-info">' +
+      '<strong>' + esc(t.icon || '◈') + ' ' + esc(t.name) + ' <span class="pill">' + esc(t.key) + '</span></strong>' +
+      '<small>نام‌های جایگزین: ' + esc((t.aliases || []).join('، ') || '—') + '</small>' +
+      '<small>پوشه درایو: <span dir="ltr">' + esc(t.folderId || 'در اولین استفاده ساخته می‌شود') + '</span></small>' +
+      '</div><div class="l-actions">' +
+      '<button type="button" class="btn btn-soft btn-sm" data-action="team-edit" data-key="' + esc(t.key) + '">' + ico('edit', 'ico-sm') + 'ویرایش</button>' +
+      '<button type="button" class="btn btn-danger btn-sm" data-action="team-delete" data-key="' + esc(t.key) + '">' + ico('trash', 'ico-sm') + 'حذف</button>' +
+      '</div></div>';
+  }).join('');
+}
+
+function resetTeamForm() {
+  state.teamEditing = null;
+  if ($('teamOriginalKey')) $('teamOriginalKey').value = '';
+  if ($('teamName')) $('teamName').value = '';
+  if ($('teamKey')) { $('teamKey').value = ''; $('teamKey').disabled = false; }
+  if ($('teamAliases')) $('teamAliases').value = '';
+  if ($('teamColor')) $('teamColor').value = 'blue';
+  if ($('teamIcon')) $('teamIcon').value = '◈';
+  if ($('teamFormTitle')) $('teamFormTitle').textContent = 'افزودن تیم جدید';
+  if ($('teamMsg')) { $('teamMsg').hidden = true; $('teamMsg').textContent = ''; }
+}
+
+function editTeam(key) {
+  var t = ((state.admin && state.admin.teams) || []).find(function (x) { return x.key === key; });
+  if (!t) { showToast('تیم پیدا نشد.', true); return; }
+  state.teamEditing = t.key;
+  $('teamOriginalKey').value = t.key;
+  $('teamName').value = t.name || '';
+  $('teamKey').value = t.key || '';
+  $('teamKey').disabled = false;
+  $('teamAliases').value = (t.aliases || []).join('، ');
+  $('teamColor').value = ['blue', 'orange', 'green', 'purple'].indexOf(t.color) !== -1 ? t.color : 'blue';
+  $('teamIcon').value = t.icon || '◈';
+  $('teamFormTitle').textContent = 'ویرایش تیم ' + t.name;
+  $('teamMsg').hidden = true;
+  $('teamForm').scrollIntoView({ behavior: reducedMotion() ? 'auto' : 'smooth', block: 'start' });
+}
+
+function onSaveTeam(e) {
+  e.preventDefault();
+  var msg = $('teamMsg');
+  msg.hidden = true;
+  var payload = {
+    originalKey: $('teamOriginalKey').value.trim(),
+    key: $('teamKey').value.trim().toLowerCase(),
+    name: $('teamName').value.trim(),
+    aliases: $('teamAliases').value,
+    color: $('teamColor').value,
+    icon: $('teamIcon').value.trim() || '◈'
+  };
+  if (!payload.name) { msg.textContent = 'نام تیم را وارد کنید.'; msg.hidden = false; return; }
+  if (!/^[a-z][a-z0-9_-]{1,39}$/.test(payload.key)) { msg.textContent = 'کلید تیم باید فقط حروف کوچک انگلیسی، عدد و خط تیره باشد (مثل life).'; msg.hidden = false; return; }
+  var btn = $('teamSaveBtn');
+  btn.disabled = true;
+  callServer('saveTeam', payload).then(function (res) {
+    btn.disabled = false;
+    showToast(state.teamEditing && state.teamEditing !== payload.key ? 'تیم ویرایش و کلید آن در همه داده‌ها منتقل شد.' : 'تیم ذخیره شد و پوشه درایو آن آماده است.');
+    resetTeamForm();
+    state.admin = null;
+    return refreshAdmin();
+  }).catch(function (err) {
+    btn.disabled = false;
+    msg.textContent = err.message || 'ذخیره تیم ممکن نشد.';
+    msg.hidden = false;
+  });
+}
+
+function onDeleteTeam(key) {
+  var t = ((state.admin && state.admin.teams) || []).find(function (x) { return x.key === key; });
+  if (!t) return;
+  if (!window.confirm('تیم «' + t.name + '» حذف شود؟ ارجاع کاربران به این تیم پاک می‌شود اما پوشه فایل‌های آن در درایو باقی می‌ماند.')) return;
+  callServer('deleteTeam', key).then(function () {
+    showToast('تیم حذف شد؛ پوشه درایو آن دست‌نخورده ماند.');
+    if (state.teamEditing === key) resetTeamForm();
+    state.admin = null;
+    return refreshAdmin();
+  }).catch(function (err) { showToast(err.message || 'حذف تیم ممکن نشد.', true); });
 }
 
 function fillSelect(sel, options) {
@@ -1291,6 +1409,7 @@ function renderAi() {
   }
   renderAiQueue();
   renderAiQuestions();
+  renderAiMissing();
 }
 
 function renderAiQueue() {
@@ -1344,6 +1463,81 @@ function renderAiQuestions() {
       '<small class="muted">منبع: ' + esc(q.source) + '</small>' +
       '<div class="form-actions">' + btns + '</div></div>';
   }).join('');
+}
+
+
+function renderAiMissing() {
+  var el = $('aiMissingList');
+  if (!el) return;
+  var data = state.ai || {};
+  var missing = data.missing || {};
+  var summary = missing.summary || { total: 0, missing: 0, withQuiz: 0, pendingReview: 0, queued: 0 };
+  var items = missing.items || [];
+  var hasKey = !!(data.settings && data.settings.hasKey);
+  if ($('aiMissingCount')) $('aiMissingCount').textContent = faNum(summary.missing || 0) + ' درس بی‌آزمون';
+  if ($('aiMissingSummary')) {
+    $('aiMissingSummary').textContent = 'از ' + faNum(summary.total || 0) + ' درس، ' + faNum(summary.missing || 0) + ' درس آزمون تأییدشده ندارد' +
+      (summary.pendingReview ? ' • ' + faNum(summary.pendingReview) + ' درس سوال در انتظار تأیید دارد' : '') +
+      (summary.queued ? ' • ' + faNum(summary.queued) + ' درس در صف ساخت است' : '') + '.';
+  }
+  if ($('aiQueueMissingSelectedBtn')) $('aiQueueMissingSelectedBtn').disabled = !hasKey || !items.length;
+  if ($('aiQueueMissingAllBtn')) $('aiQueueMissingAllBtn').disabled = !hasKey || !items.length;
+  if (!items.length) {
+    el.innerHTML = emptyState('quiz', 'همه درس‌ها آزمون تأییدشده دارند', 'درس تازه‌ای بدون آزمون پیدا نشد.');
+    return;
+  }
+  el.innerHTML = items.map(function (it) {
+    var bits = [];
+    if (it.jobStatus) bits.push('<span class="pill warn">' + (it.jobStatus === 'running' ? 'در حال ساخت' : 'در صف ساخت') + '</span>');
+    if (it.aiPendingCount) bits.push('<span class="pill warn">' + faNum(it.aiPendingCount) + ' سوال در انتظار تأیید</span>');
+    if (it.baseQuestionCount && it.baseActive) bits.push('<span class="pill">آزمون پایه دارد</span>');
+    if (!bits.length) bits.push('<span class="pill danger">بدون آزمون تأییدشده</span>');
+    return '<div class="list-card" data-missing-row="' + esc(it.itemId) + '"><div class="l-info">' +
+      '<label class="check"><input type="checkbox" data-missing-pick value="' + esc(it.itemId) + '"><strong>' + esc(it.itemName || 'درس') + '</strong></label>' +
+      '<small>تیم: ' + esc(it.teamName || '—') + ' • مسیر: ' + esc(it.path || '—') + '</small>' +
+      '<small>' + bits.join(' ') + '</small>' +
+      '</div></div>';
+  }).join('');
+}
+
+function missingCountValue_() {
+  var count = Number($('aiCount') ? $('aiCount').value : 5);
+  if (!isFinite(count) || Math.floor(count) !== count || count < 1 || count > 10) {
+    setAiMsg('aiMissingMsg', 'تعداد سوال باید بین ۱ تا ۱۰ باشد.');
+    return 0;
+  }
+  return count;
+}
+
+function onAiQueueMissing(payload, okPrefix) {
+  var msg = $('aiMissingMsg');
+  if (msg) msg.hidden = true;
+  var count = missingCountValue_();
+  if (!count) return;
+  payload.count = count;
+  var btn = $('aiQueueMissingAllBtn');
+  if (btn) btn.disabled = true;
+  callServer('enqueueMissingQuizJobs', payload).then(function (res) {
+    showToast((res.message || okPrefix) + (res.queued ? ' (' + faNum(res.queued) + ' کار)' : ''));
+    return refreshAi();
+  }).catch(function (err) {
+    if (msg) { msg.textContent = err.message || 'صف کردن درس‌ها ممکن نشد.'; msg.hidden = false; }
+    renderAiMissing();
+  });
+}
+
+function onAiQueueMissingSelected() {
+  var ids = Array.prototype.slice.call(document.querySelectorAll('#aiMissingList [data-missing-pick]:checked')).map(function (el) { return el.value; });
+  if (!ids.length) { setAiMsg('aiMissingMsg', 'حداقل یک درس را انتخاب کنید.'); return; }
+  onAiQueueMissing({ itemIds: ids }, 'درسی برای صف انتخاب شد.');
+}
+
+function onAiQueueMissingAll() {
+  var missing = (state.ai && state.ai.missing) || { items: [], summary: {} };
+  var pending = (missing.items || []).filter(function (it) { return !it.jobStatus; }).length;
+  if (!pending) { setAiMsg('aiMissingMsg', 'درسی برای صف ساخت باقی نمانده است.'); return; }
+  if (!window.confirm('برای همه ' + faNum(pending) + ' درس بی‌آزمون کار ساخت سوال در صف ثبت شود؟ هر اجرا فقط یک درس را می‌سازد و سوال‌ها اول در انتظار تأیید شما می‌مانند.')) return;
+  onAiQueueMissing({ all: true }, 'کارهای ساخت سوال در صف ثبت شد.');
 }
 
 function setAiMsg(id, msg) {
@@ -1828,6 +2022,8 @@ function handleAdminAction(action, ds, btn) {
   if (action === 'ai-q-reject') { if (window.confirm('این سوال رد شود؟ در آزمون کارشناس نمایش داده نمی‌شود.')) setAiQuestionsStatus([ds.id], 'reject', 'سوال رد شد'); return true; }
   if (action === 'ai-q-pending') { setAiQuestionsStatus([ds.id], 'pending', 'سوال به حالت در انتظار تأیید برگشت'); return true; }
   if (action === 'ai-q-edit') { openAiQuestionEdit(ds.id); return true; }
+  if (action === 'team-edit') { editTeam(ds.key); return true; }
+  if (action === 'team-delete') { onDeleteTeam(ds.key); return true; }
   if (action === 'user-edit') { openUserModal(findUserInPage(ds.userId)); return true; }
   if (action === 'user-delete') { deleteUser(ds.userId); return true; }
   if (action === 'report-team') {
@@ -1960,6 +2156,10 @@ function bindAdminEvents() {
   $('uploadFile').addEventListener('change', onPickFile);
   $('uploadForm').addEventListener('submit', onUploadSubmit);
 
+  /* تیم‌ها */
+  if ($('teamForm')) $('teamForm').addEventListener('submit', onSaveTeam);
+  if ($('teamCancelBtn')) $('teamCancelBtn').addEventListener('click', resetTeamForm);
+
   /* هوش مصنوعی: تنظیمات، صف و تأیید سوال‌ها */
   $('aiSettingsForm').addEventListener('submit', onAiSettingsSubmit);
   $('aiClearKeyBtn').addEventListener('click', onAiClearKey);
@@ -1976,6 +2176,9 @@ function bindAdminEvents() {
   });
   $('aiGenForm').addEventListener('submit', onAiGenerateSubmit);
   $('aiRefreshBtn').addEventListener('click', refreshAi);
+  if ($('aiMissingRefreshBtn')) $('aiMissingRefreshBtn').addEventListener('click', refreshAi);
+  if ($('aiQueueMissingSelectedBtn')) $('aiQueueMissingSelectedBtn').addEventListener('click', onAiQueueMissingSelected);
+  if ($('aiQueueMissingAllBtn')) $('aiQueueMissingAllBtn').addEventListener('click', onAiQueueMissingAll);
   $('aiApproveSelectedBtn').addEventListener('click', onAiApproveSelected);
   $('aiRejectSelectedBtn').addEventListener('click', onAiRejectSelected);
   $('aiApproveAllBtn').addEventListener('click', onAiApproveAll);

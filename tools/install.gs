@@ -21,6 +21,7 @@ function setupAcademy() {
   const specs = installSheetSpecs_();
   specs.forEach(function (spec) { installEnsureSheet_(ss, spec.name, spec.headers); });
   installRemoveEmptyDefaultSheets_(ss, specs);
+  installSeedTeams_(ss);
   installEnsurePasswordKey_(props);
 
   let username = installNormalizeUsername_(props.getProperty('ADMIN_USERNAME'));
@@ -105,6 +106,11 @@ function installSheetSpecs_() {
     { name: 'AIQueue', headers: ['JobId', 'ItemId', 'ItemName', 'Status', 'QuestionCount', 'ResultCount', 'Attempts', 'RequestedBy', 'RequestedAt', 'StartedAt', 'FinishedAt', 'NextAttemptAt', 'Model', 'Error'] },
     { name: 'Questions', headers: ['QuestionId', 'ItemId', 'ItemName', 'Question', 'OptionsJSON', 'AnswerIndex', 'Explanation', 'Source', 'Status', 'JobId', 'Model', 'CreatedAt', 'UpdatedAt', 'ApprovedBy', 'ApprovedAt'] },
     { name: 'LessonGaps', headers: ['GapId', 'Email', 'UserId', 'FullName', 'TeamKey', 'ItemId', 'ItemName', 'QuestionIndex', 'QuestionText', 'Source', 'Status', 'CreatedAt', 'OpenedAt', 'ViewedAt', 'ResolvedBy', 'ResolvedByName', 'ResolvedAt'] },
+    { name: 'GlobalExams', headers: ['ExamId', 'Title', 'QuestionsJSON', 'PassScore', 'StartAt', 'EndAt', 'TeamKeys', 'Active', 'CreatedBy', 'CreatedAt', 'UpdatedAt'] },
+    { name: 'Notifications', headers: ['NotificationId', 'UserId', 'Email', 'FullName', 'Title', 'Body', 'Type', 'RefId', 'CreatedBy', 'CreatedAt', 'ReadAt'] },
+    { name: 'TeamReviews', headers: ['ReviewId', 'TeamKey', 'Status', 'ResultJSON', 'Summary', 'Error', 'RequestedBy', 'RequestedAt', 'StartedAt', 'FinishedAt', 'Model', 'DataVersion'] },
+    { name: 'ExamHistory', headers: ['AttemptId', 'Timestamp', 'Email', 'UserId', 'FullName', 'TeamKeys', 'ExamType', 'ExamId', 'ExamTitle', 'Period', 'Score', 'Passed', 'PassScore', 'Total', 'Correct'] },
+    { name: 'Teams', headers: ['TeamKey', 'TeamName', 'Aliases', 'Color', 'Icon', 'FolderId', 'Order', 'CreatedAt', 'UpdatedAt'] },
     { name: 'Users', headers: ['userId', 'fullName', 'username', 'passwordHash', 'passwordSalt', 'passwordEnc', 'role', 'teams', 'status', 'mustChangePassword', 'createdAt', 'lastLoginAt', 'lastSeenAt'] }
   ];
 }
@@ -145,14 +151,40 @@ function installSpreadsheet_(props, root) {
   }
   let created = false;
   if (!ss) {
+    // پیش از ساخت شیت تازه، شیت موجود با همان نام را پیدا کن تا داده‌ها دوپاره نشوند.
+    try {
+      const it = DriveApp.getFilesByName('داده‌های آکادمی شوراکا');
+      while (it && it.hasNext()) {
+        const f = it.next();
+        if (f.getMimeType && f.getMimeType() !== 'application/vnd.google-apps.spreadsheet') continue;
+        ss = SpreadsheetApp.openById(f.getId());
+        break;
+      }
+    } catch (e) { ss = null; }
+  }
+  if (!ss) {
     ss = SpreadsheetApp.create('داده‌های آکادمی شوراکا');
-    props.setProperty('ACADEMY_SPREADSHEET_ID', ss.getId());
     created = true;
   }
+  props.setProperty('ACADEMY_SPREADSHEET_ID', ss.getId());
   if (created) {
     try { DriveApp.getFileById(ss.getId()).moveTo(root); } catch (e) { /* در ریشه درایو می‌ماند */ }
   }
   return ss;
+}
+
+function installSeedTeams_(ss) {
+  const sheet = ss.getSheetByName('Teams');
+  if (!sheet) return;
+  if (sheet.getLastRow() > 1) return;
+  const now = new Date().toISOString();
+  const rows = [
+    ['account', 'Account', 'Account|اکانت', 'blue', '◈', '', 1, now, now],
+    ['mlm', 'MLM', 'MLM', 'orange', '◇', '', 2, now, now],
+    ['bnpl', 'BNPL', 'BNPL', 'green', '▣', '', 3, now, now],
+    ['telesales', 'Tele Sales', 'Tele Sales|Telesales|تله‌سلز', 'purple', '◉', '', 4, now, now]
+  ];
+  rows.forEach(function (r) { sheet.appendRow(r); });
 }
 
 function installEnsureSheet_(ss, name, headers) {

@@ -201,6 +201,9 @@ function getAiData(token) {
     if (isFinite(raw) && raw > Date.now()) cooldownUntil = new Date(raw).toISOString();
   } catch (e) { cooldownUntil = ''; }
 
+  let missing = null;
+  try { missing = buildMissingQuizLessons_(); } catch (e) { missing = { items: [], summary: { total: 0, missing: 0, withQuiz: 0, pendingReview: 0, queued: 0 }, error: (e && e.message) || '' }; }
+
   return {
     settings: settings,
     queue: {
@@ -208,9 +211,11 @@ function getAiData(token) {
       summary: queueSummary,
       cooldownUntil: cooldownUntil,
       maxAttempts: AI_MAX_ATTEMPTS,
-      maxPending: AI_MAX_PENDING_JOBS
+      maxPending: AI_MAX_PENDING_JOBS,
+      maxBulk: AI_MAX_BULK_JOBS
     },
     questions: { items: questions, summary: qSummary },
+    missing: missing,
     questionCountDefault: AI_DEFAULT_QUESTION_COUNT,
     questionCountMax: AI_MAX_QUESTION_COUNT
   };
@@ -317,6 +322,178 @@ function enqueueQuestionJob(token, payload) {
   });
 
   return { ok: true, job: job };
+}
+
+
+/* ---------------- درس‌های بی‌آزمون و صف گروهی ---------------- */
+
+const AI_MAX_BULK_JOBS = 200;
+
+/* درس‌هایی که آزمون فعال پایه یا سوال تأییدشده هوش مصنوعی ندارند. */
+function buildMissingQuizLessons_() {
+  const teams = allTeamFolders_();
+  const quizMap = {};
+  listQuizzesRaw_().forEach(function (q) { quizMap[q.itemId] = q; });
+  const approved = approvedAiQuestionsByItem_();
+  const allQuestions = readQuestions_();
+  const pendingByItem = {};
+  allQuestions.forEach(function (q) {
+    if (q.status === QUESTION_PENDING && q.itemId) pendingByItem[q.itemId] = (pendingByItem[q.itemId] || 0) + 1;
+  });
+  const activeJobs = {};
+  readAiQueue_().forEach(function (j) {
+    if ((j.status === AI_QUEUE_PENDING || j.status === AI_QUEUE_RUNNING) && j.itemId) activeJobs[j.itemId] = j;
+  });
+
+  const items = [];
+  const seen = {};
+  let total = 0;
+  let withQuiz = 0;
+  teams.forEach(function (team) {
+    const out = [];
+    try { collectFiles_(team.id, '', out, 0); } catch (e) { /* پوشه خوانده نشد */ }
+    out.forEach(function (f) {
+      if (!f.id || seen[f.id]) return;
+      seen[f.id] = true;
+      total++;
+      const base = quizMap[f.id];
+      const hasBase = !!(base && base.active && base.questionCount > 0);
+      const aiCount = approved[f.id] ? approved[f.id].questions.length : 0;
+      const hasQuiz = hasBase || aiCount > 0;
+      if (hasQuiz) { withQuiz++; return; }
+      const job = activeJobs[f.id] || null;
+      items.push({
+        itemId: f.id,
+        itemName: cleanText_(f.name, 200),
+        path: f.path || f.name,
+        teamKey: team.key,
+        teamName: team.name,
+        baseQuestionCount: base ? base.questionCount : 0,
+        baseActive: !!(base && base.active),
+        aiApprovedCount: aiCount,
+        aiPendingCount: pendingByItem[f.id] || 0,
+        jobStatus: job ? job.status : '',
+        jobId: job ? job.jobId : '',
+        jobAttempts: job ? job.attempts : 0
+      });
+    });
+  });
+  items.sort(function (a, b) {
+    if (a.teamName !== b.teamName) return String(a.teamName).localeCompare(String(b.teamName), 'fa');
+    return String(a.path).localeCompare(String(b.path), 'fa');
+  });
+  items.forEach(function (it) { if (it.jobStatus) { /* فعال */ } });
+
+  const pendingReview = items.filter(function (it) { return it.aiPendingCount > 0; }).length;
+  const queued = items.filter(function (it) { return !!it.jobStatus; }).length;
+  return {
+    items: items,
+    summary: {
+      total: total,
+      missing: items.length,
+      withQuiz: withQuiz,
+      pendingReview: pendingReview,
+      queued: queued
+    }
+  };
+}
+
+function getMissingQuizLessons(token) {
+  const user = getUserContext_(token);
+  requireAdmin_(user);
+  return { ok: true, missing: buildMissingQuizLessons_() };
+}
+
+function enqueueMissingQuizJobs(token, payload) {
+  const user = getUserContext_(token);
+  requireAdmin_(user);
+  const p = payload || {};
+  const settings = getGeminiSettings_();
+  if (!settings.hasKey) {
+    throw new Error('کلید Gemini ثبت نشده است. ابتدا در بخش هوش مصنوعی کلید را وارد و ذخیره کنید.');
+  }
+  let count = parseInt(p.count, 10);
+  if (!isFinite(count)) count = AI_DEFAULT_QUESTION_COUNT;
+  if (count < 1 || count > AI_MAX_QUESTION_COUNT) throw new Error('تعداد سوال باید بین ۱ تا ۱۰ باشد.');
+
+  const missing = buildMissingQuizLessons_();
+  let candidates = [];
+  if (p.all === true || p.all === 'true' || p.all === 1) {
+    candidates = missing.items.slice();
+  } else {
+    const wanted = Array.isArray(p.itemIds) ? p.itemIds.map(function (x) { return String(x || '').trim(); }).filter(Boolean) : [];
+    if (!wanted.length) throw new Error('هیچ درسی انتخاب نشده است.');
+    const byId = {};
+    missing.items.forEach(function (it) { byId[it.itemId] = it; });
+    const unknown = wanted.filter(function (id) { return !byId[id]; });
+    if (unknown.length) throw new Error('برخی درس‌های انتخاب‌شده پیدا نشدند یا اکنون آزمون تأییدشده دارند. فهرست را تازه کنید.');
+    const seen = {};
+    wanted.forEach(function (id) { if (!seen[id]) { seen[id] = true; candidates.push(byId[id]); } });
+  }
+  const skipped = [];
+  candidates = candidates.filter(function (it) {
+    if (it.jobStatus) { skipped.push({ itemId: it.itemId, itemName: it.itemName, reason: 'active_job' }); return false; }
+    return true;
+  });
+  if (!candidates.length) {
+    return { ok: true, queued: 0, jobs: [], skipped: skipped, capped: false, message: 'درسی برای صف ساخت سوال باقی نمانده است.' };
+  }
+
+  const jobs = [];
+  let capped = false;
+  withLock_(function () {
+    const sheet = aiQueueSheet_();
+    const rows = sheet.getDataRange().getValues();
+    const existingIds = {};
+    const activeItems = {};
+    let activeTotal = 0;
+    for (let i = 1; i < rows.length; i++) {
+      const j = queueRowToJob_(rows[i]);
+      if (!j.jobId) continue;
+      existingIds[j.jobId] = true;
+      if (j.status === AI_QUEUE_PENDING || j.status === AI_QUEUE_RUNNING) {
+        activeTotal++;
+        if (j.itemId) activeItems[j.itemId] = true;
+      }
+    }
+    const nowIso = aiNowIso_();
+    const newRows = [];
+    candidates.forEach(function (it) {
+      if (activeItems[it.itemId]) { skipped.push({ itemId: it.itemId, itemName: it.itemName, reason: 'active_job' }); return; }
+      if (activeTotal >= AI_MAX_BULK_JOBS) { capped = true; return; }
+      let id = '';
+      do {
+        id = 'j-' + String(Utilities.getUuid()).replace(/-/g, '').slice(0, 10);
+      } while (existingIds[id]);
+      existingIds[id] = true;
+      activeItems[it.itemId] = true;
+      activeTotal++;
+      const job = {
+        jobId: id, itemId: it.itemId, itemName: it.itemName, status: AI_QUEUE_PENDING,
+        questionCount: count, resultCount: 0, attempts: 0, requestedBy: user.username,
+        requestedAt: nowIso, startedAt: '', finishedAt: '', nextAttemptAt: '',
+        model: settings.model, error: ''
+      };
+      jobs.push(job);
+      newRows.push(jobToQueueRow_(job));
+    });
+    if (newRows.length) {
+      const start = Math.max(sheet.getLastRow(), 1) + 1;
+      sheet.getRange(start, 1, newRows.length, AI_QUEUE_HEADERS.length).setValues(newRows);
+    }
+  });
+
+  return {
+    ok: true,
+    queued: jobs.length,
+    jobs: jobs,
+    skipped: skipped,
+    capped: capped,
+    maxBulk: AI_MAX_BULK_JOBS,
+    message: jobs.length
+      ? ('برای ' + jobs.length + ' درس کار ساخت سوال در صف ثبت شد. هر اجرا یک درس را به Gemini می‌فرستد.')
+      : 'کاری جدیدی در صف ثبت نشد.'
+  };
 }
 
 function retryQuestionJob(token, jobId) {
@@ -609,7 +786,7 @@ function pubTeamReview_(r) {
 
 function teamReviewAccess_(user, teamKey) {
   const key = String(teamKey || '').trim().toLowerCase();
-  if (TEAM_KEYS.indexOf(key) === -1) throw new Error('تیم معتبر نیست.');
+  if (teamKeys_().indexOf(key) === -1) throw new Error('تیم معتبر نیست.');
   if (user.role === 'admin') return key;
   if (user.role === 'team_manager' && (user.teams || []).indexOf(key) !== -1) return key;
   throw new Error('شما اجازه بررسی این تیم را ندارید.');
@@ -649,7 +826,7 @@ function enqueueTeamReview(token, teamKey) {
 
 function buildTeamReviewInput_(teamKey) {
   const users = loadUsers_();
-  const teamCfg = TEAM_CONFIG.filter(function (t) { return t.key === teamKey; })[0];
+  const teamCfg = findTeamByKey_(teamKey);
   const rows = loadAllExamHistoryRows_().filter(function (r) { return (r.teamKeys || []).indexOf(teamKey) !== -1; });
   const gaps = loadGapRowsCached_().filter(function (g) { return g.teamKey === teamKey; });
   const pendingGapsByEmail = {};

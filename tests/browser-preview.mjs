@@ -738,6 +738,65 @@ async function runRole(browser, role, vp) {
         if ((await page.inputValue('#aiApiKey')) !== '') keyIssues.push('مقدار کلید بعد از ذخیره در فرم ماند');
         record(role, vp, 'admin-ai-key-save', keyIssues);
         await snap(page, role, vp, 'admin-ai-default-2');
+
+        /* ---------- مرحله ۱۰: شیت فعال، تیم‌های پویا و درس‌های بی‌آزمون ---------- */
+        const sheetIssues = [];
+        const sheetText = await page.locator('#adminSheetCard').innerText();
+        if (!/mock-sheet-001/.test(sheetText)) sheetIssues.push('شناسه شیت فعال در پنل مدیریت دیده نشد');
+        if (!/متصل/.test(await page.locator('#adminSheetStatus').innerText())) sheetIssues.push('وضعیت اتصال شیت دیده نشد');
+        const sheetHref = await page.locator('#adminSheetLink').getAttribute('href');
+        if (!/docs\.google\.com\/spreadsheets/.test(String(sheetHref || ''))) sheetIssues.push('لینک شیت فعال درست نیست');
+        record(role, vp, 'admin-sheet-info', sheetIssues);
+
+        await page.locator('#aiMissingRefreshBtn').click();
+        await page.waitForFunction(() => document.querySelectorAll('#aiMissingList [data-missing-row]').length > 0);
+        const missingIssues = [];
+        if (await page.locator('#aiQueueMissingSelectedBtn').isDisabled()) missingIssues.push('دکمه صف انتخاب‌شده‌ها غیرفعال است');
+        const pickEl = page.locator('#aiMissingList [data-missing-pick]').first();
+        const pickId = await pickEl.getAttribute('value');
+        await pickEl.check();
+        await page.locator('#aiQueueMissingSelectedBtn').click();
+        await page.waitForFunction((id) => {
+          const row = document.querySelector('#aiMissingList [data-missing-row="' + id + '"]');
+          return row && /در صف ساخت|در حال ساخت/.test(row.textContent || '');
+        }, pickId);
+        record(role, vp, 'admin-ai-missing-selected', missingIssues);
+
+        const allMissingIssues = [];
+        await page.locator('#aiQueueMissingAllBtn').click();
+        await page.waitForFunction(() => {
+          const rows = [...document.querySelectorAll('#aiMissingList [data-missing-row]')];
+          return rows.length > 0 && rows.every((r) => /در صف ساخت|در حال ساخت/.test(r.textContent || ''));
+        });
+        if (!/در صف ساخت/.test(await page.locator('#aiMissingSummary').innerText())) allMissingIssues.push('شمارش کارهای در صف در خلاصه دیده نشد');
+        record(role, vp, 'admin-ai-missing-all', allMissingIssues);
+        await snap(page, role, vp, 'admin-ai-missing-queued');
+
+        await page.locator('#adminTabs [data-tab="teams"]').click();
+        await page.waitForFunction(() => document.querySelectorAll('#adminTeamList [data-team-row]').length === 4);
+        const teamIssues = [];
+        await page.fill('#teamName', 'لایف');
+        await page.fill('#teamKey', 'life');
+        await page.fill('#teamAliases', 'Life، لایف');
+        await page.locator('#teamSaveBtn').click();
+        await page.waitForFunction(() => !!document.querySelector('#adminTeamList [data-team-row="life"]'));
+        const lifeText = await page.locator('#adminTeamList [data-team-row="life"]').innerText();
+        if (!/لایف/.test(lifeText)) teamIssues.push('نام تیم تازه در فهرست دیده نشد');
+        if (!/در اولین استفاده|FolderId|folder/i.test(lifeText) && !/[A-Za-z0-9_-]{8,}/.test(lifeText)) teamIssues.push('شناسه پوشه تیم تازه دیده نشد');
+        if ((await page.locator('#adminTeamList [data-team-row]').count()) !== 5) teamIssues.push('تعداد تیم‌ها بعد از افزودن ۵ نشد');
+        await page.locator('#adminTeamList [data-team-row="life"] [data-action="team-edit"]').click();
+        await page.fill('#teamName', 'لایف پلاس');
+        await page.locator('#teamSaveBtn').click();
+        await page.waitForFunction(() => {
+          const row = document.querySelector('#adminTeamList [data-team-row="life"]');
+          return row && /لایف پلاس/.test(row.textContent || '');
+        });
+        record(role, vp, 'admin-teams-create-edit', teamIssues);
+        await snap(page, role, vp, 'admin-teams');
+
+        await page.locator('#adminTeamList [data-team-row="life"] [data-action="team-delete"]').click();
+        await page.waitForFunction(() => !document.querySelector('#adminTeamList [data-team-row="life"]') && document.querySelectorAll('#adminTeamList [data-team-row]').length === 4);
+        record(role, vp, 'admin-teams-delete', []);
       }
 
       /* ---------- مرحله ۲: مودال ویرایش، جست‌وجو، فیلتر تیم و پیش‌نمایش ورود گروهی ---------- */
