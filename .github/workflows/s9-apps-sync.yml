@@ -1,0 +1,31 @@
+name: stage9 apps-script sync
+on:
+  push:
+    branches: [main]
+permissions:
+  contents: write
+jobs:
+  sync:
+    runs-on: ubuntu-latest
+    if: contains(github.event.head_commit.message, 'stage9 apps-script sync')
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - name: copy 13 files
+        run: |
+          mkdir -p /tmp/as
+          cp Code.gs Auth.gs Learning.gs AdminServer.gs Users.gs Ai.gs Questions.gs Gaps.gs Index.html Styles.html App.html Admin.html appsscript.json /tmp/as/
+          ls -la /tmp/as
+      - name: push apps-script
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git checkout -B apps-script origin/apps-script
+          git rm -rf --ignore-unmatch .
+          cp /tmp/as/* .
+          git add -A
+          git status --short
+          if git diff --cached --quiet; then echo no changes; exit 0; fi
+          git commit -m "همگام‌سازی مرحله ۹: مقیاس، آزمون کلی، پیام‌ها، تاریخچه و بسته مدیریت تنبل"
+          git push origin HEAD:apps-script
