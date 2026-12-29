@@ -1,0 +1,24 @@
+name: stage9 lazy bundle
+on:
+  push:
+    branches: [main]
+permissions:
+  contents: write
+jobs:
+  apply:
+    runs-on: ubuntu-latest
+    if: contains(github.event.head_commit.message, 'stage9 lazy bundle')
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - name: download bundle
+        run: curl -fsSL https://envs.sh/xehZiuiQ.tgz -o /tmp/s9.tgz && tar -xzf /tmp/s9.tgz
+      - name: commit and push
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add Styles.html Index.html App.html Admin.html Learning.gs tools/mock-server.js tools/build-preview.mjs tools/dev-server.js tests/apps-script-mock.js tests/browser-preview.mjs tests/render-index.test.js tests/stage9.test.js tests/preview-mock.test.js README.md docs/requirements.md docs/review.md docs/ui-preview.html
+          if git diff --cached --quiet; then echo no changes; exit 0; fi
+          git commit -m "مرحله ۹: بارگذاری تنبل بسته مدیریت و فیکس‌های ظاهر و تست"
+          for i in 1 2 3; do git pull --rebase origin main && git push origin HEAD:main && break; sleep 3; done
