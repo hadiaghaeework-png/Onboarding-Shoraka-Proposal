@@ -66,6 +66,7 @@ const EXAM_HISTORY_HEADERS = ['AttemptId', 'Timestamp', 'Email', 'UserId', 'Full
 const SETUP_NEEDED_PREFIX = 'SETUP_NEEDED:';
 const ACADEMY_ROOT_NAME = 'آکادمی شوراکا';
 const ACADEMY_SPREADSHEET_NAME = 'داده‌های آکادمی شوراکا';
+const REPORTS_FOLDER_NAME = 'گزارش‌ها';
 const DEFAULT_ADMIN_USERNAME = 'admin';
 
 const ALLOWED_UPLOAD_MIMES = [
@@ -915,7 +916,10 @@ function setupAcademy() {
       ? ' کاربر مدیر ' + admin.username + ' ساخته شد. پسورد موقت: ' + admin.password + ' (در اولین ورود باید عوض شود).'
       : ' کاربر مدیر ' + admin.username + ' ساخته شد و باید پسورد اولیه را در اولین ورود عوض کند.')
     : ' کاربر مدیر ' + admin.username + ' از قبل وجود دارد.';
-  const message = 'ساختار داده‌های آکادمی آماده شد.' + adminNote + ' شیت داده فعال: ' + ACADEMY_SPREADSHEET_NAME + ' — شناسه: ' + ss.getId() + ' — نشانی: ' + ss.getUrl();
+  const triggerNote = aiTrigger
+    ? ' زمان‌بند صف هوش مصنوعی فعال است (هر ۵ دقیقه).'
+    : ' ساخت زمان‌بند خودکار صف ممکن نشد؛ در پنل مدیریت تب هوش مصنوعی دکمه «ساخت زمان‌بند خودکار» را بزنید یا دسترسی‌ها را یک بار تأیید کنید.';
+  const message = 'ساختار داده‌های آکادمی آماده شد.' + adminNote + triggerNote + ' شیت داده فعال: ' + ACADEMY_SPREADSHEET_NAME + ' — شناسه: ' + ss.getId() + ' — نشانی: ' + ss.getUrl();
   try { console.log(message); } catch (e) { /* بی‌اثر */ }
   return {
     ok: true,
@@ -1043,6 +1047,17 @@ function driveGetMeta_(id) {
   }
   cachePut_(key, meta, CONFIG.CACHE_SECONDS);
   return meta;
+}
+
+/* نام واقعی فایل درایو برای نمایش در فهرست‌ها؛ عنوان دستی خالی یا عمومی جای آن را نمی‌گیرد. */
+function realItemName_(itemId, fallback) {
+  try {
+    const m = driveGetMeta_(itemId);
+    const n = cleanText_(m && m.name, 200);
+    if (n) return n;
+  } catch (e) { /* فایل حذف شده یا دسترسی ندارد */ }
+  const f = cleanText_(fallback, 200);
+  return (f && f !== 'محتوای آموزشی') ? f : 'محتوای آموزشی';
 }
 
 function listChildFolders_(parentId) {

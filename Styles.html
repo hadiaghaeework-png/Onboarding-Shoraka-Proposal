@@ -620,4 +620,40 @@
     .notif-item small{color:var(--c-muted);font-size:11px}
     #geQuestions{max-height:220px;overflow:auto;padding:2px}
     #geQuestions .check,#notifTeams .check{font-size:12.5px;line-height:1.8}
+
+    /* ---------- مرحله ۱۱: حرکت‌های نرم و سبک ---------- */
+    @keyframes cardIn{from{opacity:0;transform:translateY(10px) scale(.985)}to{opacity:1;transform:none}}
+    @keyframes modalIn{from{opacity:0;transform:translateY(14px) scale(.97)}to{opacity:1;transform:none}}
+    @keyframes softIn{from{opacity:0;transform:translateY(6px)}to{opacity:1;transform:none}}
+    .view:not([hidden]){animation:rise .24s var(--ease) both}
+    .card,.task-row,.path-step,.quiz-row,.list-card,.learner-lesson,.profile-lesson{animation:cardIn .26s var(--ease) both}
+    .team-grid > .team-card:nth-child(2),.item-grid > .item-card:nth-child(2),.row-list > .list-card:nth-child(2),.row-list > .task-row:nth-child(2),.learner-lessons > .learner-lesson:nth-child(2){animation-delay:.035s}
+    .team-grid > .team-card:nth-child(3),.item-grid > .item-card:nth-child(3),.row-list > .list-card:nth-child(3),.row-list > .task-row:nth-child(3),.learner-lessons > .learner-lesson:nth-child(3){animation-delay:.07s}
+    .item-grid > .item-card:nth-child(4),.row-list > .list-card:nth-child(n+4),.row-list > .task-row:nth-child(n+4),.learner-lessons > .learner-lesson:nth-child(n+4){animation-delay:.1s}
+    .admin-pane:not([hidden]){animation:softIn .22s var(--ease) both}
+    .overlay.open > *{animation:modalIn .24s var(--ease) both}
+    .btn:hover:not(:disabled){transform:translateY(-1px)}
+    .btn:active:not(:disabled){transform:translateY(0) scale(.98)}
+    .icon-btn:hover{background:var(--c-surface-2);border-color:var(--c-primary);transform:translateY(-1px)}
+    .icon-btn:active{transform:scale(.96)}
+    .chip:hover{border-color:var(--c-primary);color:var(--c-primary-ink)}
+    .segmented button:active,.chip:active{transform:scale(.97)}
+    .team-card:active,.item-card:active{transform:translateY(-1px) scale(.99)}
+    .task-row,.path-step,.quiz-row,.list-card,.exam-row{transition:border-color .2s var(--ease),box-shadow .2s var(--ease),transform .2s var(--ease)}
+    .task-row:hover,.path-step:hover,.quiz-row:hover,.list-card:hover{border-color:var(--c-border-strong);box-shadow:var(--sh-1)}
+    .opt-card:hover{border-color:var(--c-primary);background:var(--c-surface)}
+    .opt-card:active{transform:scale(.99)}
+    .profile-lesson-top .pill,.learner-lesson .pill{transition:transform .18s var(--ease)}
+    .btn .ico,.icon-btn .ico{transition:transform .2s var(--ease)}
+    .btn:hover .ico{transform:translateX(-1px)}
+    .learner-lessons{display:grid;gap:10px}
+    .learner-lesson{background:var(--c-surface-2);border:1px solid var(--c-border);border-radius:12px;padding:10px 12px}
+    .learner-lesson .user-meta{display:flex;flex-wrap:wrap;gap:4px 10px;font-size:11px;line-height:1.7;color:var(--c-muted);margin-top:4px}
+    .learner-lesson .form-actions{padding:8px 0 0;margin:0;border:0;justify-content:flex-start}
+    .export-share-warning{margin:8px 0}
+    .export-share-ok{margin:6px 0}
+    @media (prefers-reduced-motion:reduce){
+      *,*::before,*::after{animation:none !important;transition:none !important;scroll-behavior:auto !important}
+      .btn:hover,.team-card:hover,.item-card:hover,.icon-btn:hover{transform:none}
+    }
 </style>

@@ -313,7 +313,11 @@ function showExportModal(res) {
   var links = (res.sheets || []).map(function (sh) {
     return '<a class="export-link export-csv-link" download="' + esc(sh.name) + '.csv" href="' + esc(sh.csvUrl) + '" target="_blank" rel="noopener"><span>دانلود CSV برگ «' + esc(sh.name) + '»</span><span class="btn btn-soft btn-sm">دریافت CSV</span></a>';
   }).join('');
-  $('exportModalBody').innerHTML = '<p class="muted">فایل گوگل‌شیت با نام «' + esc(res.name) + '» در درایو ساخته شد. لینک فایل و دانلود CSV هر برگ:</p>' +
+  var shareNote = res.shared === false
+    ? '<div class="banner error export-share-warning" role="alert">' + esc(res.shareWarning || 'اشتراک‌گذاری خودکار فایل ممکن نشد؛ لینک برای دیگران باز نمی‌شود.') + '</div>'
+    : '<p class="muted export-share-ok">اشتراک فایل روی «هر کسی که لینک را دارد (بیننده)» تنظیم شد.</p>';
+  $('exportModalBody').innerHTML = '<p class="muted">فایل ثابت گوگل‌شیت «' + esc(res.name) + '» در پوشه گزارش‌ها به‌روز شد؛ هر بار همین فایل و لینک به‌روز می‌شود.</p>' +
+    shareNote +
     '<div class="export-links">' +
       '<a class="export-link export-sheet-link" href="' + esc(res.url) + '" target="_blank" rel="noopener"><span>' + ico('file', 'ico-sm') + ' Google Sheet: ' + esc(res.name) + '</span><span class="btn btn-primary btn-sm">باز کردن فایل</span></a>' +
       links + '</div>';
@@ -1393,7 +1397,8 @@ function renderAi() {
   $('aiGenerateBtn').disabled = !s.hasKey;
   $('aiTriggerStatus').textContent = s.triggerInstalled
     ? 'زمان‌بند خودکار فعال است: هر ۵ دقیقه صف بررسی می‌شود و هر بار حداکثر یک درس ساخته می‌شود.'
-    : 'زمان‌بند خودکار ساخته نشده است. با دکمه زیر بسازید یا در اسکریپت گوگل تابع setupAcademy را یک بار اجرا کنید.';
+    : ('زمان‌بند خودکار ساخته نشده است. با دکمه زیر بسازید یا در اسکریپت گوگل تابع setupAcademy را یک بار اجرا کنید.' +
+      (s.triggerError ? ' آخرین خطا: ' + s.triggerError : ''));
   $('aiTriggerBtn').hidden = !!s.triggerInstalled;
 
   if (!$('aiCount').value) $('aiCount').value = data.questionCountDefault || 5;
