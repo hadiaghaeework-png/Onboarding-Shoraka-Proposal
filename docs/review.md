@@ -591,5 +591,6 @@
 
 ### ب) تست‌ها و همگام‌سازی
 - Node محلی: `npm test` — **۱۲۴ تست، ۱۲۴ موفق، ۰ ناموفق** (شامل ۱۰ تست `tests/stage11.test.js` و تست پیش‌نمایش مرحله ۱۱)؛ `node tools/static-check.mjs` همه موفق؛ `docs/ui-preview.html` بازسازی شد.
-- Playwright: در این محیط محلی Chromium اجرا نمی‌شود؛ نتیجه CI در ادامه ثبت می‌شود. بررسی‌های جدید `runStage11Checks`: `login-form-password-manager`، `admin-path-real-names`، `learner-real-lesson-names`، `learner-continue-open-item`، `learner-profile-lessons-attempts`، `admin-export-fixed-shared`، `no-console-script-errors`.
+- Playwright در GitHub Actions (`build-preview.yml`، اجرای `52651775900`، کامیت `b33a118`): موفق؛ **۳۴۴ بررسی** (۳۳۷ بررسی قبلی + ۷ بررسی جدید `runStage11Checks`: `login-form-password-manager`، `admin-path-real-names`، `learner-real-lesson-names`، `learner-continue-open-item`، `learner-profile-lessons-attempts`، `admin-export-fixed-shared`، `no-console-script-errors`). در این محیط محلی Chromium اجرا نمی‌شود؛ نتیجه از CI گزارش می‌شود.
+- **کامیت‌ها:** کامیت محتوای مرحله ۱۱ روی `main` برابر `9b174e6`، کامیت CI برابر `b33a118`؛ همگام‌سازی ۱۳ فایل `apps-script` با کامیت `5922c6c` و همه ۱۳ فایل با نسخه محلی یکسان‌اند.
 - **بررسی‌نشده روی Apps Script واقعی:** فایل واقعی گزارش در پوشه «گزارش‌ها»، `setSharing` در محیط سازمانی، اجرای واقعی تریگر ۵ دقیقه‌ای/صف، تأیید مجوزهای جدید OAuth پس از Deploy و باز شدن `/exec` با حساب شخصی. همه تست‌ها با شبیه‌ساز Node و پیش‌نمایش انجام شده‌اند.
