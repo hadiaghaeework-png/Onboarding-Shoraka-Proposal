@@ -1,3 +1,4 @@
+# Stage 12: browser checks for leaderboard, exams, gaps, reminders.
 name: Build preview
 
 on:
