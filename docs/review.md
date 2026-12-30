@@ -571,6 +571,7 @@
 - **تست‌ها و مستندات:** `tests/stage10.test.js` (۷ تست)، تست پیش‌نمایش مرحله ۱۰ در `tests/preview-mock.test.js`، بررسی‌های Playwright جدید در `tests/browser-preview.mjs`؛ `package.json` و `.github/workflows/build-preview.yml` تست‌های مرحله ۹/۱۰ را اجرا می‌کنند؛ `README.md`، `docs/requirements.md`، `docs/review.md` و `docs/ui-preview.html` به‌روز شدند.
 
 ### ب) تست‌ها و کامیت‌ها
-- Node محلی: `npm test` — **۱۱۳ تست، ۱۱۳ موفق، ۰ ناموفق** (شامل ۷ تست جدید مرحله ۱۰ و تست پیش‌نمایش مرحله ۱۰)؛ `node tools/static-check.mjs` همه موفق؛ `docs/ui-preview.html` بازسازی شد.
-- Playwright: در GitHub Actions (`build-preview.yml`) بعد از کامیت اجرا و نتیجه در پیام نهایی گزارش می‌شود؛ بررسی‌های جدید `admin-sheet-info`، `admin-ai-missing-selected`، `admin-ai-missing-all`، `admin-teams-create-edit` و `admin-teams-delete` اضافه شدند.
+- Node محلی: `npm test` — **۱۱۳ تست، ۱۱۳ موفق، ۰ ناموفق** (شامل ۷ تست جدید مرحله ۱۰ و تست پیش‌نمایش مرحله ۱۰)؛ CI با `tests/load.test.js` هم موفق بود؛ `node tools/static-check.mjs` همه موفق؛ `docs/ui-preview.html` بازسازی شد.
+- Playwright در GitHub Actions (`build-preview.yml`، اجرای `52640404509`، کامیت `d0efe37b`): **۳۳۷ بررسی، ۰ خطا**؛ بررسی‌های جدید مرحله ۱۰: `admin-sheet-info`، `admin-ai-missing-selected`، `admin-ai-missing-all`، `admin-teams-create-edit` و `admin-teams-delete` (برای ۴ اندازه صفحه).
+- **همگام‌سازی `apps-script`:** ۱۳ فایل با کامیت `622bf015` روی شاخه `apps-script` هم‌گام شد و هر ۱۳ فایل با نسخه محلی یکسان‌اند؛ کامیت تغییرهای `main` هم `9b4882a3` است.
 - **بررسی‌نشده روی Apps Script واقعی:** SpreadsheetApp/DriveApp واقعی، جست‌وجوی شیت هم‌نام در Drive واقعی، CacheService/LockService/Cache واقعی، تریگر و Gemini واقعی، و هم‌زمانی چند مدیر روی ویرایش کلید تیم/صف گروهی بزرگ. همه تست‌ها با شبیه‌ساز Node و Playwright پیش‌نمایش اجرا شده‌اند.
