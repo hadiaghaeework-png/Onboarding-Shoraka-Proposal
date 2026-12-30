@@ -911,14 +911,19 @@ function setupAcademy() {
   const admin = setupInitialAdmin_();
   let aiTrigger = false;
   try { aiTrigger = ensureAiTrigger_(); } catch (e) { aiTrigger = false; }
+  let reminderTrigger = false;
+  try { reminderTrigger = ensureReminderTrigger_(); } catch (e) { reminderTrigger = false; }
   const adminNote = admin.created
     ? (admin.generatedPassword
       ? ' کاربر مدیر ' + admin.username + ' ساخته شد. پسورد موقت: ' + admin.password + ' (در اولین ورود باید عوض شود).'
       : ' کاربر مدیر ' + admin.username + ' ساخته شد و باید پسورد اولیه را در اولین ورود عوض کند.')
     : ' کاربر مدیر ' + admin.username + ' از قبل وجود دارد.';
-  const triggerNote = aiTrigger
+  const triggerNote = (aiTrigger
     ? ' زمان‌بند صف هوش مصنوعی فعال است (هر ۵ دقیقه).'
-    : ' ساخت زمان‌بند خودکار صف ممکن نشد؛ در پنل مدیریت تب هوش مصنوعی دکمه «ساخت زمان‌بند خودکار» را بزنید یا دسترسی‌ها را یک بار تأیید کنید.';
+    : ' ساخت زمان‌بند خودکار صف ممکن نشد؛ در پنل مدیریت تب هوش مصنوعی دکمه «ساخت زمان‌بند خودکار» را بزنید یا دسترسی‌ها را یک بار تأیید کنید.') +
+    (reminderTrigger
+      ? ' زمان‌بند یادآوری درس‌ها فعال است (روزانه ساعت ۹ صبح).'
+      : ' ساخت زمان‌بند یادآوری درس‌ها ممکن نشد؛ در پنل مدیریت تب هوش مصنوعی دکمه «ساخت زمان‌بند یادآوری» را بزنید یا دسترسی‌ها را یک بار تأیید کنید.');
   const message = 'ساختار داده‌های آکادمی آماده شد.' + adminNote + triggerNote + ' شیت داده فعال: ' + ACADEMY_SPREADSHEET_NAME + ' — شناسه: ' + ss.getId() + ' — نشانی: ' + ss.getUrl();
   try { console.log(message); } catch (e) { /* بی‌اثر */ }
   return {
@@ -933,6 +938,7 @@ function setupAcademy() {
     adminCreated: admin.created,
     adminPassword: (admin.created && admin.generatedPassword) ? admin.password : '',
     aiTrigger: aiTrigger,
+    reminderTrigger: reminderTrigger,
     teamsCount: loadTeams_().length,
     message: message
   };

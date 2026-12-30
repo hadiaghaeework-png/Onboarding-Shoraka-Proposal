@@ -308,6 +308,15 @@
     .rtable td::before{content:attr(data-label);font-weight:700;color:var(--c-muted);font-size:11.5px;flex:none;text-align:right}
     .rtable td > *{text-align:left}
     .table-wrap{display:block}
+    .rtable tr.is-me{background:var(--c-primary-soft);border-color:var(--c-primary)}
+    .gap-lesson{border:1px solid var(--c-border);border-radius:var(--r-md);background:var(--c-surface-2);margin-bottom:8px;overflow:hidden}
+    .gap-lesson summary{list-style:none;cursor:pointer;padding:12px;display:flex;flex-wrap:wrap;align-items:center;gap:6px;font-size:13px;line-height:1.7}
+    .gap-lesson summary::-webkit-details-marker{display:none}
+    .gap-lesson summary::after{content:'+';margin-inline-start:auto;font-weight:700;color:var(--c-muted);font-size:16px;line-height:1;padding:0 4px}
+    .gap-lesson[open] summary::after{content:'−'}
+    .gap-lesson summary strong{overflow-wrap:anywhere}
+    .gap-detail{padding:0 12px 12px;border-top:1px dashed var(--c-border)}
+    .gap-detail .rtable{margin-top:8px}
 
     /* ---------- گزارش‌ها و مدیریت ---------- */
     .chips{display:flex;flex-wrap:wrap;gap:6px}

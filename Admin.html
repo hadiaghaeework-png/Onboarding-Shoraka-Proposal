@@ -422,6 +422,7 @@ function renderAdmin() {
   fillUploadTeams();
   if (!state.quizEditing) loadQuizItems(state.quizTeamKey);
   renderGlobalExamAdmin();
+  renderExamSettings();
   if (state.adminTab === 'paths') loadPathAdmin(state.pathTeamKey);
   if (state.adminTab === 'users') initUsersPanel();
   if (state.adminTab === 'ai' && state.ai) renderAi();
@@ -1415,6 +1416,7 @@ function renderAi() {
   renderAiQueue();
   renderAiQuestions();
   renderAiMissing();
+  renderAiReminders();
 }
 
 function renderAiQueue() {
@@ -1999,6 +2001,159 @@ function onStartTeamReview() {
   });
 }
 
+/* ---------------- تنظیمات آزمون (زمان و قوانین) ---------------- */
+function renderExamSettings() {
+  if (!state.admin || !$('examSettingsForm')) return;
+  var s = state.admin.examSettings || { timeLimitMinutes: 10, shuffleQuestions: true, shuffleOptions: true, allowBack: true };
+  $('examTimeLimit').value = String(s.timeLimitMinutes === undefined ? 10 : s.timeLimitMinutes);
+  $('examShuffleQuestions').checked = s.shuffleQuestions !== false;
+  $('examShuffleOptions').checked = s.shuffleOptions !== false;
+  $('examAllowBack').checked = s.allowBack !== false;
+  $('examSettingsBadge').textContent = (Number(s.timeLimitMinutes) > 0 ? 'زمان ' + faNum(s.timeLimitMinutes) + ' دقیقه' : 'بدون زمان') +
+    ' • ' + (s.shuffleQuestions ? 'سوال تصادفی' : 'سوال ثابت') + ' • ' + (s.shuffleOptions ? 'گزینه تصادفی' : 'گزینه ثابت') +
+    ' • ' + (s.allowBack ? 'بازگشت مجاز' : 'بدون بازگشت');
+  if ($('examSettingsMsg')) $('examSettingsMsg').hidden = true;
+}
+
+function onExamSettingsSubmit(e) {
+  if (e && e.preventDefault) e.preventDefault();
+  var msg = $('examSettingsMsg');
+  msg.hidden = true;
+  var raw = $('examTimeLimit').value;
+  var minutes = raw === '' ? NaN : Number(raw);
+  if (!isFinite(minutes) || Math.floor(minutes) !== minutes || minutes < 0 || minutes > 180) {
+    msg.textContent = 'مدت آزمون باید عددی بین ۰ تا ۱۸۰ دقیقه باشد (۰ یعنی بدون زمان).';
+    msg.hidden = false;
+    return;
+  }
+  var btn = $('examSettingsSaveBtn');
+  btn.disabled = true;
+  callServer('saveExamSettings', {
+    timeLimitMinutes: minutes,
+    shuffleQuestions: $('examShuffleQuestions').checked,
+    shuffleOptions: $('examShuffleOptions').checked,
+    allowBack: $('examAllowBack').checked
+  }).then(function (res) {
+    btn.disabled = false;
+    if (state.admin) state.admin.examSettings = res.settings;
+    renderExamSettings();
+    showToast(res.message || 'تنظیمات آزمون ذخیره شد.');
+  }).catch(function (err) {
+    btn.disabled = false;
+    msg.textContent = err.message || 'ذخیره تنظیمات آزمون ممکن نشد.';
+    msg.hidden = false;
+  });
+}
+
+/* ---------------- یادآوری خودکار درس‌ها ---------------- */
+function renderAiReminders() {
+  var data = state.ai && state.ai.reminders;
+  if (!data || !$('reminderSettingsForm')) return;
+  var s = data.settings || {};
+  $('reminderEnabled').checked = s.enabled !== false;
+  $('reminderUseGemini').checked = !!s.useGemini;
+  $('reminderIntervalDays').value = String(s.intervalDays || 3);
+  $('reminderTriggerBadge').className = 'pill ' + (data.triggerInstalled ? 'ok' : 'danger');
+  $('reminderTriggerBadge').textContent = data.triggerInstalled ? 'زمان‌بند روزانه فعال' : 'زمان‌بند ساخته نشده';
+  var status = (data.triggerInstalled
+    ? 'زمان‌بند روزانه یادآوری درس‌ها فعال است (هر روز ساعت ۹ صبح).'
+    : ('زمان‌بند روزانه ساخته نشده است. با دکمه «ساخت زمان‌بند روزانه» بسازید یا setupAcademy را اجرا کنید.' + (data.triggerError ? ' آخرین خطا: ' + data.triggerError : ''))) +
+    (s.useGemini && !s.geminiAvailable ? ' توجه: Gemini روشن است ولی کلید Gemini ثبت نشده؛ متن آماده استفاده می‌شود.' : '');
+  var last = data.lastRunSummary;
+  if (data.lastRunAt) {
+    status += ' آخرین اجرا: ' + faDateTime(data.lastRunAt) +
+      (last ? (' — فرستاده‌شده: ' + faNum(last.sent) + '، ردشده با ضدتکرار: ' + faNum(last.skippedRepeat) + (last.geminiUsed ? '، با Gemini: ' + faNum(last.geminiUsed) : '') + (last.geminiFallbacks ? '، بازگشت به متن آماده: ' + faNum(last.geminiFallbacks) : '')) : '') + '.';
+  } else {
+    status += ' هنوز اجرایی ثبت نشده است.';
+  }
+  $('reminderStatusLine').textContent = status;
+  var sum = data.summary || { total: 0, sentLast7Days: 0, unread: 0, lastSentAt: '' };
+  $('reminderSummary').innerHTML =
+    '<div class="stat"><span class="stat-ico">' + ico('bell') + '</span><div><small>کل یادآوری‌ها</small><strong>' + faNum(sum.total) + '</strong></div></div>' +
+    '<div class="stat"><span class="stat-ico teal">' + ico('chart') + '</span><div><small>۷ روز اخیر</small><strong>' + faNum(sum.sentLast7Days) + '</strong></div></div>' +
+    '<div class="stat"><span class="stat-ico warn">' + ico('clock') + '</span><div><small>خوانده‌نشده</small><strong>' + faNum(sum.unread) + '</strong></div></div>' +
+    '<div class="stat"><span class="stat-ico ok">' + ico('check') + '</span><div><small>آخرین ارسال</small><strong>' + esc(sum.lastSentAt ? faDateTime(sum.lastSentAt) : '—') + '</strong></div></div>';
+  var history = data.history || [];
+  $('reminderHistoryCount').textContent = faNum(data.totalHistory || 0) + ' یادآوری';
+  $('reminderHistoryList').innerHTML = history.length ? history.map(function (n) {
+    return '<div class="list-card"><div class="l-info"><strong>' + esc(n.title) + ' ' + (n.read ? '<span class="pill ok">خوانده‌شده</span>' : '<span class="pill warn">نخوانده</span>') + '</strong>' +
+      '<small>برای ' + esc(n.fullName || n.username) + ' • ' + esc(n.reasonLabel || '') + '</small>' +
+      '<p style="margin:4px 0 0">' + esc(n.body) + '</p>' +
+      '<small>' + esc(faDateTime(n.createdAt)) + (n.readAt ? ' • خوانده‌شده در ' + esc(faDateTime(n.readAt)) : '') + '</small></div></div>';
+  }).join('') : emptyState('bell', 'هنوز یادآوری فرستاده نشده است', 'با دکمه «اجرای همین حالا» یا زمان‌بند روزانه، یادآوری‌ها ساخته می‌شوند.');
+  if ($('reminderMsg')) $('reminderMsg').hidden = true;
+}
+
+function onReminderSave(e) {
+  if (e && e.preventDefault) e.preventDefault();
+  var msg = $('reminderMsg');
+  msg.hidden = true;
+  var raw = $('reminderIntervalDays').value;
+  var days = raw === '' ? NaN : Number(raw);
+  if (!isFinite(days) || Math.floor(days) !== days || days < 1 || days > 30) {
+    msg.textContent = 'فاصله یادآوری باید عددی بین ۱ تا ۳۰ روز باشد.';
+    msg.hidden = false;
+    return;
+  }
+  var btn = $('reminderSaveBtn');
+  btn.disabled = true;
+  callServer('saveReminderSettings', {
+    enabled: $('reminderEnabled').checked,
+    intervalDays: days,
+    useGemini: $('reminderUseGemini').checked
+  }).then(function (res) {
+    btn.disabled = false;
+    showToast(res.message || 'تنظیمات یادآوری ذخیره شد.');
+    return refreshAi();
+  }).catch(function (err) {
+    btn.disabled = false;
+    msg.textContent = err.message || 'ذخیره تنظیمات یادآوری ممکن نشد.';
+    msg.hidden = false;
+  });
+}
+
+function onReminderRun() {
+  var btn = $('reminderRunBtn');
+  var msg = $('reminderMsg');
+  msg.hidden = true;
+  btn.disabled = true;
+  callServer('runLessonRemindersNow').then(function (res) {
+    btn.disabled = false;
+    var errMsg = '';
+    if (res && res.ok === false) {
+      errMsg = res.message || 'اجرای یادآوری ناموفق بود.';
+    } else if (res && res.reason === 'disabled') {
+      errMsg = res.message || 'یادآوری خودکار خاموش است.';
+      showToast(errMsg);
+    } else {
+      showToast((res && res.message) || 'یادآوری‌ها بررسی شدند.');
+    }
+    return refreshAi().then(function () {
+      if (errMsg) { msg.textContent = errMsg; msg.hidden = false; }
+    });
+  }).catch(function (err) {
+    btn.disabled = false;
+    msg.textContent = err.message || 'اجرای یادآوری ناموفق بود.';
+    msg.hidden = false;
+  });
+}
+
+function onReminderTrigger() {
+  var btn = $('reminderTriggerBtn');
+  var msg = $('reminderMsg');
+  msg.hidden = true;
+  btn.disabled = true;
+  callServer('installReminderTrigger').then(function (res) {
+    btn.disabled = false;
+    showToast((res && res.message) || 'زمان‌بند روزانه یادآوری ساخته شد.');
+    return refreshAi();
+  }).catch(function (err) {
+    btn.disabled = false;
+    msg.textContent = err.message || 'ساخت زمان‌بند یادآوری ممکن نشد.';
+    msg.hidden = false;
+  });
+}
+
 /* ---------------- رویدادها ---------------- */
 function handleAdminAction(action, ds, btn) {
   if (action === 'quiz-edit') { editQuiz(ds.id); return true; }
@@ -2175,6 +2330,10 @@ function bindAdminEvents() {
     this.textContent = show ? 'مخفی کردن' : 'نمایش';
   });
   $('aiTriggerBtn').addEventListener('click', onAiTrigger);
+  if ($('examSettingsForm')) $('examSettingsForm').addEventListener('submit', onExamSettingsSubmit);
+  if ($('reminderSettingsForm')) $('reminderSettingsForm').addEventListener('submit', onReminderSave);
+  if ($('reminderRunBtn')) $('reminderRunBtn').addEventListener('click', onReminderRun);
+  if ($('reminderTriggerBtn')) $('reminderTriggerBtn').addEventListener('click', onReminderTrigger);
   $('aiTeamSelect').addEventListener('change', function () {
     state.aiTeamKey = this.value;
     loadAiItems(this.value);

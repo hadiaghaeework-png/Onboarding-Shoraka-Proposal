@@ -1515,8 +1515,21 @@ async function runGapLearnerFlow(browser) {
       const o = document.querySelector('#quizOverlay');
       return o && o.classList.contains('open') && !!document.querySelector('#quizBody .q-card');
     });
+    // ترتیب سوال‌ها و گزینه‌ها تصادفی است؛ برای پاسخ غلط، گزینه‌ای را می‌زنیم که متن پاسخ درست درس نیست.
+    const accProductCorrect = {
+      'برای معرفی درست محصول، اول باید چه چیزی را بدانید؟': 'شرایط و پوشش هر محصول',
+      'مناسب‌ترین زمان معرفی بیمه تکمیلی به مشتری تازه چیست؟': 'پس از شناخت نیاز او',
+      'کدام مورد از ارکان یک معرفی خوب است؟': 'استفاده از زبان ساده و مثال'
+    };
     for (let i = 0; i < 3; i++) {
-      await page.locator('#quizBody .opt-card').nth(1).click();
+      const qt = (await page.locator('#quizBody .q-card h4').innerText()).trim();
+      const correct = accProductCorrect[qt];
+      const wrongIdx = await page.evaluate((want) => {
+        const opts = Array.from(document.querySelectorAll('#quizBody .opt-card'));
+        return opts.findIndex((o) => ((o.querySelector('.opt-text') || {}).textContent || '').trim() !== want);
+      }, correct || '');
+      if (wrongIdx < 0) throw new Error('گزینه غلط برای سوال پیدا نشد: ' + qt);
+      await page.locator('#quizBody .opt-card').nth(wrongIdx).click();
       if (i < 2) await page.locator('#quizFoot [data-qact="next"]').click();
       else await page.locator('#quizFoot [data-qact="submit"]').click();
     }
@@ -1741,16 +1754,27 @@ async function runStage9Checks(browser) {
     await page.locator('#notifCloseBtn').click();
     await page.waitForFunction(() => !document.querySelector('#notifModal').classList.contains('open'));
 
-    // شروع آزمون کلی از خانه و ثبت پاسخ درست (سوال اول گزینه ۱، سوال دوم گزینه ۲)
+    // شروع آزمون کلی از خانه و ثبت پاسخ درست (ترتیب سوال و گزینه تصادفی است؛ پاسخ درست را از متن سوال پیدا می‌کنیم)
+    const globalCorrect = {
+      'در تماس اول با مشتری جدید، بهترین شروع چیست؟': 'معرفی کوتاه خود و گفتن دلیل تماس',
+      'وقتی مشتری می‌گوید فعلاً وقت ندارد، چه کاری درست است؟': 'تعیین زمان تماس بعدی'
+    };
     await page.locator('#homeGlobalExams [data-action="start-global-exam"]').first().click();
     await page.waitForFunction(() => document.querySelector('#quizOverlay.open') && document.querySelectorAll('#quizBody .opt-card').length >= 2);
-    await page.locator('#quizBody .opt-card').nth(0).click();
-    await page.waitForFunction(() => { const i = document.querySelector('#quizBody .opt-card input[value="0"]'); return i && i.checked; });
-    await page.locator('#quizFoot [data-qact="next"]').click();
-    await page.waitForFunction(() => document.querySelectorAll('#quizBody .opt-card').length >= 2);
-    await page.locator('#quizBody .opt-card').nth(1).click();
-    await page.waitForFunction(() => { const i = document.querySelector('#quizBody .opt-card input[value="1"]'); return i && i.checked; });
-    await page.locator('#quizFoot [data-qact="submit"]').click();
+    for (let qi = 0; qi < 2; qi++) {
+      const qt = (await page.locator('#quizBody .q-card h4').innerText()).trim();
+      const want = globalCorrect[qt];
+      const idx = await page.evaluate((w) => Array.from(document.querySelectorAll('#quizBody .opt-card')).findIndex((o) => ((o.querySelector('.opt-text') || {}).textContent || '').trim() === w), want || '');
+      if (idx < 0) throw new Error('گزینه درست برای سوال آزمون کلی پیدا نشد: ' + qt);
+      await page.locator('#quizBody .opt-card').nth(idx).click();
+      await page.waitForFunction((v) => { const i = document.querySelector('#quizBody .opt-card input[value="' + v + '"]'); return i && i.checked; }, idx);
+      if (qi === 0) {
+        await page.locator('#quizFoot [data-qact="next"]').click();
+        await page.waitForFunction(() => document.querySelectorAll('#quizBody .opt-card').length >= 2);
+      } else {
+        await page.locator('#quizFoot [data-qact="submit"]').click();
+      }
+    }
     await page.waitForFunction(() => document.querySelector('.result-card') && /۱۰۰/.test(document.querySelector('.result-card .val').textContent || ''));
     await page.locator('#quizBody [data-qact="close"]').click();
     await page.waitForFunction(() => !document.querySelector('#quizOverlay').classList.contains('open'));
@@ -2099,6 +2123,365 @@ async function runStage11Checks(browser) {
   await context.close();
 }
 
+/* ---------- مرحله ۱۲: رتبه‌بندی، آزمون منصفانه، ضعف‌های تیمی و یادآوری خودکار ---------- */
+async function runStage12Checks(browser) {
+  const vp = { name: '1280', width: 1280, height: 900 };
+
+  const ctx = await newAuditContext(browser, vp);
+  const page = await ctx.newPage();
+  page.setDefaultTimeout(20000);
+  page.on('dialog', (d) => d.accept());
+  const errors = [];
+  page.on('pageerror', (e) => errors.push('خطای اسکریپت: ' + e.message));
+  const leaderIssues = [];
+  const gapsIssues = [];
+  const settingsIssues = [];
+  const reminderIssues = [];
+  const learnerLeaderIssues = [];
+  const timerIssues = [];
+  const allowBackIssues = [];
+  try {
+    await page.goto(PREVIEW_URL, { waitUntil: 'load' });
+    await loginAs(page, 'hadi', 'Admin@123');
+
+    /* مدیر: جدول رتبه کارشناسان و تیم‌ها + فیلتر تیم */
+    await goView(page, 'leaderboard');
+    await page.waitForFunction(() => document.querySelectorAll('#leaderSummary .stat').length >= 4 && document.querySelectorAll('#leaderBoardBody .rtable').length >= 2);
+    const lbA = await page.evaluate(() => ({
+      filterVisible: (() => { const w = document.querySelector('#leaderFilterWrap'); return !!w && !w.hidden; })(),
+      tables: Array.from(document.querySelectorAll('#leaderBoardBody .rtable')).map((t) => t.querySelectorAll('tbody tr').length),
+      body: document.querySelector('#leaderBoardBody').textContent || ''
+    }));
+    if (!lbA.filterVisible) leaderIssues.push('فیلتر تیم برای مدیر دیده نمی‌شود');
+    if (lbA.tables.length < 2) leaderIssues.push('جدول تیم‌ها و کارشناسان کامل نیست');
+    if (!lbA.tables[0]) leaderIssues.push('جدول رتبه تیم‌ها خالی است');
+    if ((lbA.tables[1] || 0) < 6) leaderIssues.push('جدول رتبه کارشناسان برای مدیر کامل نیست: ' + lbA.tables[1]);
+    if (!/پیشرفت/.test(lbA.body) || !/میانگین نمره/.test(lbA.body)) leaderIssues.push('درصد پیشرفت و میانگین نمره در جدول نیست');
+    await page.selectOption('#leaderTeam', 'mlm');
+    await page.waitForFunction(() => {
+      const t = document.querySelectorAll('#leaderBoardBody .rtable');
+      if (t.length < 2) return false;
+      const rows = Array.from(t[1].querySelectorAll('tbody tr'));
+      return rows.length > 0 && rows.every((tr) => /MLM/.test(tr.textContent || ''));
+    });
+    const lbMlm = await page.evaluate(() => ({
+      experts: document.querySelectorAll('#leaderBoardBody .rtable')[1].querySelectorAll('tbody tr').length,
+      teams: document.querySelectorAll('#leaderBoardBody .rtable')[0].querySelectorAll('tbody tr').length
+    }));
+    if (!(lbMlm.experts < lbA.tables[1])) leaderIssues.push('فیلتر تیم تعداد کارشناسان را محدود نکرد');
+    if (lbMlm.teams !== 1) leaderIssues.push('با فیلتر تیم، جدول تیم‌ها باید یک تیم نشان دهد: ' + lbMlm.teams);
+    await snap(page, 'stage12', vp, 'leaderboard-admin');
+    await page.selectOption('#leaderTeam', 'all');
+    await page.waitForFunction(() => document.querySelectorAll('#leaderBoardBody .rtable')[1] && document.querySelectorAll('#leaderBoardBody .rtable')[1].querySelectorAll('tbody tr').length > 5);
+    leaderIssues.push(...errors.splice(0));
+    record('stage12', vp, 'leaderboard-admin-table-filter', leaderIssues);
+
+    /* مدیر: صفحه ضعف‌های تیمی با جزئیات درس و کارشناس */
+    await goView(page, 'gaps');
+    await page.waitForFunction(() => document.querySelectorAll('#gapsSummary .stat').length >= 6 && document.querySelectorAll('#gapsLessonsCard details').length > 0 && document.querySelectorAll('#gapsExpertsCard details').length > 0);
+    const gapsA = await page.evaluate(() => ({
+      stats: document.querySelectorAll('#gapsSummary .stat').length,
+      lessons: document.querySelectorAll('#gapsLessonsCard details').length,
+      experts: document.querySelectorAll('#gapsExpertsCard details').length,
+      teamRows: document.querySelectorAll('#gapsBody section.card .rtable tbody tr').length,
+      body: document.querySelector('#gapsBody').textContent || ''
+    }));
+    if (gapsA.lessons < 1) gapsIssues.push('فهرست درس‌های ضعیف خالی است');
+    if (gapsA.experts < 1) gapsIssues.push('فهرست کارشناسان نیازمند توجه خالی است');
+    if (!/درس انجام‌نشده|نمره پایین|تلاش ناموفق/.test(gapsA.body)) gapsIssues.push('شاخص‌های ضعف (درس انجام‌نشده/نمره پایین/تلاش ناموفق) دیده نشد');
+    await page.locator('#gapsLessonsCard details summary').first().click();
+    await page.waitForFunction(() => {
+      const d = document.querySelector('#gapsLessonsCard details');
+      return d && d.open && d.querySelectorAll('.gap-detail .rtable tbody tr').length > 0;
+    });
+    await page.locator('#gapsExpertsCard details summary').first().click();
+    await page.waitForFunction(() => {
+      const d = document.querySelector('#gapsExpertsCard details');
+      return d && d.open && d.querySelectorAll('.gap-detail .rtable tbody tr').length > 0;
+    });
+    const detailCounts = await page.evaluate(() => ({
+      lessonRows: document.querySelectorAll('#gapsLessonsCard details.open .gap-detail .rtable tbody tr').length,
+      expertRows: document.querySelectorAll('#gapsExpertsCard details.open .gap-detail .rtable tbody tr').length,
+      detailText: (document.querySelector('#gapsLessonsCard details.open .gap-detail') || {}).textContent || ''
+    }));
+    if (detailCounts.lessonRows < 1) gapsIssues.push('جزئیات کارشناسان هر درس باز نشد');
+    if (detailCounts.expertRows < 1) gapsIssues.push('جزئیات درس‌های هر کارشناس باز نشد');
+    if (!/شروع‌نشده|نصفه|قبول‌نشده/.test(detailCounts.detailText)) gapsIssues.push('وضعیت درس در جزئیات دیده نشد');
+    await snap(page, 'stage12', vp, 'team-gaps-admin');
+    await page.selectOption('#gapsTeamFilter', 'telesales');
+    await page.waitForFunction(() => {
+      const t = document.querySelector('#gapsBody section.card .rtable');
+      const rows = t ? Array.from(t.querySelectorAll('tbody tr')) : [];
+      return rows.length === 1 && /Tele Sales/.test(rows[0].textContent || '');
+    });
+    const gapsTele = await page.evaluate(() => {
+      const t = document.querySelector('#gapsBody section.card .rtable');
+      return { teamText: t ? t.textContent || '' : '', selected: document.querySelector('#gapsTeamFilter').value };
+    });
+    if (gapsTele.selected !== 'telesales') gapsIssues.push('فیلتر تیم در ضعف‌های تیمی اعمال نشد');
+    if (/Account/.test(gapsTele.teamText)) gapsIssues.push('با فیلتر تیم، تیم دیگری در جدول ماند');
+    await page.selectOption('#gapsTeamFilter', 'all');
+    await page.waitForFunction(() => {
+      const t = document.querySelector('#gapsBody section.card .rtable');
+      return t && t.querySelectorAll('tbody tr').length >= 2;
+    });
+    gapsIssues.push(...errors.splice(0));
+    record('stage12', vp, 'team-gaps-admin-details-filter', gapsIssues);
+
+    /* مدیر: تنظیمات آزمون (زمان و قوانین) */
+    await goView(page, 'admin');
+    await page.waitForFunction(() => !!document.querySelector('#examSettingsCard') && !document.querySelector('#examSettingsBadge').textContent.includes('—') && !document.querySelector('#adminQuizList .sk'));
+    if (!(await page.locator('#examSettingsCard').isVisible())) settingsIssues.push('کارت تنظیمات آزمون دیده نمی‌شود');
+    await page.fill('#examTimeLimit', '1');
+    await page.uncheck('#examAllowBack');
+    await page.click('#examSettingsSaveBtn');
+    await page.waitForFunction(() => {
+      const b = (document.querySelector('#examSettingsBadge') || {}).textContent || '';
+      return /زمان ۱ دقیقه/.test(b) && /بدون بازگشت/.test(b);
+    });
+    await page.fill('#examTimeLimit', '10');
+    await page.check('#examAllowBack');
+    await page.check('#examShuffleQuestions');
+    await page.check('#examShuffleOptions');
+    await page.click('#examSettingsSaveBtn');
+    await page.waitForFunction(() => {
+      const b = (document.querySelector('#examSettingsBadge') || {}).textContent || '';
+      return /زمان ۱۰ دقیقه/.test(b) && /بازگشت مجاز/.test(b) && /سوال تصادفی/.test(b) && /گزینه تصادفی/.test(b);
+    });
+    await snap(page, 'stage12', vp, 'exam-settings');
+    settingsIssues.push(...errors.splice(0));
+    record('stage12', vp, 'exam-settings-save-rules', settingsIssues);
+
+    /* مدیر: یادآوری خودکار، اجرا، ضدتکرار و خاموش/روشن */
+    await page.locator('#adminTabs [data-tab="ai"]').click();
+    await page.waitForFunction(() => {
+      const c = document.querySelector('#reminderCard');
+      const b = (document.querySelector('#reminderTriggerBadge') || {}).textContent || '';
+      return c && /فعال/.test(b) && document.querySelector('#reminderStatusLine').textContent !== '';
+    });
+    await page.click('#reminderRunBtn');
+    await page.waitForFunction(() => document.querySelectorAll('#reminderHistoryList .list-card').length > 0);
+    await page.waitForFunction(() => !document.querySelector('#reminderRunBtn').disabled);
+    const hist1 = await page.locator('#reminderHistoryList .list-card').count();
+    const histText = await page.locator('#reminderHistoryList').innerText();
+    if (!/یادآوری درس/.test(histText)) reminderIssues.push('عنوان یادآوری درس در تاریخچه مدیر نیست');
+    if (!/سلام /.test(histText)) reminderIssues.push('متن آماده یادآوری در تاریخچه نیست');
+    if (!/شروع نکردی|نصفه|قبول نشدی/.test(histText)) reminderIssues.push('متن یادآوری وضعیت درس را نمی‌گوید');
+    if (!/یادآوری درس/.test(histText) || !/درس/.test(histText)) reminderIssues.push('نام درس در متن یادآوری نیست');
+    await page.evaluate(() => { const t = document.querySelector('#toast'); if (t) t.textContent = ''; });
+    await page.click('#reminderRunBtn');
+    await page.waitForFunction(() => /ضدتکرار|قبلاً/.test((document.querySelector('#toast') || {}).textContent || ''));
+    await page.waitForTimeout(450);
+    const hist2 = await page.locator('#reminderHistoryList .list-card').count();
+    if (hist2 !== hist1) reminderIssues.push('اجرای دوم بدون تغییر داده یادآوری تکراری ساخت: ' + hist1 + ' → ' + hist2);
+    await snap(page, 'stage12', vp, 'reminders-admin');
+    await page.waitForFunction(() => !document.querySelector('#reminderRunBtn').disabled);
+    await page.uncheck('#reminderEnabled');
+    await page.click('#reminderSaveBtn');
+    await page.waitForFunction(() => /خاموش/.test((document.querySelector('#toast') || {}).textContent || ''));
+    await page.waitForFunction(() => !document.querySelector('#reminderRunBtn').disabled && !document.querySelector('#reminderEnabled').checked);
+    await page.evaluate(() => { const m = document.querySelector('#reminderMsg'); if (m) { m.textContent = ''; m.hidden = true; } });
+    await page.click('#reminderRunBtn');
+    await page.waitForFunction(() => {
+      const m = document.querySelector('#reminderMsg');
+      return m && !m.hidden && /خاموش/.test(m.textContent || '');
+    });
+    await page.waitForFunction(() => !document.querySelector('#reminderSaveBtn').disabled);
+    await page.check('#reminderEnabled');
+    await page.click('#reminderSaveBtn');
+    await page.waitForFunction(() => /روشن/.test((document.querySelector('#toast') || {}).textContent || ''));
+    await page.waitForFunction(() => !document.querySelector('#reminderRunBtn').disabled && document.querySelector('#reminderEnabled').checked);
+    reminderIssues.push(...errors.splice(0));
+    record('stage12', vp, 'reminders-generate-antirepeat-toggle', reminderIssues);
+
+    /* کارشناس: رتبه خودش و اطرافیان + یادآوری در نوتیفیکیشن + تایمر آزمون */
+    await page.evaluate(() => logout());
+    await page.waitForSelector('#loginForm', { state: 'visible' });
+    await loginAs(page, 'sara', 'Learner@123');
+    await goView(page, 'leaderboard');
+    await page.waitForFunction(() => !!document.querySelector('#leaderMeStats') && document.querySelectorAll('#leaderMeStats .stat').length >= 4);
+    const lbL = await page.evaluate(() => ({
+      filterHidden: !!document.querySelector('#leaderFilterWrap') && document.querySelector('#leaderFilterWrap').hidden,
+      rows: document.querySelectorAll('#leaderBoardBody .rtable tbody tr').length,
+      hasMe: !!document.querySelector('#leaderBoardBody [data-me-row="1"]'),
+      body: document.querySelector('#leaderBoardBody').textContent || '',
+      meText: document.querySelector('#leaderMeStats').textContent || ''
+    }));
+    if (!lbL.meText || !/رتبه شما/.test(lbL.meText) || !/امتیاز شما/.test(lbL.meText)) learnerLeaderIssues.push('رتبه و امتیاز خود کارشناس دیده نشد');
+    if (!lbL.filterHidden) learnerLeaderIssues.push('فیلتر تیم برای کارشناس نباید نمایش داده شود');
+    if (!lbL.hasMe) learnerLeaderIssues.push('ردیف خود کارشناس در جدول مشخص نشد');
+    if (lbL.rows < 1 || lbL.rows > 5) learnerLeaderIssues.push('کارشناس باید فقط رتبه خود و حداکثر ۴ نفر اطرافش را ببیند: ' + lbL.rows);
+    if (!/شما/.test(lbL.body)) learnerLeaderIssues.push('برچسب «شما» در ردیف خود کارشناس نیست');
+    await snap(page, 'stage12', vp, 'leaderboard-learner-window');
+    learnerLeaderIssues.push(...errors.splice(0));
+    record('stage12', vp, 'leaderboard-learner-window', learnerLeaderIssues);
+
+    await page.locator('#notifBtn').click();
+    await page.waitForFunction(() => document.querySelector('#notifModal.open') && document.querySelectorAll('#notifList .notif-item').length > 0);
+    const notifText = await page.locator('#notifList').innerText();
+    const notifIssues = [];
+    if (!/یادآوری درس/.test(notifText)) notifIssues.push('یادآوری درس در نوتیفیکیشن کارشناس دیده نشد');
+    const remItem = page.locator('#notifList .notif-item').filter({ hasText: 'یادآوری درس' }).first();
+    if (!(await remItem.count())) {
+      notifIssues.push('کارت یادآوری درس در فهرست پیام‌ها نیست');
+    } else {
+      const rtxt = await remItem.innerText();
+      if (!/سلام /.test(rtxt) || !/درس /.test(rtxt)) notifIssues.push('متن یادآوری نام کارشناس/درس را نشان نمی‌دهد');
+      const readBtn = remItem.locator('[data-action="notif-read"]');
+      if (await readBtn.count()) {
+        await readBtn.first().click();
+        await page.waitForFunction(() => Array.from(document.querySelectorAll('#notifList .notif-item')).some((el) => /یادآوری درس/.test(el.textContent || '') && /خوانده‌شده/.test(el.textContent || '')));
+      } else {
+        notifIssues.push('دکمه خواندم برای یادآوری نیست');
+      }
+    }
+    await snap(page, 'stage12', vp, 'reminders-learner-notification');
+    await page.locator('#notifCloseBtn').click();
+    await page.waitForFunction(() => !document.querySelector('#notifModal').classList.contains('open'));
+    notifIssues.push(...errors.splice(0));
+    record('stage12', vp, 'reminders-learner-visible-read', notifIssues);
+
+    await goView(page, 'progress');
+    await page.waitForFunction(() => !!document.querySelector('#quizList [data-action="start-quiz"][data-id="i-acc-welcome"]'));
+    await page.locator('#quizList [data-action="start-quiz"][data-id="i-acc-welcome"]').click();
+    await page.waitForFunction(() => document.querySelector('#quizOverlay.open') && !!document.querySelector('#quizBody .q-card'));
+    const t1 = await page.evaluate(() => ({
+      text: (document.querySelector('#quizTimerText') || {}).textContent || '',
+      aria: (document.querySelector('#quizTimer') || {}).getAttribute ? document.querySelector('#quizTimer').getAttribute('aria-label') : '',
+      prev: document.querySelectorAll('#quizFoot [data-qact="prev"]').length,
+      prevDisabled: !!document.querySelector('#quizFoot [data-qact="prev"]') && document.querySelector('#quizFoot [data-qact="prev"]').disabled,
+      next: document.querySelectorAll('#quizFoot [data-qact="next"]').length
+    }));
+    if (!/^[۰-۹]{2}:[۰-۹]{2}$/.test(t1.text) || t1.text === '۰۰:۰۰') timerIssues.push('زمان باقی‌مانده در ابتدای آزمون نمایش داده نشد: ' + t1.text);
+    if (!/زمان باقی‌مانده/.test(t1.aria || '')) timerIssues.push('برچسب دسترس‌پذیری تایمر زمان باقی‌مانده نیست');
+    if (!t1.prev || !t1.prevDisabled) timerIssues.push('دکمه قبلی در سوال اول باید باشد و غیرفعال باشد (بازگشت مجاز است)');
+    if (!t1.next) timerIssues.push('ناوبری سوال بعدی دیده نشد');
+    await page.waitForTimeout(1300);
+    const t2 = await page.evaluate(() => (document.querySelector('#quizTimerText') || {}).textContent || '');
+    if (t2 === t1.text) timerIssues.push('زمان باقی‌مانده کاهش نیافت: ' + t1.text + ' → ' + t2);
+    await snap(page, 'stage12', vp, 'exam-countdown');
+    await page.locator('#quizCloseBtn').click();
+    await page.waitForFunction(() => !document.querySelector('#quizOverlay').classList.contains('open'));
+    timerIssues.push(...errors.splice(0));
+    record('stage12', vp, 'exam-timer-countdown-navigation', timerIssues);
+
+    /* غیرفعال کردن بازگشت: دکمه قبلی نمایش داده نمی‌شود */
+    await page.evaluate(() => logout());
+    await page.waitForSelector('#loginForm', { state: 'visible' });
+    await loginAs(page, 'hadi', 'Admin@123');
+    await goView(page, 'admin');
+    await page.waitForFunction(() => !!document.querySelector('#examSettingsCard') && !document.querySelector('#adminQuizList .sk'));
+    await page.uncheck('#examAllowBack');
+    await page.click('#examSettingsSaveBtn');
+    await page.waitForFunction(() => /بدون بازگشت/.test((document.querySelector('#examSettingsBadge') || {}).textContent || ''));
+    await page.evaluate(() => logout());
+    await page.waitForSelector('#loginForm', { state: 'visible' });
+    await loginAs(page, 'sara', 'Learner@123');
+    await goView(page, 'progress');
+    await page.waitForFunction(() => !!document.querySelector('#quizList [data-action="start-quiz"][data-id="i-acc-welcome"]'));
+    await page.locator('#quizList [data-action="start-quiz"][data-id="i-acc-welcome"]').click();
+    await page.waitForFunction(() => document.querySelector('#quizOverlay.open') && !!document.querySelector('#quizBody .q-card'));
+    const prevCount = await page.locator('#quizFoot [data-qact="prev"]').count();
+    if (prevCount !== 0) allowBackIssues.push('با غیرفعال بودن بازگشت، دکمه قبلی هنوز نمایش داده می‌شود');
+    await page.locator('#quizFoot [data-qact="next"]').click();
+    await page.waitForFunction(() => document.querySelector('#quizBody .q-progress .meta') && /سوال ۲/.test(document.querySelector('#quizBody .q-progress .meta').textContent || ''));
+    if ((await page.locator('#quizFoot [data-qact="prev"]').count()) !== 0) allowBackIssues.push('در سوال دوم هم با غیرفعال بودن بازگشت دکمه قبلی آمد');
+    await page.locator('#quizCloseBtn').click();
+    await page.waitForFunction(() => !document.querySelector('#quizOverlay').classList.contains('open'));
+    await page.evaluate(() => logout());
+    await page.waitForSelector('#loginForm', { state: 'visible' });
+    await loginAs(page, 'hadi', 'Admin@123');
+    await goView(page, 'admin');
+    await page.waitForFunction(() => !!document.querySelector('#examSettingsCard') && !document.querySelector('#adminQuizList .sk'));
+    await page.check('#examAllowBack');
+    await page.click('#examSettingsSaveBtn');
+    await page.waitForFunction(() => /بازگشت مجاز/.test((document.querySelector('#examSettingsBadge') || {}).textContent || ''));
+    allowBackIssues.push(...errors.splice(0));
+    record('stage12', vp, 'exam-allowback-disabled', allowBackIssues);
+  } catch (e) {
+    record('stage12', vp, 'stage12-admin-learner-flow', ['سناریوی مرحله ۱۲ کامل نشد: ' + String(e && e.message || e).split('\n')[0]]);
+    try { await page.screenshot({ path: join(OUT_DIR, '1280-stage12-flow-error.png'), fullPage: true }); } catch (e2) { /* بی‌اهمیت */ }
+  }
+  await ctx.close();
+
+  /* کارشناس: ثبت خودکار پس از پایان زمان (با کوتاه‌سازی زمان در پیش‌نمایش) */
+  const ctxT = await newAuditContext(browser, vp);
+  const pageT = await ctxT.newPage();
+  pageT.setDefaultTimeout(20000);
+  pageT.on('dialog', (d) => d.accept());
+  const tErrors = [];
+  pageT.on('pageerror', (e) => tErrors.push('خطای اسکریپت: ' + e.message));
+  const expiryIssues = [];
+  try {
+    await pageT.goto(PREVIEW_URL + '?mockExamSeconds=3', { waitUntil: 'load' });
+    await loginAs(pageT, 'sara', 'Learner@123');
+    await goView(pageT, 'progress');
+    await pageT.waitForFunction(() => !!document.querySelector('#quizList [data-action="start-quiz"][data-id="i-acc-welcome"]'));
+    await pageT.locator('#quizList [data-action="start-quiz"][data-id="i-acc-welcome"]').click();
+    await pageT.waitForFunction(() => document.querySelector('#quizOverlay.open') && !!document.querySelector('#quizBody .q-card'));
+    const initialTimer = await pageT.evaluate(() => (document.querySelector('#quizTimerText') || {}).textContent || '');
+    if (!/^[۰-۹]{2}:[۰-۹]{2}$/.test(initialTimer) || initialTimer === '۰۰:۰۰') expiryIssues.push('زمان کوتاه آزمون نمایش داده نشد: ' + initialTimer);
+    // بدون زدن دکمه ثبت، منتظر ثبت خودکار پس از پایان زمان می‌مانیم.
+    await pageT.locator('#quizBody .opt-card').first().click();
+    await pageT.waitForFunction(() => !!document.querySelector('#quizBody .result-card'), null, { timeout: 12000 });
+    const autoRes = await pageT.evaluate(() => ({
+      result: (document.querySelector('#quizBody .result-card') || {}).textContent || '',
+      review: document.querySelectorAll('#quizBody .review-item').length,
+      total: document.querySelectorAll('#quizBody .review-item').length
+    }));
+    if (!/آفرین|حدنصاب/.test(autoRes.result)) expiryIssues.push('صفحه نتیجه پس از ثبت خودکار نیامد');
+    if (autoRes.review < 1) expiryIssues.push('مرور پاسخ‌ها پس از ثبت خودکار خالی است');
+    await snap(pageT, 'stage12', vp, 'exam-auto-submit-expired');
+  } catch (e) {
+    expiryIssues.push('سناریوی ثبت خودکار آزمون کامل نشد: ' + String(e && e.message || e).split('\n')[0]);
+    try { await pageT.screenshot({ path: join(OUT_DIR, '1280-stage12-expiry-error.png'), fullPage: true }); } catch (e2) { /* بی‌اهمیت */ }
+  }
+  expiryIssues.push(...tErrors);
+  record('stage12', vp, 'exam-auto-submit-after-time', expiryIssues);
+  await ctxT.close();
+
+  /* مدیر تیم: فقط تیم‌های خودش را در رتبه‌بندی و ضعف‌های تیمی می‌بیند */
+  const ctxM = await newAuditContext(browser, vp);
+  const pageM = await ctxM.newPage();
+  pageM.setDefaultTimeout(20000);
+  pageM.on('dialog', (d) => d.accept());
+  const mErrors = [];
+  pageM.on('pageerror', (e) => mErrors.push('خطای اسکریپت: ' + e.message));
+  const managerIssues = [];
+  try {
+    await pageM.goto(PREVIEW_URL, { waitUntil: 'load' });
+    await loginAs(pageM, 'maryam', 'Manager@123');
+    await goView(pageM, 'leaderboard');
+    await pageM.waitForFunction(() => document.querySelectorAll('#leaderSummary .stat').length >= 4 && document.querySelectorAll('#leaderBoardBody .rtable').length >= 2);
+    const mLeader = await pageM.evaluate(() => ({
+      options: Array.from(document.querySelectorAll('#leaderTeam option')).map((o) => o.value),
+      teams: Array.from(document.querySelectorAll('#leaderBoardBody .rtable')[0].querySelectorAll('tbody tr')).map((tr) => tr.textContent || '').join(' | '),
+      rows: document.querySelectorAll('#leaderBoardBody .rtable')[1].querySelectorAll('tbody tr').length,
+      filterVisible: (() => { const w = document.querySelector('#leaderFilterWrap'); return !!w && !w.hidden; })()
+    }));
+    if (!mLeader.filterVisible) managerIssues.push('فیلتر تیم برای مدیر تیم دیده نمی‌شود');
+    if (mLeader.options.includes('bnpl') || mLeader.options.includes('telesales')) managerIssues.push('مدیر تیم تیم غیرمجاز در فیلتر رتبه‌بندی دید: ' + mLeader.options.join(','));
+    if (!mLeader.rows) managerIssues.push('جدول رتبه کارشناسان برای مدیر تیم خالی است');
+    if (/BNPL|Tele Sales/.test(mLeader.teams)) managerIssues.push('مدیر تیم تیم غیرمجاز در جدول رتبه دید');
+    await goView(pageM, 'gaps');
+    await pageM.waitForFunction(() => document.querySelectorAll('#gapsSummary .stat').length >= 6 && document.querySelectorAll('#gapsLessonsCard details').length > 0);
+    const mGaps = await pageM.evaluate(() => ({
+      options: Array.from(document.querySelectorAll('#gapsTeamFilter option')).map((o) => o.value),
+      teams: Array.from(document.querySelectorAll('#gapsBody section.card .rtable')[0].querySelectorAll('tbody tr')).map((tr) => tr.textContent || '').join(' | '),
+      teamRows: document.querySelectorAll('#gapsBody section.card .rtable')[0].querySelectorAll('tbody tr').length
+    }));
+    if (mGaps.options.includes('bnpl') || mGaps.options.includes('telesales')) managerIssues.push('مدیر تیم تیم غیرمجاز در فیلتر ضعف‌ها دید: ' + mGaps.options.join(','));
+    if (mGaps.teamRows !== 2) managerIssues.push('مدیر تیم باید فقط ۲ تیم خودش را در ضعف‌ها ببیند: ' + mGaps.teamRows);
+    if (/BNPL|Tele Sales/.test(mGaps.teams)) managerIssues.push('مدیر تیم تیم غیرمجاز در جدول ضعف‌ها دید');
+    await snap(pageM, 'stage12', vp, 'manager-scope');
+  } catch (e) {
+    managerIssues.push('سناریوی مدیر تیم مرحله ۱۲ کامل نشد: ' + String(e && e.message || e).split('\n')[0]);
+  }
+  managerIssues.push(...mErrors);
+  record('stage12', vp, 'manager-leaderboard-gaps-scope', managerIssues);
+  await ctxM.close();
+}
+
 const browser = await chromium.launch();
 try {
   for (const vp of VIEWPORTS) {
@@ -2119,6 +2502,7 @@ try {
   await runGapAdminFlow(browser);
   await runStage9Checks(browser);
   await runStage11Checks(browser);
+  await runStage12Checks(browser);
   await runPerfBudget(browser);
 } finally {
   await browser.close();

@@ -146,7 +146,9 @@ const ALLOWED = ['doLogin', 'doLogout', 'getSession', 'changePassword', 'getUser
   'getExamHistory', 'exportExamHistory', 'enqueueTeamReview', 'getTeamReview', 'getAiData', 'saveAiSettings',
   'enqueueQuestionJob', 'runAiQueueNow', 'retryQuestionJob', 'installAiTrigger', 'reviewQuestions', 'saveQuestionEdit',
   'getMissingQuizLessons', 'enqueueMissingQuizJobs', 'listTeams', 'saveTeam', 'deleteTeam',
-  'openLessonGap', 'markLessonGapViewed', 'getLessonGapsAdmin', 'resolveLessonGap', 'heartbeat', 'getExpertProfile'];
+  'openLessonGap', 'markLessonGapViewed', 'getLessonGapsAdmin', 'resolveLessonGap', 'heartbeat', 'getExpertProfile',
+  'getExamSettings', 'saveExamSettings', 'getLeaderboard', 'getTeamGaps', 'saveReminderSettings',
+  'runLessonRemindersNow', 'installReminderTrigger'];
 
 function callFn(fn, args) {
   if (ALLOWED.indexOf(fn) === -1) throw new Error('تابع مجاز نیست: ' + fn);

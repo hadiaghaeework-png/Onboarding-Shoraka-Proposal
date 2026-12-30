@@ -438,9 +438,15 @@ test('پیش‌نمایش: هوش مصنوعی، صف، تأیید سوال، و
   const quiz2 = api.getQuiz('i-mlm-script');
   const editedQ = quiz2.questions.find((q) => q.q === edit.question);
   assert.ok(editedQ);
-  assert.deepEqual([...editedQ.options], edit.options);
+  assert.deepEqual([...editedQ.options].sort(), edit.options.slice().sort());
   assert.equal(JSON.stringify(api.getQuiz('i-mlm-script')).indexOf(oldText), -1);
-  const sub = api.submitQuiz('i-mlm-script', [0, 1, 2]);
+  const correctByQ = {
+    'در تماس اول با مشتری جدید، بهترین شروع چیست؟': 'معرفی کوتاه خود و گفتن دلیل تماس',
+    'وقتی مشتری می‌گوید فعلاً وقت ندارد، چه کاری درست است؟': 'تعیین زمان تماس بعدی',
+    [edit.question]: 'گزینه سه'
+  };
+  const subAnswers = quiz2.questions.map((q) => q.options.indexOf(correctByQ[q.q]));
+  const sub = api.submitQuiz('i-mlm-script', subAnswers, quiz2.sessionId);
   assert.equal(sub.total, 3);
   assert.equal(sub.correct, 3);
   assert.equal(sub.passed, true);
@@ -757,4 +763,215 @@ test('پیش‌نمایش مرحله ۱۱: نام واقعی درس‌ها، و�
   const installed = admin.api.installAiTrigger();
   assert.equal(installed.ok, true);
   assert.equal(installed.settings.triggerInstalled, true);
+});
+
+/* ---------------- مرحله ۱۲: آزمون منصفانه، رتبه‌بندی، ضعف‌های تیمی و یادآوری ---------------- */
+
+function apiWithToken(raw, token) {
+  return new Proxy({}, {
+    get(_, prop) {
+      const fn = raw[prop];
+      if (typeof fn !== 'function') return fn;
+      return (...args) => fn(token, ...args);
+    }
+  });
+}
+
+test('پیش‌نمایش: آزمون درس زمان‌دار و تصادفی با نشست، ثبت خودکار و نمره‌دهی درست', () => {
+  const admin = loadMock('admin');
+  const saved = admin.api.saveExamSettings({ timeLimitMinutes: 5, shuffleQuestions: true, shuffleOptions: true, allowBack: false });
+  assert.equal(saved.settings.timeLimitMinutes, 5);
+  assert.equal(saved.settings.allowBack, false);
+  assert.match(codeOfText(() => admin.api.saveExamSettings({ timeLimitMinutes: 999 })), /بین ۰ تا ۱۸۰/);
+  assert.equal(admin.api.getAdminData().examSettings.allowBack, false);
+
+  const sara = apiWithToken(admin.raw, admin.raw.doLogin('sara', 'Learner@123').token);
+  const correctText = {
+    'هدف اصلی آکادمی یادگیری چیست؟': 'ثبت و پیگیری مسیر یادگیری',
+    'برای ثبت نتیجه آزمون چه چیزی لازم است؟': 'ارسال پاسخ‌ها',
+    'اگر در آزمون قبول نشوید چه می‌توانید بکنید؟': 'دوباره تلاش کنید',
+    'پیشرفت شما در بخش «پیشرفت من» بر اساس چه چیزی است؟': 'تلاش‌های ثبت‌شده آزمون'
+  };
+  const orders = {};
+  let qz = null;
+  for (let i = 0; i < 10; i++) {
+    const one = sara.getQuiz('i-acc-welcome');
+    assert.ok(one.sessionId, 'نشست آزمون ساخته نشد');
+    assert.equal(one.allowBack, false);
+    assert.equal(one.untimed, false);
+    assert.equal(one.timeLimitMinutes, 5);
+    assert.ok(Date.parse(one.deadline) > Date.now() + 4 * 60000);
+    one.questions.forEach((q) => {
+      assert.equal(Object.prototype.hasOwnProperty.call(q, 'answer'), false, 'پاسخ درست لو رفت');
+      assert.ok(correctText[q.q], 'سوال ناشناخته: ' + q.q);
+      assert.ok(q.options.indexOf(correctText[q.q]) !== -1, 'گزینه درست در گزینه‌ها نیست');
+    });
+    orders[one.questions.map((q) => q.q).join('|')] = true;
+    qz = one;
+  }
+  assert.ok(Object.keys(orders).length > 1, 'ترتیب سوال‌ها در پیش‌نمایش تصادفی نیست');
+  const answers = qz.questions.map((q) => q.options.indexOf(correctText[q.q]));
+  const res = sara.submitQuiz('i-acc-welcome', answers, qz.sessionId);
+  assert.equal(res.score, 100);
+  assert.equal(res.passed, true);
+  assert.equal(res.review.length, 4);
+  res.review.forEach((r, i) => {
+    assert.equal(r.q, qz.questions[i].q);
+    assert.equal(r.chosen, answers[i]);
+  });
+  assert.match(codeOfText(() => sara.submitQuiz('i-acc-welcome', answers, qz.sessionId)), /منقضی/);
+
+  // همه پاسخ‌ها غلط: نمره صفر، کارت Gaps برای هر سوال و قفل شدن آزمون
+  const qz2 = sara.getQuiz('i-acc-welcome');
+  const wrong = qz2.questions.map((q) => (q.options.indexOf(correctText[q.q]) + 1) % q.options.length);
+  const failed = sara.submitQuiz('i-acc-welcome', wrong, qz2.sessionId);
+  assert.equal(failed.score, 0);
+  assert.equal(failed.passed, false);
+  assert.equal(failed.gaps.length, 4);
+  failed.review.forEach((r, i) => {
+    const orig = res.review.find((x) => x.q === r.q);
+    assert.equal(r.options[r.correct], orig.options[orig.chosen], 'متن پاسخ درست در ترتیب تصادفی جابه‌جا شده');
+    assert.notEqual(r.chosen, r.correct);
+    assert.ok(r.gapId, 'کارت Gap برای پاسخ غلط نیست');
+  });
+  assert.match(codeOfText(() => sara.getQuiz('i-acc-welcome')), /بخش|قبلی|Gaps|ضعف|بازبینی|پاسخ/);
+
+  // آزمون کلی هم با نشست و قوانین زمان‌دار کار می‌کند (آزمون آماده پیش‌نمایش)
+  const admin2 = loadMock('admin');
+  admin2.api.saveExamSettings({ timeLimitMinutes: 3, shuffleQuestions: true, shuffleOptions: true, allowBack: false });
+  const sara2 = apiWithToken(admin2.raw, admin2.raw.doLogin('sara', 'Learner@123').token);
+  const exams = admin2.api.getGlobalExamAdmin().exams;
+  const active = exams.find((e) => e.active) || exams[0];
+  assert.ok(active, 'آزمون کلی نمونه در پیش‌نمایش نیست');
+  const g = sara2.getGlobalExam(active.examId);
+  assert.ok(g.sessionId);
+  assert.equal(g.timeLimitMinutes, 3);
+  assert.equal(g.allowBack, false);
+  assert.ok(g.questions.length > 0);
+  g.questions.forEach((q) => assert.equal(Object.prototype.hasOwnProperty.call(q, 'answer'), false));
+  const gAns = g.questions.map(() => 0);
+  const gRes = sara2.submitGlobalExam(active.examId, gAns, g.sessionId);
+  assert.equal(gRes.review.length, g.questions.length);
+  assert.equal(typeof gRes.score, 'number');
+  assert.match(codeOfText(() => sara2.submitGlobalExam(active.examId, gAns, g.sessionId)), /منقضی/);
+});
+
+function codeOfText(fn) {
+  try { fn(); return null; } catch (e) { return e.message; }
+}
+
+test('پیش‌نمایش: رتبه‌بندی و ضعف‌های تیمی با نقش‌ها، فیلتر تیم و جزئیات کامل', () => {
+  const admin = loadMock('admin');
+  const board = admin.api.getLeaderboard();
+  assert.equal(board.mode, 'table');
+  assert.ok(board.rows.length >= 3);
+  assert.ok(board.teams.length >= 2);
+  assert.ok(board.rows[0].progress >= 0 && board.rows[0].avgScore >= 0);
+  for (let i = 1; i < board.rows.length; i++) assert.ok(board.rows[i - 1].score >= board.rows[i].score);
+  assert.ok(board.teamOptions.length >= 2);
+  const teamKey = board.teamOptions[0].key;
+  const filtered = admin.api.getLeaderboard({ teamKey });
+  assert.equal(filtered.selectedTeam, teamKey);
+  assert.ok(filtered.rows.length > 0 && filtered.rows.every((r) => r.teamKeys.indexOf(teamKey) !== -1));
+  assert.equal(filtered.teams.length, 1);
+  assert.match(codeOfText(() => admin.api.getLeaderboard({ teamKey: 'nope' })), /دسترسی/);
+
+  const gaps = admin.api.getTeamGaps();
+  assert.ok(gaps.summary.experts >= 3);
+  assert.ok(gaps.summary.teams >= 2);
+  assert.ok(gaps.teams.length >= 2);
+  assert.ok(gaps.lessons.length > 0, 'فهرست درس‌های ضعیف خالی است');
+  assert.ok(gaps.experts.length > 0, 'فهرست کارشناسان ضعیف خالی است');
+  const sara = gaps.experts.find((e) => e.username === 'sara');
+  if (sara) {
+    assert.ok(sara.lessons.length > 0);
+    assert.ok(sara.lessons.every((l) => typeof l.status === 'string' && typeof l.title === 'string'));
+  }
+  const weak = gaps.lessons[0];
+  assert.ok(Array.isArray(weak.weakExperts));
+  const gapsFiltered = admin.api.getTeamGaps({ teamKey });
+  assert.equal(gapsFiltered.selectedTeam, teamKey);
+  assert.ok(gapsFiltered.teams.length === 1 && gapsFiltered.teams[0].key === teamKey);
+  assert.ok(gapsFiltered.lessons.every((l) => l.teamKey === teamKey));
+  assert.ok(gapsFiltered.experts.every((e) => e.teamKeys.indexOf(teamKey) !== -1));
+  assert.match(codeOfText(() => admin.api.getTeamGaps({ teamKey: 'nope' })), /دسترسی/);
+
+  // مدیر تیم: فقط تیم‌های مجاز
+  const mgr = loadMock('team_manager');
+  const mBoard = mgr.api.getLeaderboard();
+  assert.equal(mBoard.mode, 'table');
+  assert.ok(mBoard.teamOptions.length >= 1);
+  const badTeam = mBoard.teamOptions.some((t) => t.key === 'telesales') ? 'nope' : 'telesales';
+  assert.match(codeOfText(() => mgr.api.getLeaderboard({ teamKey: badTeam })), /دسترسی/);
+  const mGaps = mgr.api.getTeamGaps();
+  assert.ok(mGaps.teams.length >= 1);
+  assert.match(codeOfText(() => mgr.api.getTeamGaps({ teamKey: badTeam })), /دسترسی/);
+
+  // کارشناس: پنجره رتبه خودش و بدون فیلتر تیم
+  const learner = loadMock('learner');
+  const lBoard = learner.api.getLeaderboard();
+  assert.equal(lBoard.mode, 'window');
+  assert.ok(lBoard.me, 'رتبه کارشناس برنگشت');
+  assert.ok(lBoard.rows.length <= 5, 'برای کارشناس بیش از ۵ ردیف برگشت');
+  assert.ok(lBoard.rows.some((r) => r.isMe && r.username === lBoard.me.username));
+  assert.match(codeOfText(() => learner.api.getLeaderboard({ teamKey: teamKey })), /فقط رتبه خود/);
+  assert.match(codeOfText(() => learner.api.getTeamGaps()), /دسترسی/);
+});
+
+test('پیش‌نمایش: یادآوری خودکار درس‌ها، ضدتکرار، خوانده‌شدن و روشن/خاموش', () => {
+  const admin = loadMock('admin');
+  const before = admin.api.getAiData().reminders;
+  assert.ok(before.settings);
+  assert.equal(before.settings.maxPerRun, 100);
+  assert.match(codeOfText(() => admin.api.saveReminderSettings({ intervalDays: 0 })), /بین ۱ تا ۳۰/);
+
+  const off = admin.api.saveReminderSettings({ enabled: false });
+  assert.equal(off.settings.enabled, false);
+  const runOff = admin.api.runLessonRemindersNow();
+  assert.equal(runOff.sent, 0);
+  assert.equal(runOff.reason, 'disabled');
+
+  const on = admin.api.saveReminderSettings({ enabled: true, intervalDays: 2, useGemini: false });
+  assert.equal(on.settings.enabled, true);
+  assert.equal(on.settings.intervalDays, 2);
+  const run1 = admin.api.runLessonRemindersNow();
+  assert.equal(run1.ok, true);
+  assert.ok(run1.sent > 0, 'یادآوری‌ای ساخته نشد');
+  assert.equal(run1.geminiUsed, 0);
+  const countAfter = admin.api.getAiData().reminders.totalHistory;
+  assert.ok(countAfter >= run1.sent);
+  const hist = admin.api.getAiData().reminders.history.filter((h) => h.createdBy === 'system' || String(h.type).indexOf('reminder_') === 0);
+  assert.ok(hist.length >= run1.sent);
+  assert.ok(hist.every((h) => h.reasonLabel && h.title.indexOf('یادآوری درس: ') === 0 && h.body.indexOf('تمامش کن') !== -1));
+
+  const run2 = admin.api.runLessonRemindersNow();
+  assert.equal(run2.sent, 0);
+  assert.equal(run2.skippedRepeat, run1.candidates);
+  assert.equal(admin.api.getAiData().reminders.totalHistory, countAfter);
+  assert.match(run2.message, /ضدتکرار|قبلاً/);
+
+  const install = admin.api.installReminderTrigger();
+  assert.equal(install.ok, true);
+  assert.equal(install.reminders.triggerInstalled, true);
+  assert.equal(admin.api.getAiData().reminders.triggerInstalled, true);
+
+  // کارشناس یادآوری‌ها را در نوتیفیکیشن می‌بیند و خواندن ثبت می‌شود
+  const saraToken = admin.raw.doLogin('sara', 'Learner@123').token;
+  const saraApi = apiWithToken(admin.raw, saraToken);
+  const list = saraApi.getNotifications();
+  const remItems = list.items.filter((n) => String(n.type).indexOf('reminder_') === 0);
+  assert.ok(remItems.length > 0, 'یادآوری در نوتیفیکیشن کارشناس نیست');
+  assert.ok(remItems.every((n) => n.title.indexOf('یادآوری درس: ') === 0 && /^سلام /.test(n.body)));
+  const target = remItems.find((n) => !n.read);
+  if (target) {
+    const unreadBefore = saraApi.getNotifications().unread;
+    saraApi.markNotificationRead(target.id);
+    const afterList = saraApi.getNotifications();
+    assert.equal(afterList.items.find((n) => n.id === target.id).read, true);
+    assert.equal(afterList.unread, unreadBefore - 1);
+    const adminToken = admin.raw.doLogin('hadi', 'Admin@123').token;
+    const adminApi = apiWithToken(admin.raw, adminToken);
+    const h = adminApi.getAiData().reminders.history.find((x) => x.id === target.id);
+    if (h) assert.equal(h.read, true);
+  }
 });

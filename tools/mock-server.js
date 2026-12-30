@@ -134,6 +134,86 @@ if (!base.length && !ai.length) return null;
 var it = itemById(itemId);
 return { itemId: itemId, itemName: (z && z.itemName) || (ai[0] && ai[0].itemName) || (it && it.name) || '', passScore: z ? z.passScore : 70, active: z ? z.active : true, questions: base.concat(ai).slice(0, 10) };
 }
+/* ---------------- آزمون منصفانه: تنظیمات، تصادفی‌سازی و نشست زمان‌دار ---------------- */
+var EXAM_STATE = { timeLimitMinutes: 10, shuffleQuestions: true, shuffleOptions: true, allowBack: true };
+var EXAM_SESSIONS = {};
+var MOCK_EXAM_GRACE_MS = 60000;
+function mockExamSettings() {
+return { timeLimitMinutes: Number(EXAM_STATE.timeLimitMinutes) || 0, untimed: !Number(EXAM_STATE.timeLimitMinutes), shuffleQuestions: !!EXAM_STATE.shuffleQuestions, shuffleOptions: !!EXAM_STATE.shuffleOptions, allowBack: !!EXAM_STATE.allowBack };
+}
+function mockShuffle(list) {
+var a = list.slice();
+for (var i = a.length - 1; i > 0; i--) { var j = Math.floor(Math.random() * (i + 1)); var t = a[i]; a[i] = a[j]; a[j] = t; }
+return a;
+}
+function mockBuildExamOrder(questions) {
+var idx = questions.map(function (q, i) { return i; });
+if (EXAM_STATE.shuffleQuestions) idx = mockShuffle(idx);
+return idx.map(function (qi) {
+var opts = [];
+for (var j = 0; j < questions[qi].options.length; j++) opts.push(j);
+if (EXAM_STATE.shuffleOptions) opts = mockShuffle(opts);
+return { qi: qi, opts: opts };
+});
+}
+function mockIdentityOrder(questions) {
+return questions.map(function (q, i) { var opts = []; for (var j = 0; j < q.options.length; j++) opts.push(j); return { qi: i, opts: opts }; });
+}
+function mockDisplayQuestions(questions, order) {
+return order.map(function (o, di) {
+var q = questions[o.qi];
+return { displayIndex: di, origIndex: o.qi, q: q.q, options: o.opts.map(function (k) { return q.options[k]; }), correctDisplay: o.opts.indexOf(Number(q.answer)), correctOrig: Number(q.answer), source: q.source || '' };
+});
+}
+function mockCreateExamSession(kind, id, questions) {
+var now = Date.now();
+var limit = Number(EXAM_STATE.timeLimitMinutes) || 0;
+var sid = 'ex-' + now.toString(36) + Math.floor(Math.random() * 1e9).toString(36);
+var overrideSec = 0;
+try { var mm = /[?&]mockExamSeconds=(\d+)/.exec(location.search || ''); if (mm) overrideSec = Number(mm[1]) || 0; } catch (e) { overrideSec = 0; }
+var spanMs = overrideSec ? overrideSec * 1000 : limit * 60000;
+EXAM_SESSIONS[sid] = { sessionId: sid, user: ME.email, kind: kind, id: String(id), startedAt: now, deadline: limit ? now + spanMs : 0, timeLimitMinutes: limit, order: mockBuildExamOrder(questions) };
+return EXAM_SESSIONS[sid];
+}
+function mockLoadExamSession(sessionId, kind, id) {
+var sid = String(sessionId || '').trim();
+var sess = EXAM_SESSIONS[sid];
+if (!sess) err('نشست آزمون منقضی شده است. آزمون را دوباره باز کنید.');
+if (sess.user !== ME.email || sess.kind !== kind || sess.id !== String(id)) err('نشست آزمون با این آزمون هم‌خوان نیست. آزمون را دوباره باز کنید.');
+if (sess.deadline && Date.now() > sess.deadline + MOCK_EXAM_GRACE_MS) err('زمان آزمون تمام شده است و پاسخ‌ها بعد از پایان وقت ثبت نمی‌شوند.');
+return sess;
+}
+function mockExamRules(sess) {
+return { sessionId: sess.sessionId, timeLimitMinutes: sess.timeLimitMinutes, untimed: !sess.timeLimitMinutes, allowBack: !!EXAM_STATE.allowBack, shuffleQuestions: !!EXAM_STATE.shuffleQuestions, shuffleOptions: !!EXAM_STATE.shuffleOptions, startedAt: new Date(sess.startedAt).toISOString(), deadline: sess.deadline ? new Date(sess.deadline).toISOString() : '' };
+}
+function mockGradeExam(questions, order, answers) {
+var display = mockDisplayQuestions(questions, order);
+var correct = 0;
+var orig = questions.map(function () { return -1; });
+var chosen = display.map(function (d, i) {
+var a = Number(answers[i]);
+var ok = isFinite(a) && Math.floor(a) === a && a >= 0 && a < d.options.length;
+if (!ok) return -1;
+orig[d.origIndex] = order[i].opts[a];
+if (a === d.correctDisplay) correct++;
+return a;
+});
+return { display: display, correct: correct, chosenDisplay: chosen, originalClean: orig };
+}
+var API = {};
+API.getExamSettings = function () { return { settings: mockExamSettings() }; };
+API.saveExamSettings = function (payload) {
+isAdmin();
+payload = payload || {};
+var cur = mockExamSettings();
+var rawM = payload.timeLimitMinutes;
+var minutes = (rawM === undefined || rawM === null || rawM === '') ? cur.timeLimitMinutes : Number(rawM);
+if (!isFinite(minutes) || Math.floor(minutes) !== minutes || minutes < 0 || minutes > 180) err('زمان آزمون باید عددی بین ۰ تا ۱۸۰ دقیقه باشد (۰ یعنی بدون زمان).');
+function b(v, d) { if (v === undefined || v === null) return d; return v === true || v === 1 || v === '1' || v === 'true' || v === 'on'; }
+EXAM_STATE = { timeLimitMinutes: minutes, shuffleQuestions: b(payload.shuffleQuestions, cur.shuffleQuestions), shuffleOptions: b(payload.shuffleOptions, cur.shuffleOptions), allowBack: b(payload.allowBack, cur.allowBack) };
+return { ok: true, settings: mockExamSettings(), message: 'تنظیمات آزمون ذخیره شد: ' + (minutes ? ('زمان ' + minutes + ' دقیقه، ') : 'بدون زمان، ') + (EXAM_STATE.shuffleQuestions ? 'ترتیب سوال‌ها تصادفی، ' : 'ترتیب سوال‌ها ثابت، ') + (EXAM_STATE.shuffleOptions ? 'ترتیب گزینه‌ها تصادفی' : 'ترتیب گزینه‌ها ثابت') + (EXAM_STATE.allowBack ? '، بازگشت به سوال قبلی مجاز.' : '، بازگشت به سوال قبلی غیرفعال.') };
+};
+
 function aiSettingsPayload() {
 return { hasKey: AI_STATE.hasKey, keyHint: AI_STATE.hasKey ? AI_STATE.keyHint : '', model: AI_STATE.model, models: AI_MODELS.map(function (m) { return { id: m.id, label: m.label }; }), triggerInstalled: AI_STATE.triggerInstalled, triggerError: AI_STATE.triggerInstalled ? '' : (AI_STATE.triggerError || '') };
 }
@@ -328,7 +408,7 @@ function pubAdminTeam(t) { return { key: t.key, name: t.name, aliases: (t.aliase
 function mockSheetInfo() { return { id: 'mock-sheet-001', url: 'https://docs.google.com/spreadsheets/d/mock-sheet-001/edit', name: 'داده‌های آکادمی شوراکا', source: 'configured', ready: true }; }
 function pubUser() { return { userId: ME.userId, username: ME.username, fullName: ME.fullName || ME.name, name: ME.name, role: ME.role, teams: ME.role === 'admin' ? TEAMS.map(function (t) { return t.key; }) : ME.teams.slice(), status: ME.status || 'active', mustChangePassword: false }; }
 function pubUserRecord(u) { var pr = presenceFor(u); return { userId: u.userId, username: u.username, fullName: u.fullName || u.name, name: u.name, role: u.role, teams: u.role === 'admin' ? TEAMS.map(function (t) { return t.key; }) : (u.teams || []).slice(), status: u.status || 'active', active: u.status !== 'disabled', online: pr.online, mustChangePassword: !!u.mustChangePassword, createdAt: u.createdAt || '', lastLoginAt: u.lastLoginAt || '', lastSeenAt: pr.lastSeenAt || u.lastSeenAt || '' }; }
-function sessionMenus(role) { var m = ['home', 'library', 'progress']; if (role === 'admin' || role === 'team_manager') m.push('reports'); if (role === 'admin') m.push('admin'); return m; }
+function sessionMenus(role) { var m = ['home', 'library', 'progress', 'leaderboard']; if (role === 'admin' || role === 'team_manager') m.push('reports', 'gaps'); if (role === 'admin') m.push('admin'); return m; }
 function itemById(id) { return ITEMS.find(function (x) { return x.id === id; }) || null; }
 function teamByKey(k) { return TEAMS.find(function (t) { return t.key === k; }) || null; }
 function activeQuizzes() {
@@ -585,7 +665,6 @@ return { summary: { count: rows.length, avg: rows.length ? Math.round(total / ro
 }
 
 /* ---------------- API ---------------- */
-var API = {};
 
 function adminChunkHtml() {
   if (typeof window === 'undefined' || typeof window.__ACADEMY_ADMIN_B64__ !== 'string') return '';
@@ -854,10 +933,15 @@ var z = combinedQuiz(itemId, false);
 if (!z) err('برای این محتوا آزمونی تعریف نشده است.');
 var lock = pendingGapForItem(ME.email, itemId);
 if (lock) err(mockGapLockMessage(lock));
-return { itemId: itemId, itemName: z.itemName, passScore: z.passScore, questions: z.questions.map(function (x) { return { q: x.q, options: x.options.slice() }; }) };
+var sess = mockCreateExamSession('lesson', itemId, z.questions);
+var display = mockDisplayQuestions(z.questions, sess.order);
+var out = { itemId: itemId, itemName: z.itemName, passScore: z.passScore, kind: 'lesson', questions: display.map(function (x) { return { q: x.q, options: x.options.slice() }; }) };
+var rules = mockExamRules(sess);
+Object.keys(rules).forEach(function (k) { out[k] = rules[k]; });
+return out;
 };
 
-API.submitQuiz = function (itemId, answers) {
+API.submitQuiz = function (itemId, answers, sessionId) {
 if (!Array.isArray(answers)) err('پاسخ‌ها معتبر نیستند.');
 var it = itemById(itemId);
 if (!it || (ME.role !== 'admin' && ME.teams.indexOf(it.teamKey) === -1)) err('به این محتوا دسترسی ندارید.');
@@ -866,13 +950,14 @@ if (!z) err('آزمون پیدا نشد.');
 var lock = pendingGapForItem(ME.email, itemId);
 if (lock) err(mockGapLockMessage(lock));
 if (answers.length !== z.questions.length) err('تعداد پاسخ‌ها با تعداد سوالات برابر نیست.');
-var correct = 0;
-var cleanAns = z.questions.map(function (x, i) {
-var a = Number(answers[i]);
-var ok = isFinite(a) && Math.floor(a) === a && a >= 0 && a < x.options.length;
-if (ok && a === x.answer) correct++;
-return ok ? a : -1;
-});
+var sid = String(sessionId || '').trim();
+var order;
+if (sid) { var sess = mockLoadExamSession(sid, 'lesson', itemId); order = sess.order; }
+else order = mockIdentityOrder(z.questions);
+var graded = mockGradeExam(z.questions, order, answers);
+var correct = graded.correct;
+var cleanAns = graded.originalClean;
+if (sid) delete EXAM_SESSIONS[sid];
 var score = Math.round((correct / z.questions.length) * 100);
 var passed = score >= z.passScore;
 var tsIso = new Date().toISOString();
@@ -883,9 +968,9 @@ var gapByQ = {};
 created.forEach(function (g) { gapByQ[g.questionIndex] = g; });
 return {
 score: score, passed: passed, correct: correct, total: z.questions.length, passScore: z.passScore,
-review: z.questions.map(function (x, i) {
-  var g = gapByQ[i];
-  return { q: x.q, options: x.options.slice(), correct: x.answer, chosen: cleanAns[i], source: x.source || '', hasSource: !!x.source, gapId: g ? g.gapId : '' };
+review: graded.display.map(function (d, i) {
+  var g = gapByQ[d.origIndex];
+  return { q: d.q, options: d.options.slice(), correct: d.correctDisplay, chosen: graded.chosenDisplay[i], source: d.source, hasSource: !!d.source, gapId: g ? g.gapId : '' };
 }),
 gaps: created.map(function (g) { return mockGapPub(g, true); })
 };
@@ -1000,7 +1085,8 @@ teams: TEAMS.map(pubAdminTeam),
 sheetInfo: mockSheetInfo(),
 roles: ['admin', 'team_manager', 'learner'], me: ME.userId, teamContent: (TEAMS.length ? buildMockTeamContent(TEAMS[0].key) : null),
 globalExams: GLOBAL_EXAMS.map(function (e) { return { examId: e.examId, title: e.title, passScore: e.passScore, startAt: e.startAt, endAt: e.endAt, teamKeys: e.teamKeys.slice(), active: e.active, questionCount: e.questions.length, status: mockGlobalStatus(e, Date.now()) }; }),
-approvedQuestions: mockApprovedQuestions()
+approvedQuestions: mockApprovedQuestions(),
+examSettings: mockExamSettings()
 };
 };
 
@@ -1224,6 +1310,7 @@ settings: aiSettingsPayload(),
 queue: { items: sortedJobs, summary: aiQueueSummary(), cooldownUntil: AI_STATE.cooldownUntil, maxAttempts: 5, maxPending: 10, maxBulk: 200 },
 questions: { items: sortedQs, summary: aiQuestionSummary() },
 missing: buildMockMissing(),
+reminders: mockReminderPayload(),
 questionCountDefault: 5, questionCountMax: 10
 };
 };
@@ -1820,9 +1907,14 @@ if (status === 'upcoming') err('زمان شروع این آزمون کلی هن�
 if (status === 'closed') err('زمان این آزمون کلی تمام شده است.');
 if (status !== 'active') err('این آزمون کلی فعال نیست.');
 if (!e.questions.length) err('سوالی برای این آزمون کلی ثبت نشده است.');
-return { examId: e.examId, itemName: e.title, title: e.title, passScore: e.passScore, endAt: e.endAt, kind: 'global', questions: e.questions.map(function (q) { return { q: q.q, options: q.options.slice() }; }) };
+var sess = mockCreateExamSession('global', e.examId, e.questions);
+var display = mockDisplayQuestions(e.questions, sess.order);
+var out = { examId: e.examId, itemName: e.title, title: e.title, passScore: e.passScore, endAt: e.endAt, kind: 'global', questions: display.map(function (x) { return { q: x.q, options: x.options.slice() }; }) };
+var rules = mockExamRules(sess);
+Object.keys(rules).forEach(function (k) { out[k] = rules[k]; });
+return out;
 };
-API.submitGlobalExam = function (examId, answers) {
+API.submitGlobalExam = function (examId, answers, sessionId) {
 var e = GLOBAL_EXAMS.find(function (x) { return x.examId === String(examId || '').trim(); });
 if (!e) err('آزمون کلی پیدا نشد.');
 if (!mockGlobalAllowed(e, ME)) err('این آزمون برای تیم شما تعریف نشده است.');
@@ -1833,18 +1925,18 @@ if (status !== 'active') err('این آزمون کلی فعال نیست.');
 var qs = e.questions;
 if (qs.length > 10) err('تعداد سوالات هر آزمون حداکثر ۱۰ سوال است.');
 if (!Array.isArray(answers) || answers.length !== qs.length) err('تعداد پاسخ‌ها با تعداد سوالات برابر نیست.');
-var correct = 0;
-var cleanAns = qs.map(function (q, i) {
-var a = Number(answers[i]);
-var ok = isFinite(a) && Math.floor(a) === a && a >= 0 && a < q.options.length;
-if (ok && a === q.answer) correct++;
-return ok ? a : -1;
-});
+var sid = String(sessionId || '').trim();
+var order;
+if (sid) { var sess = mockLoadExamSession(sid, 'global', e.examId); order = sess.order; }
+else order = mockIdentityOrder(qs);
+var graded = mockGradeExam(qs, order, answers);
+var correct = graded.correct;
+if (sid) delete EXAM_SESSIONS[sid];
 var score = Math.round(correct / qs.length * 100);
 var passed = score >= e.passScore;
 var ts = mockNow();
 EXAM_HISTORY.push({ attemptId: mockId('ah-global-'), at: ts, email: ME.email, userId: ME.userId, name: ME.fullName || ME.name, teamKeys: (ME.teams || []).slice(), examType: 'global', examId: e.examId, examTitle: e.title, period: mockPeriod(ts), score: score, passed: passed, passScore: e.passScore, total: qs.length, correct: correct });
-return { examId: e.examId, itemId: e.examId, itemName: e.title, score: score, passed: passed, correct: correct, total: qs.length, passScore: e.passScore, gaps: [], review: qs.map(function (q, i) { return { q: q.q, options: q.options.slice(), correct: q.answer, chosen: cleanAns[i], source: q.source || '', hasSource: !!q.source, gapId: '' }; }) };
+return { examId: e.examId, itemId: e.examId, itemName: e.title, score: score, passed: passed, correct: correct, total: qs.length, passScore: e.passScore, gaps: [], review: graded.display.map(function (d, i) { return { q: d.q, options: d.options.slice(), correct: d.correctDisplay, chosen: graded.chosenDisplay[i], source: d.source, hasSource: !!d.source, gapId: '' }; }) };
 };
 API.getNotifications = function () {
 var items = mockNotifFor(ME).slice(0, 100).map(function (n) { return { id: n.id, title: n.title, body: n.body, type: n.type, refId: n.refId, createdAt: n.createdAt, readAt: n.readAt, read: !!n.readAt }; });
@@ -2062,6 +2154,276 @@ GLOBAL_EXAMS.forEach(function (e) { e.teamKeys = (e.teamKeys || []).filter(funct
 GAPS = GAPS.filter(function (g) { return g.teamKey !== targetKey; });
 TEAM_REVIEWS = TEAM_REVIEWS.filter(function (r) { return r.teamKey !== targetKey; });
 return { ok: true, deletedKey: targetKey, folderKept: true, teams: TEAMS.map(pubAdminTeam), sheetInfo: mockSheetInfo() };
+};
+
+/* ---------------- رتبه‌بندی، ضعف‌های تیمی و یادآوری درس‌ها (نمونه) ---------------- */
+function mockLeaderScore(progress, avgScore, attempts) {
+var p = Math.max(0, Math.min(100, Number(progress) || 0));
+var a = Math.max(0, Math.min(100, Number(avgScore) || 0));
+var t = Math.min(100, Math.max(0, Number(attempts) || 0) * 10);
+return Math.round(p * 0.45 + a * 0.45 + t * 0.10);
+}
+function mockTeamLessons(tk) {
+var team = teamByKey(tk);
+var teamName = team ? team.name : tk;
+var seen = {}, out = [];
+(PATHS[tk] || []).forEach(function (p) {
+if (seen[p.itemId]) return;
+seen[p.itemId] = true;
+var it = itemById(p.itemId);
+var z = QUIZZES[p.itemId];
+var comb = combinedQuiz(p.itemId, false);
+out.push({ teamKey: tk, teamName: teamName, itemId: p.itemId, title: clean(p.title, 200) || (it && it.name) || (z && z.itemName) || p.itemId, hasQuiz: !!comb, passScore: comb ? comb.passScore : 0 });
+});
+Object.keys(QUIZZES).forEach(function (id) {
+if (seen[id]) return;
+var it = itemById(id);
+if (!it || it.teamKey !== tk) return;
+var comb = combinedQuiz(id, false);
+if (!comb) return;
+seen[id] = true;
+out.push({ teamKey: tk, teamName: teamName, itemId: id, title: (it && it.name) || comb.itemName || id, hasQuiz: true, passScore: comb.passScore });
+});
+return out;
+}
+function mockLearningSnapshot(scopeKeys) {
+var scopeSet = {};
+scopeKeys.forEach(function (k) { scopeSet[k] = true; });
+var attemptsByUser = {};
+ATTEMPTS.forEach(function (a) {
+var u = USERS.find(function (x) { return x.email === a.email; });
+var uk = u ? u.username : String(a.email || '').split('@')[0];
+if (!attemptsByUser[uk]) attemptsByUser[uk] = {};
+var prev = attemptsByUser[uk][a.itemId] || { attempts: 0, passed: false, best: 0, last: 0, lastAt: '', lastPassed: false, failed: 0 };
+prev.attempts++;
+var score = Math.max(0, Math.min(100, Number(a.score) || 0));
+if (score > prev.best) prev.best = score;
+if (!prev.lastAt || a.at > prev.lastAt) { prev.lastAt = a.at; prev.last = score; prev.lastPassed = !!a.passed; }
+if (a.passed) prev.passed = true; else prev.failed++;
+attemptsByUser[uk][a.itemId] = prev;
+});
+var learners = [];
+USERS.forEach(function (u) {
+if (u.role !== 'learner' || u.status === 'disabled') return;
+var mine = (u.teams || []).filter(function (tk) { return scopeSet[tk] && teamByKey(tk); });
+if (!mine.length) return;
+var uAtt = attemptsByUser[u.username] || {};
+var uViews = VIEWS[u.email] || {};
+var lessons = [], byTeam = {};
+mine.forEach(function (tk) {
+var bt = byTeam[tk] || { teamKey: tk, teamName: (teamByKey(tk) || {}).name || tk, lessons: [], total: 0, done: 0, attempts: 0, passedLessons: 0, attempted: 0, sumBest: 0, failedAttempts: 0, lowScoreCount: 0, undoneCount: 0 };
+mockTeamLessons(tk).forEach(function (l) {
+var au = uAtt[l.itemId] || null;
+var viewedAt = uViews[l.itemId] || '';
+var viewed = !!viewedAt;
+var attemptsCount = au ? au.attempts : 0;
+var passed = !!(au && au.passed);
+var hasQuiz = !!l.hasQuiz;
+var done = false, status = 'todo';
+if (hasQuiz) { done = passed; if (passed) status = 'done'; else if (attemptsCount > 0) status = 'failed'; else if (viewed) status = 'in_progress'; }
+else { done = viewed; status = viewed ? 'done' : 'todo'; }
+var bestScore = au ? au.best : 0;
+var lastScore = au ? au.last : 0;
+var st = { itemId: l.itemId, title: l.title, teamKey: tk, teamName: l.teamName, hasQuiz: hasQuiz, passScore: l.passScore, viewed: viewed, lastViewedAt: viewedAt, attemptsCount: attemptsCount, passed: passed, bestScore: bestScore, lastScore: lastScore, lastPassed: !!(au && au.lastPassed), lastAt: au ? (au.lastAt || '') : '', failedAttempts: au ? au.failed : 0, lowScore: hasQuiz && attemptsCount > 0 && !passed && bestScore < l.passScore, status: status, done: done };
+lessons.push(st); bt.lessons.push(st);
+bt.total++; if (done) bt.done++; else bt.undoneCount++;
+if (passed) bt.passedLessons++;
+bt.attempts += attemptsCount;
+if (attemptsCount > 0) { bt.attempted++; bt.sumBest += bestScore; }
+bt.failedAttempts += st.failedAttempts;
+if (st.lowScore) bt.lowScoreCount++;
+});
+byTeam[tk] = bt;
+});
+var total = lessons.length, done = lessons.filter(function (l) { return l.done; }).length;
+var attempted = lessons.filter(function (l) { return l.attemptsCount > 0; });
+var avgScore = attempted.length ? Math.round(attempted.reduce(function (s, l) { return s + l.bestScore; }, 0) / attempted.length) : 0;
+var lastActivity = '';
+lessons.forEach(function (l) { if (l.lastViewedAt > lastActivity) lastActivity = l.lastViewedAt; if (l.lastAt > lastActivity) lastActivity = l.lastAt; });
+learners.push({
+userId: u.userId, username: u.username, email: u.email, fullName: u.fullName || u.name || u.username, active: true,
+teamKeys: mine.slice(), teamNames: mine.map(function (tk) { return (teamByKey(tk) || {}).name || tk; }),
+lessons: lessons, byTeam: byTeam, total: total, doneCount: done, undoneCount: total - done,
+progress: total ? Math.round((done / total) * 100) : 0, avgScore: avgScore,
+attempts: lessons.reduce(function (s, l) { return s + l.attemptsCount; }, 0),
+passedLessons: lessons.filter(function (l) { return l.passed; }).length,
+failedAttempts: lessons.reduce(function (s, l) { return s + l.failedAttempts; }, 0),
+lowScoreCount: lessons.filter(function (l) { return l.lowScore; }).length, lastActivity: lastActivity
+});
+});
+return { learners: learners };
+}
+API.getLeaderboard = function (options) {
+options = options && typeof options === 'object' ? options : {};
+var allowed = myTeams().map(function (t) { return t.key; });
+if (!allowed.length) err('به هیچ تیمی دسترسی ندارید.');
+var rawKey = String(options.teamKey || 'all').trim() || 'all';
+var selected = 'all';
+if (rawKey !== 'all') { if (allowed.indexOf(rawKey) === -1) err('به این تیم دسترسی ندارید.'); selected = rawKey; }
+if (ME.role === 'learner' && selected !== 'all') err('کارشناس فقط رتبه خود و هم‌تیمی‌هایش را می‌بیند.');
+var teamOptions = allowed.map(function (k) { var t = teamByKey(k); return { key: k, name: t ? t.name : k }; });
+var everyone = mockLearningSnapshot(allowed).learners.map(function (l) {
+return { userId: l.userId, username: l.username, fullName: l.fullName, teamKeys: l.teamKeys.slice(), teamNames: l.teamNames.slice(), progress: l.progress, avgScore: l.avgScore, attempts: l.attempts, doneCount: l.doneCount, total: l.total, passedLessons: l.passedLessons, score: mockLeaderScore(l.progress, l.avgScore, l.attempts), lastActivity: l.lastActivity };
+});
+everyone.sort(function (a, b) { return (b.score - a.score) || (b.avgScore - a.avgScore) || (b.attempts - a.attempts) || (b.progress - a.progress) || String(a.fullName).localeCompare(String(b.fullName), 'fa'); });
+everyone.forEach(function (r, i) { r.rank = i + 1; });
+var scoreNote = 'امتیاز = ۴۵٪ درصد پیشرفت + ۴۵٪ میانگین بهترین نمره آزمون‌ها + ۱۰٪ تلاش (تا ۱۰ آزمون).';
+if (ME.role === 'learner') {
+var idx = everyone.findIndex(function (r) { return r.userId === ME.userId; });
+var me = null, rows = [];
+if (idx >= 0) {
+me = everyone[idx];
+var total = everyone.length, win = Math.min(5, total);
+var start = Math.max(0, idx - 2);
+if (start + win > total) start = Math.max(0, total - win);
+rows = everyone.slice(start, start + win).map(function (r) { var c = JSON.parse(JSON.stringify(r)); c.isMe = r.userId === me.userId; return c; });
+}
+return { mode: 'window', me: me, rows: rows, total: everyone.length, teamOptions: teamOptions, selectedTeam: 'all', scoreNote: scoreNote, formula: { progressWeight: 45, scoreWeight: 45, attemptWeight: 10, attemptCap: 10 }, generatedAt: new Date().toISOString() };
+}
+var filtered = selected === 'all' ? everyone.slice() : everyone.filter(function (r) { return r.teamKeys.indexOf(selected) !== -1; });
+filtered.forEach(function (r, i) { r.rank = i + 1; });
+var snap = mockLearningSnapshot(allowed);
+var teamList = selected === 'all' ? allowed : [selected];
+var teamRows = teamList.map(function (tk) {
+var members = snap.learners.filter(function (l) { return l.teamKeys.indexOf(tk) !== -1; });
+var sumP = 0, sumA = 0, att = 0;
+members.forEach(function (l) {
+var bt = l.byTeam[tk] || { total: 0, done: 0, attempted: 0, sumBest: 0, attempts: 0 };
+sumP += bt.total ? Math.round((bt.done / bt.total) * 100) : 0;
+sumA += bt.attempted ? Math.round(bt.sumBest / bt.attempted) : 0;
+att += bt.attempts;
+});
+var n = members.length;
+var progress = n ? Math.round(sumP / n) : 0, avgScore = n ? Math.round(sumA / n) : 0;
+var attemptScore = n ? Math.min(100, Math.round((att / n) * 10)) : 0;
+var t = teamByKey(tk);
+return { key: tk, name: t ? t.name : tk, members: n, progress: progress, avgScore: avgScore, attempts: att, score: Math.round(progress * 0.45 + avgScore * 0.45 + attemptScore * 0.10) };
+});
+teamRows.sort(function (a, b) { return (b.score - a.score) || (b.avgScore - a.avgScore) || (b.progress - a.progress) || String(a.name).localeCompare(String(b.name), 'fa'); });
+teamRows.forEach(function (t, i) { t.rank = i + 1; });
+return { mode: 'table', rows: filtered, teams: teamRows, summary: { experts: filtered.length, teams: teamRows.length, avgProgress: filtered.length ? Math.round(filtered.reduce(function (s, r) { return s + r.progress; }, 0) / filtered.length) : 0, avgScore: filtered.length ? Math.round(filtered.reduce(function (s, r) { return s + r.avgScore; }, 0) / filtered.length) : 0, topExpert: filtered[0] ? filtered[0].fullName : '', topTeam: teamRows[0] ? teamRows[0].name : '' }, total: everyone.length, teamOptions: teamOptions, selectedTeam: selected, scoreNote: scoreNote, formula: { progressWeight: 45, scoreWeight: 45, attemptWeight: 10, attemptCap: 10 }, generatedAt: new Date().toISOString() };
+};
+API.getTeamGaps = function (options) {
+canReport();
+options = options && typeof options === 'object' ? options : {};
+var allowed = myTeams().map(function (t) { return t.key; });
+var rawKey = String(options.teamKey || 'all').trim() || 'all';
+var selected = 'all';
+if (rawKey !== 'all') { if (allowed.indexOf(rawKey) === -1) err('به این تیم دسترسی ندارید.'); selected = rawKey; }
+var scopeTeams = selected === 'all' ? allowed : [selected];
+var snap = mockLearningSnapshot(scopeTeams);
+var label = function (s, hasQuiz) { if (s === 'todo') return 'شروع‌نشده'; if (s === 'in_progress') return 'نصفه (بدون آزمون)'; if (s === 'failed') return 'قبول‌نشده / نمره پایین'; if (s === 'done') return hasQuiz ? 'قبول‌شده' : 'دیده‌شده'; return s; };
+var lessonMap = {}, expertRows = [];
+snap.learners.forEach(function (l) {
+var myLessons = [];
+l.lessons.forEach(function (st) {
+var key = st.teamKey + '|' + st.itemId;
+var agg = lessonMap[key];
+if (!agg) agg = lessonMap[key] = { key: key, itemId: st.itemId, title: st.title, teamKey: st.teamKey, teamName: st.teamName, hasQuiz: st.hasQuiz, passScore: st.passScore, assignedCount: 0, doneCount: 0, undoneCount: 0, failedAttempts: 0, lowScoreCount: 0, attemptedCount: 0, sumBest: 0, weakExperts: [] };
+agg.assignedCount++; if (st.done) agg.doneCount++; else agg.undoneCount++;
+agg.failedAttempts += st.failedAttempts; if (st.lowScore) agg.lowScoreCount++;
+if (st.attemptsCount > 0) { agg.attemptedCount++; agg.sumBest += st.bestScore; }
+if (st.status !== 'done') agg.weakExperts.push({ userId: l.userId, fullName: l.fullName, username: l.username, status: st.status, reason: label(st.status, st.hasQuiz), attemptsCount: st.attemptsCount, bestScore: st.bestScore, passScore: st.passScore, lastAt: st.lastAt || st.lastViewedAt || '' });
+myLessons.push({ itemId: st.itemId, title: st.title, teamKey: st.teamKey, teamName: st.teamName, hasQuiz: st.hasQuiz, passScore: st.passScore, viewed: st.viewed, status: st.status, reason: label(st.status, st.hasQuiz), done: st.done, attemptsCount: st.attemptsCount, passed: st.passed, bestScore: st.bestScore, lastScore: st.lastScore, failedAttempts: st.failedAttempts, lowScore: st.lowScore, lastAt: st.lastAt || st.lastViewedAt || '' });
+});
+var order = { todo: 0, in_progress: 1, failed: 2, done: 3 };
+myLessons.sort(function (a, b) { return (order[a.status] - order[b.status]) || (b.failedAttempts - a.failedAttempts) || (a.bestScore - b.bestScore) || String(a.title).localeCompare(String(b.title), 'fa'); });
+var weakLessons = myLessons.filter(function (x) { return x.status !== 'done'; });
+var undoneCount = weakLessons.filter(function (x) { return x.status === 'todo' || x.status === 'in_progress'; }).length;
+var issueScore = undoneCount * 3 + l.failedAttempts + l.lowScoreCount * 2;
+expertRows.push({ userId: l.userId, username: l.username, fullName: l.fullName, teamKeys: l.teamKeys.slice(), teamNames: l.teamNames.slice(), progress: l.progress, avgScore: l.avgScore, attempts: l.attempts, doneCount: l.doneCount, total: l.total, undoneCount: undoneCount, lowScoreCount: l.lowScoreCount, failedAttempts: l.failedAttempts, weakCount: weakLessons.length, issueScore: issueScore, lastActivity: l.lastActivity, lessons: myLessons });
+});
+expertRows.sort(function (a, b) { return (b.issueScore - a.issueScore) || (a.progress - b.progress) || (a.avgScore - b.avgScore) || String(a.fullName).localeCompare(String(b.fullName), 'fa'); });
+var weakLessonList = Object.keys(lessonMap).map(function (k) {
+var agg = lessonMap[k];
+agg.avgScore = agg.attemptedCount ? Math.round(agg.sumBest / agg.attemptedCount) : 0;
+agg.weakCount = agg.weakExperts.length;
+agg.issueScore = agg.undoneCount * 3 + agg.failedAttempts + agg.lowScoreCount * 2;
+delete agg.sumBest; delete agg.attemptedCount;
+return agg;
+}).filter(function (l) { return l.issueScore > 0; }).sort(function (a, b) { return (b.issueScore - a.issueScore) || (a.avgScore - b.avgScore) || (b.undoneCount - a.undoneCount) || String(a.title).localeCompare(String(b.title), 'fa'); });
+var teamRows = scopeTeams.map(function (tk) {
+var members = snap.learners.filter(function (l) { return l.teamKeys.indexOf(tk) !== -1; });
+var sumP = 0, sumA = 0, att = 0, undone = 0, failed = 0, low = 0, lessonsCount = 0;
+members.forEach(function (l) {
+var bt = l.byTeam[tk] || { total: 0, done: 0, attempted: 0, sumBest: 0, attempts: 0, failedAttempts: 0, lowScoreCount: 0, undoneCount: 0 };
+sumP += bt.total ? Math.round((bt.done / bt.total) * 100) : 0;
+sumA += bt.attempted ? Math.round(bt.sumBest / bt.attempted) : 0;
+att += bt.attempts; undone += bt.undoneCount; failed += bt.failedAttempts; low += bt.lowScoreCount;
+if (bt.total > lessonsCount) lessonsCount = bt.total;
+});
+var n = members.length;
+var weakCount = weakLessonList.filter(function (l) { return l.teamKey === tk; }).length;
+var t = teamByKey(tk);
+return { key: tk, name: t ? t.name : tk, members: n, lessonsCount: lessonsCount, progress: n ? Math.round(sumP / n) : 0, avgScore: n ? Math.round(sumA / n) : 0, attempts: att, undoneCount: undone, failedAttempts: failed, lowScoreCount: low, weakLessonsCount: weakCount, issueScore: undone * 3 + failed + low * 2 };
+});
+teamRows.sort(function (a, b) { return (b.issueScore - a.issueScore) || (a.progress - b.progress) || String(a.name).localeCompare(String(b.name), 'fa'); });
+return { selectedTeam: selected, teamOptions: allowed.map(function (k) { var t = teamByKey(k); return { key: k, name: t ? t.name : k }; }), summary: { teams: teamRows.length, experts: expertRows.length, weakLessons: weakLessonList.length, undoneLessons: expertRows.reduce(function (s, e) { return s + e.undoneCount; }, 0), lowScores: expertRows.reduce(function (s, e) { return s + e.lowScoreCount; }, 0), failedAttempts: expertRows.reduce(function (s, e) { return s + e.failedAttempts; }, 0), needsAttention: expertRows.filter(function (e) { return e.issueScore > 0; }).length }, teams: teamRows, lessons: weakLessonList.slice(0, 150), totalWeakLessons: weakLessonList.length, experts: expertRows, totalExperts: expertRows.length, truncatedExperts: false, generatedAt: new Date().toISOString() };
+};
+
+var REMINDER_STATE = { enabled: true, intervalDays: 3, useGemini: false, triggerInstalled: true, lastRunAt: '', lastRunSummary: null };
+function mockReminderIsType(t) { return t === 'lesson_reminder' || String(t || '').indexOf('reminder_') === 0; }
+function mockReminderReasonFromType(t) { if (t === 'reminder_in_progress') return 'in_progress'; if (t === 'reminder_not_passed') return 'not_passed'; return 'not_started'; }
+function mockReminderReasonLabel(r) { if (r === 'in_progress') return 'درس نصفه مانده (آزمون نداده)'; if (r === 'not_passed') return 'آزمون را قبول نشده'; return 'درس را شروع نکرده'; }
+function mockReminderTypeForReason(r) { if (r === 'in_progress') return 'reminder_in_progress'; if (r === 'not_passed') return 'reminder_not_passed'; return 'reminder_not_started'; }
+function mockReminderSettingsPayload() {
+return { enabled: !!REMINDER_STATE.enabled, intervalDays: Number(REMINDER_STATE.intervalDays) || 3, useGemini: !!REMINDER_STATE.useGemini, geminiAvailable: !!AI_STATE.hasKey, maxPerRun: 100, triggerSchedule: 'هر روز ساعت ۹ صبح' };
+}
+function mockReminderPayload() {
+var all = NOTIFICATIONS.filter(function (n) { return mockReminderIsType(n.type); }).slice().sort(function (a, b) { return String(b.createdAt).localeCompare(String(a.createdAt)); });
+var now = Date.now();
+var history = all.slice(0, 50).map(function (n) {
+var reason = mockReminderReasonFromType(n.type);
+var parts = String(n.refId || '').split('|');
+return { id: n.id, userId: n.userId, username: String(n.email || '').split('@')[0], fullName: n.fullName, title: n.title, body: n.body, type: n.type, reason: reason, reasonLabel: mockReminderReasonLabel(reason), lessonId: parts.length > 1 ? parts.slice(1).join('|') : '', createdAt: n.createdAt, readAt: n.readAt, read: !!n.readAt };
+});
+return { settings: mockReminderSettingsPayload(), history: history, totalHistory: all.length, summary: { total: all.length, sentLast7Days: all.filter(function (n) { var t = Date.parse(n.createdAt); return isFinite(t) && t >= now - 7 * 86400000; }).length, unread: all.filter(function (n) { return !n.readAt; }).length, lastSentAt: all[0] ? all[0].createdAt : '' }, triggerInstalled: !!REMINDER_STATE.triggerInstalled, triggerError: '', lastRunAt: REMINDER_STATE.lastRunAt || '', lastRunSummary: REMINDER_STATE.lastRunSummary || null };
+}
+API.saveReminderSettings = function (payload) {
+isAdmin();
+payload = payload || {};
+var rawDays = payload.intervalDays === undefined || payload.intervalDays === null || payload.intervalDays === '' ? (Number(REMINDER_STATE.intervalDays) || 3) : Number(payload.intervalDays);
+if (!isFinite(rawDays) || Math.floor(rawDays) !== rawDays || rawDays < 1 || rawDays > 30) err('فاصله یادآوری باید عددی بین ۱ تا ۳۰ روز باشد.');
+function b(v, d) { if (v === undefined || v === null) return d; return v === true || v === 1 || v === '1' || v === 'true' || v === 'on'; }
+REMINDER_STATE.enabled = b(payload.enabled, REMINDER_STATE.enabled);
+REMINDER_STATE.intervalDays = rawDays;
+REMINDER_STATE.useGemini = b(payload.useGemini, REMINDER_STATE.useGemini);
+return { ok: true, settings: mockReminderSettingsPayload(), message: 'تنظیمات یادآوری ذخیره شد: ' + (REMINDER_STATE.enabled ? 'روشن' : 'خاموش') + '، حداکثر یک یادآوری برای هر کارشناس و درس در هر ' + rawDays + ' روز، متن ' + (REMINDER_STATE.useGemini ? 'با Gemini (در نبود کلید خطا: متن آماده)' : 'آماده') + '.' };
+};
+API.installReminderTrigger = function () {
+isAdmin();
+REMINDER_STATE.triggerInstalled = true;
+return { ok: true, reminders: mockReminderPayload(), message: 'زمان‌بند یادآوری درس‌ها ساخته شد (هر روز ساعت ۹ صبح).' };
+};
+API.runLessonRemindersNow = function () {
+isAdmin();
+if (!REMINDER_STATE.enabled) return { ok: true, processed: false, sent: 0, reason: 'disabled', message: 'یادآوری خودکار خاموش است. مدیر می‌تواند آن را از پنل مدیریت روشن کند.' };
+var now = Date.now(), nowIso = new Date(now).toISOString();
+var snap = mockLearningSnapshot(TEAMS.map(function (t) { return t.key; }));
+var lastByRef = {};
+NOTIFICATIONS.forEach(function (n) { if (!mockReminderIsType(n.type)) return; var t = Date.parse(n.createdAt); if (!isFinite(t)) return; var ref = String(n.refId || ''); if (!ref) return; if (!lastByRef[ref] || t > lastByRef[ref]) lastByRef[ref] = t; });
+var cutoff = now - (Number(REMINDER_STATE.intervalDays) || 3) * 86400000;
+var candidates = [];
+snap.learners.forEach(function (l) { l.lessons.forEach(function (st) { if (st.done) return; var reason = st.hasQuiz ? (st.status === 'failed' ? 'not_passed' : (st.status === 'in_progress' ? 'in_progress' : 'not_started')) : (st.viewed ? '' : 'not_started'); if (reason) candidates.push({ learner: l, lesson: st, reason: reason }); }); });
+var sent = 0, skippedRepeat = 0, skippedCap = 0, geminiUsed = 0;
+var canGemini = REMINDER_STATE.useGemini && AI_STATE.hasKey;
+candidates.forEach(function (c) {
+var refId = (c.learner.username + '|' + c.lesson.itemId).slice(0, 80);
+if (lastByRef[refId] && lastByRef[refId] > cutoff) { skippedRepeat++; return; }
+if (sent >= 100) { skippedCap++; return; }
+var title = 'یادآوری درس: ' + c.lesson.title;
+var body;
+if (c.reason === 'in_progress') body = 'سلام ' + c.learner.fullName + '، درس «' + c.lesson.title + '» را نصفه گذاشتی و هنوز آزمونش را ندادی. یک سر بزن و تمامش کن.';
+else if (c.reason === 'not_passed') body = 'سلام ' + c.learner.fullName + '، درس «' + c.lesson.title + '» را هنوز قبول نشدی. یک بار دیگر امتحان بده و تمامش کن.';
+else body = 'سلام ' + c.learner.fullName + '، درس «' + c.lesson.title + '» را هنوز شروع نکردی. یک سر بزن و تمامش کن.';
+if (canGemini) { body = 'سلام ' + c.learner.fullName + '، یادت نره درس «' + c.lesson.title + '» رو کامل کنی؛ منتظرت هستیم.'; geminiUsed++; }
+NOTIFICATIONS.push({ id: mockId('ntf-'), userId: c.learner.userId, email: c.learner.email, fullName: c.learner.fullName, title: title, body: body, type: mockReminderTypeForReason(c.reason), refId: refId, createdBy: 'system', createdAt: nowIso, readAt: '' });
+lastByRef[refId] = now;
+sent++;
+});
+var summary = { runAt: nowIso, by: 'admin', candidates: candidates.length, sent: sent, skippedRepeat: skippedRepeat, skippedCap: skippedCap, geminiEnabled: !!canGemini, geminiUsed: geminiUsed, geminiFallbacks: 0, intervalDays: REMINDER_STATE.intervalDays };
+REMINDER_STATE.lastRunAt = nowIso; REMINDER_STATE.lastRunSummary = summary;
+return { ok: true, processed: sent > 0, reason: sent ? 'sent' : 'nothing', sent: sent, skippedRepeat: skippedRepeat, skippedCap: skippedCap, candidates: candidates.length, geminiUsed: geminiUsed, geminiFallbacks: 0, runAt: nowIso, summary: summary, message: sent ? (sent + ' یادآوری برای ' + candidates.length + ' مورد بررسی‌شده ساخته شد' + (skippedRepeat ? ' و ' + skippedRepeat + ' مورد به‌خاطر ضدتکرار رد شد' : '') + '.') : (candidates.length ? 'همه موارد معتبر قبلاً یادآوری شده‌اند (ضدتکرار).' : 'موردی برای یادآوری نیست.') };
 };
 
 /* ---------------- احراز هویت پیش‌نمایش ---------------- */

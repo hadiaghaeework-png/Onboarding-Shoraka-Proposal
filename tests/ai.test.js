@@ -713,7 +713,7 @@ test('تأیید مدیر: سوال در انتظار و ردشده در آزم�
 
   const mixAfter = env.ctx.getQuiz('aiMix00001');
   assert.equal(mixAfter.questions.length, 5);
-  assert.equal(mixAfter.questions[4].q, String(mixQs[0][3]));
+  assert.ok(mixAfter.questions.some(function (q) { return q.q === String(mixQs[0][3]); }), 'سوال تأییدشده در آزمون است (ترتیب تصادفی)');
   assert.equal(JSON.stringify(mixAfter).indexOf(String(mixQs[1][3])), -1, 'سوال در انتظار در آزمون ترکیبی نیست');
   const passMix = env.ctx.submitQuiz('aiMix00001', [0, 1, 2, 3, 0]);
   assert.equal(passMix.total, 5);
@@ -766,7 +766,7 @@ test('تأیید مدیر: سوال در انتظار و ردشده در آزم�
   assert.equal(mlmFinal.questions[0].q, String(mlmQs[1][3]));
   const mixFinal = env.ctx.getQuiz('aiMix00001');
   assert.equal(mixFinal.questions.length, 5);
-  assert.equal(mixFinal.questions[4].q, String(mixQs[1][3]));
+  assert.ok(mixFinal.questions.some(function (q) { return q.q === String(mixQs[1][3]); }), 'سوال تأییدشده در آزمون است (ترتیب تصادفی)');
   assert.equal(JSON.stringify(mixFinal).indexOf(String(mixQs[0][3])), -1, 'سوال ردشده از آزمون حذف شد');
 
   // لغو تأیید: سوال به انتظار برمی‌گردد و از آزمون می‌رود
@@ -829,7 +829,7 @@ test('ویرایش سوال توسط مدیر: اعتبارسنجی سخت‌گ�
   const quiz = env.ctx.getQuiz('mlmText0001');
   assert.equal(quiz.questions.length, 1);
   assert.equal(quiz.questions[0].q, 'متن ویرایش‌شده سوال؟');
-  assert.deepEqual(Array.from(quiz.questions[0].options), ['یک', 'دو', 'سه', 'چهار']);
+  assert.deepEqual(Array.from(quiz.questions[0].options).sort(), ['یک', 'دو', 'سه', 'چهار'].sort(), 'گزینه‌ها تصادفی نمایش داده می‌شوند');
   const sub = env.ctx.submitQuiz('mlmText0001', [3]);
   assert.equal(sub.correct, 1);
   assert.equal(sub.review[0].correct, 3);
@@ -846,25 +846,26 @@ test('ویرایش سوال توسط مدیر: اعتبارسنجی سخت‌گ�
 
 test('زمان‌بند خودکار: setupAcademy و دکمه مدیر آن را یک بار می‌سازند و تکرار نمی‌شود', function () {
   const env = aiWorld();
-  assert.equal(env.state.triggers.length, 1);
-  assert.equal(env.state.triggers[0].handler, 'processAiQueue');
-  assert.equal(env.state.triggers[0].minutes, 5);
+  function aiTriggers() { return env.state.triggers.filter(function (t) { return t.handler === 'processAiQueue'; }); }
+  assert.equal(aiTriggers().length, 1);
+  assert.equal(aiTriggers()[0].minutes, 5);
   assert.equal(env.ctx.getAiData().settings.triggerInstalled, true);
+  assert.equal(env.state.triggers.filter(function (t) { return t.handler === 'processLessonReminders'; }).length, 1, 'زمان‌بند یادآوری هم ساخته می‌شود');
 
   const again = env.ctx.setupAcademy();
   assert.equal(again.ok, true);
   assert.equal(again.aiTrigger, true);
-  assert.equal(env.state.triggers.length, 1, 'زمان‌بند تکراری ساخته نمی‌شود');
+  assert.equal(aiTriggers().length, 1, 'زمان‌بند تکراری ساخته نمی‌شود');
   assert.equal(env.ctx.ensureAiTrigger_(), true);
-  assert.equal(env.state.triggers.length, 1);
+  assert.equal(aiTriggers().length, 1);
 
-  env.state.triggers.length = 0;
+  env.state.triggers = env.state.triggers.filter(function (t) { return t.handler !== 'processAiQueue'; });
   assert.equal(env.ctx.getAiData().settings.triggerInstalled, false);
   const installed = env.ctx.installAiTrigger();
   assert.equal(installed.settings.triggerInstalled, true);
-  assert.equal(env.state.triggers.length, 1);
-  assert.equal(env.state.triggers[0].handler, 'processAiQueue');
-  assert.equal(env.state.triggers[0].minutes, 5);
+  assert.equal(aiTriggers().length, 1);
+  assert.equal(aiTriggers()[0].handler, 'processAiQueue');
+  assert.equal(aiTriggers()[0].minutes, 5);
   env.ctx.installAiTrigger();
-  assert.equal(env.state.triggers.length, 1);
+  assert.equal(aiTriggers().length, 1);
 });

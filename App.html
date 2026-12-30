@@ -7,6 +7,7 @@ var state = {
   activeTeam: null, folderStack: [], page: 1, pageTokens: [''], nextToken: '',
   items: [], libraryReq: 0, searchTimer: null, typeFilter: 'all', libraryCache: {},
   quiz: null, quizTimer: null, focusBeforeQuiz: null, gapModal: null,
+  leaderboard: null, leaderboardTeam: 'all', gaps: null, gapsTeam: 'all',
   reports: null, reportsTeam: 'all', reportsRange: 'all', reportGapStatus: 'all',
   admin: null, adminTab: 'quizzes', adminLoaded: false,
   notifications: null, notifOpen: false,
@@ -18,6 +19,8 @@ var VIEW_META = {
   home: { title: 'خانه', sub: 'خلاصه مسیر یادگیری شما' },
   library: { title: 'کتابخانه', sub: 'محتوای آموزشی تیم‌ها' },
   progress: { title: 'پیشرفت من', sub: 'نتیجه آزمون‌ها و مسیر یادگیری' },
+  leaderboard: { title: 'رتبه‌بندی', sub: 'امتیاز و رتبه بر اساس پیشرفت، نمره و تلاش' },
+  gaps: { title: 'ضعف‌های تیمی', sub: 'درس‌های انجام‌نشده، نمره پایین و تلاش ناموفق' },
   reports: { title: 'گزارش‌ها', sub: 'وضعیت یادگیری کاربران' },
   admin: { title: 'مدیریت', sub: 'آزمون، کاربر، مسیر و محتوا' }
 };
@@ -252,6 +255,7 @@ function setView(name) {
   var role = state.boot.user.role;
   if (name === 'admin' && role !== 'admin') return;
   if (name === 'reports' && ['admin', 'team_manager'].indexOf(role) === -1) return;
+  if (name === 'gaps' && ['admin', 'team_manager'].indexOf(role) === -1) return;
   if (!VIEW_META[name]) name = 'home';
   state.view = name;
 
@@ -271,6 +275,8 @@ function setView(name) {
   if (name === 'home') loadHome();
   else if (name === 'library') showTeamPicker();
   else if (name === 'progress') loadProgress();
+  else if (name === 'leaderboard') loadLeaderboard(state.leaderboardTeam || 'all');
+  else if (name === 'gaps') loadTeamGaps(state.gapsTeam || 'all');
   else if (name === 'reports') {
     var goReports = function () { loadReports(state.reportsTeam || 'all', state.reportsRange || 'all'); };
     if (typeof loadReports === 'function') goReports();
@@ -913,15 +919,49 @@ function onGapMark(gapId) {
 /* ---------------- آزمون ---------------- */
 function startTimer() {
   stopTimer();
-  state.quizTimer = setInterval(function () {
+  var quiz = state.quiz;
+  if (!quiz) return;
+  var el = $('quizTimer');
+  var text = $('quizTimerText');
+  function tick() {
     if (!state.quiz) return;
-    var t = $('quizTimerText');
-    if (t) t.textContent = faDuration((Date.now() - state.quiz.startedAt) / 1000);
-  }, 500);
+    var q = state.quiz;
+    if (q.deadlineMs) {
+      var rem = Math.max(0, Math.ceil((q.deadlineMs - Date.now()) / 1000));
+      if (text) text.textContent = faDuration(rem);
+      if (el) el.setAttribute('aria-label', 'زمان باقی‌مانده ' + faDuration(rem));
+      if (rem <= 0 && !q.finished && !q.submitting && !q.expired && !q.loading) autoSubmitQuiz();
+    } else {
+      if (text) text.textContent = faDuration((Date.now() - (q.startedAt || Date.now())) / 1000);
+      if (el) el.setAttribute('aria-label', 'زمان سپری‌شده');
+    }
+  }
+  tick();
+  state.quizTimer = setInterval(tick, 500);
 }
 
 function stopTimer() {
   if (state.quizTimer) { clearInterval(state.quizTimer); state.quizTimer = null; }
+}
+
+function autoSubmitQuiz() {
+  var quiz = state.quiz;
+  if (!quiz || quiz.finished || quiz.submitting || quiz.loading) return;
+  quiz.expired = true;
+  quiz.confirmSubmit = false;
+  stopTimer();
+  showToast('زمان آزمون تمام شد؛ پاسخ‌ها به‌صورت خودکار ثبت می‌شوند.');
+  submitQuizAnswers(true);
+}
+
+function quizDeadlineMs_(q) {
+  if (!q) return 0;
+  if (q.untimed) return 0;
+  if (q.deadline) {
+    var t = Date.parse(q.deadline);
+    return isFinite(t) ? t : 0;
+  }
+  return Number(q.timeLimitMinutes) > 0 ? Date.now() + Number(q.timeLimitMinutes) * 60000 : 0;
 }
 
 function openQuiz(id) {
@@ -932,6 +972,7 @@ function openQuiz(id) {
   document.body.style.overflow = 'hidden';
   $('quizTitle').textContent = 'آزمون';
   $('quizTimerText').textContent = '۰۰:۰۰';
+  if ($('quizTimer')) $('quizTimer').setAttribute('aria-label', 'زمان باقی‌مانده');
   $('quizFoot').hidden = true;
   $('quizBody').innerHTML = '<div class="sk sk-card" style="height:70px"></div><div class="sk sk-card" style="height:220px"></div>';
   state.quiz = { id: id, kind: 'lesson', loading: true, data: null };
@@ -942,7 +983,8 @@ function openQuiz(id) {
     state.quiz = {
       id: id, kind: 'lesson', loading: false, data: q, index: 0,
       answers: q.questions.map(function () { return -1; }),
-      startedAt: Date.now(), finished: false, submitting: false, confirmSubmit: false, review: null
+      startedAt: Date.now(), deadlineMs: quizDeadlineMs_(q), expired: false,
+      finished: false, submitting: false, confirmSubmit: false, review: null
     };
     $('quizTitle').textContent = q.itemName;
     startTimer();
@@ -971,18 +1013,23 @@ function renderQuestion() {
       return '<label class="opt-card"><input type="radio" name="quizOpt" value="' + j + '"' + (quiz.answers[quiz.index] === j ? ' checked' : '') + '>' +
         '<span class="dot">' + faNum(j + 1) + '</span><span class="opt-text">' + esc(o) + '</span></label>';
     }).join('') + '</div>' +
-    (quiz.confirmSubmit ? '<div class="confirm-bar">به ' + faNum(total - answered) + ' سوال پاسخ نداده‌اید. برای ثبت نهایی دوباره «ثبت نهایی پاسخ‌ها» را بزنید.</div>' : '');
+    (quiz.expired ? '<div class="confirm-bar">زمان آزمون تمام شد. پاسخ‌ها به‌صورت خودکار ثبت می‌شوند؛ اگر ثبت انجام نشد دکمه «ثبت دوباره پاسخ‌ها» را بزنید.</div>' :
+      (quiz.confirmSubmit ? '<div class="confirm-bar">به ' + faNum(total - answered) + ' سوال پاسخ نداده‌اید. برای ثبت نهایی دوباره «ثبت نهایی پاسخ‌ها» را بزنید.</div>' : ''));
 
   var bar = $('qBar');
   if (bar) bar.style.width = pct + '%';
 
   var isLast = quiz.index === total - 1;
+  var canBack = quiz.data.allowBack !== false;
   $('quizFoot').hidden = false;
   $('quizFoot').innerHTML =
-    '<button type="button" class="btn btn-soft" data-qact="prev"' + (quiz.index === 0 ? ' disabled' : '') + '>قبلی</button>' +
-    (isLast
-      ? '<button type="button" class="btn btn-primary" data-qact="submit"' + (quiz.submitting ? ' disabled' : '') + '>' + (quiz.confirmSubmit ? 'ثبت نهایی پاسخ‌ها' : 'ثبت پاسخ‌ها') + '</button>'
-      : '<button type="button" class="btn btn-primary" data-qact="next">سوال بعدی</button>');
+    (quiz.expired
+      ? '<button type="button" class="btn btn-soft" data-qact="close">بستن</button>' +
+        '<button type="button" class="btn btn-primary" data-qact="submit"' + (quiz.submitting ? ' disabled' : '') + '>ثبت دوباره پاسخ‌ها</button>'
+      : ((canBack ? '<button type="button" class="btn btn-soft" data-qact="prev"' + (quiz.index === 0 ? ' disabled' : '') + '>قبلی</button>' : '') +
+        (isLast
+          ? '<button type="button" class="btn btn-primary" data-qact="submit"' + (quiz.submitting ? ' disabled' : '') + '>' + (quiz.confirmSubmit ? 'ثبت نهایی پاسخ‌ها' : 'ثبت پاسخ‌ها') + '</button>'
+          : '<button type="button" class="btn btn-primary" data-qact="next">سوال بعدی</button>')));
 }
 
 function onQuizAnswer(value) {
@@ -1002,25 +1049,29 @@ function onQuizNav(act) {
     else if (act === 'retry') retryQuiz();
     return;
   }
-  if (act === 'prev' && quiz.index > 0) { quiz.index--; quiz.confirmSubmit = false; renderQuestion(); return; }
-  if (act === 'next' && quiz.index < quiz.data.questions.length - 1) { quiz.confirmSubmit = false; quiz.index++; renderQuestion(); return; }
+  if (act === 'prev' && quiz.data.allowBack !== false && quiz.index > 0 && !quiz.expired) { quiz.index--; quiz.confirmSubmit = false; renderQuestion(); return; }
+  if (act === 'next' && quiz.index < quiz.data.questions.length - 1 && !quiz.expired) { quiz.confirmSubmit = false; quiz.index++; renderQuestion(); return; }
   if (act === 'submit') {
+    if (quiz.expired) { submitQuizAnswers(true); return; }
     var unanswered = quiz.answers.filter(function (a) { return a < 0; }).length;
     if (unanswered > 0 && !quiz.confirmSubmit) { quiz.confirmSubmit = true; renderQuestion(); return; }
     submitQuizAnswers();
   }
 }
 
-function submitQuizAnswers() {
+function submitQuizAnswers(auto) {
   var quiz = state.quiz;
   if (!quiz || quiz.submitting) return;
   quiz.submitting = true;
+  quiz.autoSubmitting = !!auto;
   var q = $('quizFoot').querySelector('[data-qact="submit"]');
-  if (q) { q.disabled = true; q.textContent = 'در حال ثبت...'; }
-  callServer(quiz.kind === 'global' ? 'submitGlobalExam' : 'submitQuiz', quiz.id, quiz.answers).then(function (res) {
+  if (q) { q.disabled = true; q.textContent = auto ? 'در حال ثبت خودکار...' : 'در حال ثبت...'; }
+  callServer(quiz.kind === 'global' ? 'submitGlobalExam' : 'submitQuiz', quiz.id, quiz.answers, (quiz.data && quiz.data.sessionId) || '').then(function (res) {
     if (!state.quiz) return;
     stopTimer();
     quiz.submitting = false;
+    quiz.autoSubmitting = false;
+    quiz.expired = false;
     quiz.finished = true;
     quiz.review = res.review || [];
     quiz.gaps = res.gaps || [];
@@ -1031,6 +1082,13 @@ function submitQuizAnswers() {
     if (typeof clearReportsCache === 'function') clearReportsCache();
   }).catch(function (e) {
     quiz.submitting = false;
+    quiz.autoSubmitting = false;
+    if (quiz.expired) {
+      stopTimer();
+      showToast(e.message || 'ثبت خودکار پاسخ‌ها ممکن نشد.', true);
+      renderQuestion();
+      return;
+    }
     quiz.confirmSubmit = true;
     showToast(e.message || 'ثبت پاسخ‌ها ممکن نشد.', true);
     renderQuestion();
@@ -1082,18 +1140,13 @@ function retryQuiz() {
     showToast('برای تلاش دوباره ابتدا بخش‌های دیده‌نشده این درس را ببینید.', true);
     return;
   }
-  quiz.index = 0;
-  quiz.answers = quiz.data.questions.map(function () { return -1; });
-  quiz.startedAt = Date.now();
-  quiz.finished = false;
-  quiz.submitting = false;
-  quiz.confirmSubmit = false;
-  quiz.review = null;
-  quiz.gaps = null;
-  quiz.result = null;
-  $('quizTimerText').textContent = '۰۰:۰۰';
-  startTimer();
-  renderQuestion();
+  // تلاش دوباره با نشست تازه، زمان تازه و ترتیب تصادفی دوباره انجام می‌شود.
+  var id = quiz.id;
+  var kind = quiz.kind;
+  stopTimer();
+  state.quiz = null;
+  if (kind === 'global') openGlobalExam(id);
+  else openQuiz(id);
 }
 
 function closeQuiz(force) {
@@ -1152,6 +1205,7 @@ function openGlobalExam(id) {
   document.body.style.overflow = 'hidden';
   $('quizTitle').textContent = 'آزمون کلی';
   $('quizTimerText').textContent = '۰۰:۰۰';
+  if ($('quizTimer')) $('quizTimer').setAttribute('aria-label', 'زمان باقی‌مانده');
   $('quizFoot').hidden = true;
   $('quizBody').innerHTML = '<div class="sk sk-card" style="height:70px"></div><div class="sk sk-card" style="height:220px"></div>';
   state.quiz = { id: id, kind: 'global', loading: true, data: null };
@@ -1161,7 +1215,8 @@ function openGlobalExam(id) {
     state.quiz = {
       id: id, kind: 'global', loading: false, data: q, index: 0,
       answers: q.questions.map(function () { return -1; }),
-      startedAt: Date.now(), finished: false, submitting: false, confirmSubmit: false, review: null
+      startedAt: Date.now(), deadlineMs: quizDeadlineMs_(q), expired: false,
+      finished: false, submitting: false, confirmSubmit: false, review: null
     };
     $('quizTitle').textContent = q.title || q.itemName || 'آزمون کلی';
     startTimer();
@@ -1227,8 +1282,9 @@ function renderNotifList(res) {
   var items = (res && res.items) || [];
   if (!items.length) { $('notifList').innerHTML = emptyState('bell', 'پیامی ندارید', 'پیام‌ها و اطلاع‌رسانی آزمون‌ها اینجا نمایش داده می‌شود.'); return; }
   $('notifList').innerHTML = items.map(function (n) {
+    var label = n.type === 'global_exam' ? ' • آزمون کلی' : ((String(n.type || '').indexOf('reminder_') === 0 || n.type === 'lesson_reminder') ? ' • یادآوری درس' : '');
     return '<div class="notif-item' + (n.read ? '' : ' unread') + '"><div class="notif-head"><strong>' + esc(n.title) + '</strong>' + (n.read ? '<span class="pill">خوانده‌شده</span>' : '<button type="button" class="btn btn-soft btn-sm" data-action="notif-read" data-id="' + esc(n.id) + '">خواندم</button>') + '</div>' +
-      '<p>' + esc(n.body) + '</p><small>' + esc(faDateTime(n.createdAt)) + (n.type === 'global_exam' ? ' • آزمون کلی' : '') + '</small></div>';
+      '<p>' + esc(n.body) + '</p><small>' + esc(faDateTime(n.createdAt)) + label + '</small></div>';
   }).join('');
 }
 
@@ -1295,6 +1351,200 @@ function ensureAdminChunk(cb, onError) {
   adminChunkLoading.then(function () { cb(); }).catch(function (e) {
     if (onError) onError(e); else showToast((e && e.message) || 'بارگذاری پنل مدیریت ممکن نشد.', true);
   });
+}
+
+/* ---------------- رتبه‌بندی و ضعف‌های تیمی ---------------- */
+function lbTable_(headers, rows, emptyText) {
+  if (!rows.length) return '<p class="muted">' + esc(emptyText || 'موردی برای نمایش نیست.') + '</p>';
+  return '<div class="table-wrap"><table class="rtable"><thead><tr>' +
+    headers.map(function (h) { return '<th>' + esc(h) + '</th>'; }).join('') +
+    '</tr></thead><tbody>' + rows.map(function (r) {
+      var cls = r.cls ? ' class="' + esc(r.cls) + '"' : '';
+      return '<tr' + cls + (r.attrs || '') + '>' + r.cells.map(function (c, i) {
+        return '<td data-label="' + esc(headers[i] || '') + '">' + c + '</td>';
+      }).join('') + '</tr>';
+    }).join('') + '</tbody></table></div>';
+}
+
+function fillTeamFilter_(select, options, selected, allLabel) {
+  if (!select) return;
+  var html = '<option value="all">' + esc(allLabel || 'همه تیم‌ها') + '</option>';
+  (options || []).forEach(function (t) {
+    html += '<option value="' + esc(t.key) + '">' + esc(t.name) + '</option>';
+  });
+  select.innerHTML = html;
+  select.value = selected || 'all';
+  if (select.value !== (selected || 'all')) select.value = 'all';
+}
+
+function leaderStatHtml_(label, value, hint) {
+  return '<div class="stat"><span class="stat-ico">' + ico('chart') + '</span><div><small>' + esc(label) + '</small><strong>' + value + '</strong>' + (hint ? '<small class="muted">' + esc(hint) + '</small>' : '') + '</div></div>';
+}
+
+function loadLeaderboard(teamKey) {
+  var body = $('leaderBoardBody');
+  if (!body) return;
+  var team = teamKey || state.leaderboardTeam || 'all';
+  state.leaderboardTeam = team;
+  body.innerHTML = skGrid(3) + skRows(4);
+  callServer('getLeaderboard', { teamKey: team }).then(function (data) {
+    state.leaderboard = data;
+    renderLeaderboard(data);
+  }).catch(function (e) {
+    body.innerHTML = retryable('leader', function () { loadLeaderboard(team); }, e.message);
+  });
+}
+
+function renderLeaderboard(data) {
+  var body = $('leaderBoardBody');
+  if (!body || !data) return;
+  var isWindow = data.mode === 'window';
+  if ($('leaderFilterWrap')) $('leaderFilterWrap').hidden = isWindow;
+  fillTeamFilter_($('leaderTeam'), data.teamOptions || [], data.selectedTeam || 'all', 'همه تیم‌ها');
+  if ($('leaderNote')) $('leaderNote').textContent = data.scoreNote || 'امتیاز بر اساس پیشرفت درس‌ها، نمره آزمون‌ها و تلاش‌ها محاسبه می‌شود.';
+  var head = '';
+  if (isWindow) {
+    var me = data.me;
+    if (!me) {
+      body.innerHTML = emptyState('quiz', 'هنوز رتبه‌ای ندارید', 'با دیدن درس‌ها و دادن آزمون، امتیاز و رتبه شما محاسبه می‌شود.');
+      return;
+    }
+    head = '<div class="stat-grid" id="leaderMeStats">' +
+      leaderStatHtml_('رتبه شما', '#' + faNum(me.rank) + ' از ' + faNum(data.total), 'در بین کارشناسان تیم‌های شما') +
+      leaderStatHtml_('امتیاز شما', faNum(me.score), 'از ۱۰۰') +
+      leaderStatHtml_('پیشرفت شما', faPct(me.progress), faNum(me.doneCount) + ' از ' + faNum(me.total) + ' درس') +
+      leaderStatHtml_('میانگین نمره شما', faPct(me.avgScore), faNum(me.attempts) + ' تلاش') +
+      '</div>';
+    var rows = (data.rows || []).map(function (r) {
+      return {
+        cls: r.isMe ? 'is-me' : '',
+        attrs: r.isMe ? ' data-me-row="1"' : '',
+        cells: [
+          '<strong>' + faNum(r.rank) + '</strong>',
+          esc(r.fullName) + (r.isMe ? ' <span class="pill brand">شما</span>' : ''),
+          esc((r.teamNames || []).join('، ')),
+          faPct(r.progress), faPct(r.avgScore), faNum(r.attempts), faNum(r.score)
+        ]
+      };
+    });
+    body.innerHTML = head +
+      '<section class="card" style="margin-top:14px"><div class="card-head"><h3>رتبه شما و اطرافیان</h3><span class="pill brand">' + faNum(data.rows.length) + ' نفر از ' + faNum(data.total) + '</span></div>' +
+      '<p class="muted" style="margin-bottom:10px">برای رقابت سالم فقط رتبه شما و چند نفر بالا و پایین‌ترتان نمایش داده می‌شود.</p>' +
+      lbTable_(['رتبه', 'کارشناس', 'تیم‌ها', 'پیشرفت', 'میانگین نمره', 'تلاش', 'امتیاز'], rows, 'رتبه‌ای برای نمایش نیست.') +
+      '</section>';
+    return;
+  }
+  var s = data.summary || {};
+  head = '<div class="stat-grid" id="leaderSummary">' +
+    leaderStatHtml_('کارشناسان', faNum(s.experts), faNum(data.total) + ' در کل') +
+    leaderStatHtml_('تیم‌ها', faNum(s.teams), 'در این نما') +
+    leaderStatHtml_('میانگین پیشرفت', faPct(s.avgProgress), s.topExpert ? 'بهترین: ' + s.topExpert : '') +
+    leaderStatHtml_('میانگین نمره', faPct(s.avgScore), s.topTeam ? 'تیم اول: ' + s.topTeam : '') +
+    '</div>';
+  var teamRows = (data.teams || []).map(function (t) {
+    return {
+      cells: [
+        '<strong>' + faNum(t.rank) + '</strong>', esc(t.name), faNum(t.members),
+        faPct(t.progress), faPct(t.avgScore), faNum(t.attempts), '<strong>' + faNum(t.score) + '</strong>'
+      ]
+    };
+  });
+  var expertRows = (data.rows || []).map(function (r) {
+    return {
+      cells: [
+        '<strong>' + faNum(r.rank) + '</strong>', esc(r.fullName), esc((r.teamNames || []).join('، ')),
+        faPct(r.progress), faPct(r.avgScore), faNum(r.attempts), faNum(r.doneCount) + '/' + faNum(r.total), '<strong>' + faNum(r.score) + '</strong>'
+      ]
+    };
+  });
+  body.innerHTML = head +
+    '<section class="card" style="margin-top:14px"><div class="card-head"><h3>رتبه تیم‌ها</h3><span class="muted">' + esc(data.selectedTeam === 'all' ? 'همه تیم‌ها' : 'تیم انتخاب‌شده') + '</span></div>' +
+    lbTable_(['رتبه', 'تیم', 'کارشناسان', 'پیشرفت', 'میانگین نمره', 'تلاش', 'امتیاز'], teamRows, 'تیمی برای نمایش نیست.') +
+    '</section>' +
+    '<section class="card" style="margin-top:14px"><div class="card-head"><h3>رتبه کارشناسان</h3><span class="muted">' + faNum(data.rows ? data.rows.length : 0) + ' کارشناس</span></div>' +
+    lbTable_(['رتبه', 'کارشناس', 'تیم‌ها', 'پیشرفت', 'میانگین نمره', 'تلاش', 'درس‌ها', 'امتیاز'], expertRows, 'کارشناسی برای نمایش نیست.') +
+    '</section>';
+}
+
+function gapsBadge_(text, kind) {
+  return '<span class="pill ' + (kind || 'warn') + '">' + esc(text) + '</span>';
+}
+
+function loadTeamGaps(teamKey) {
+  var body = $('gapsBody');
+  if (!body) return;
+  var team = teamKey || state.gapsTeam || 'all';
+  state.gapsTeam = team;
+  body.innerHTML = skGrid(4) + skRows(5);
+  callServer('getTeamGaps', { teamKey: team }).then(function (data) {
+    state.gaps = data;
+    renderTeamGaps(data);
+  }).catch(function (e) {
+    body.innerHTML = retryable('gaps', function () { loadTeamGaps(team); }, e.message);
+  });
+}
+
+function renderTeamGaps(data) {
+  var body = $('gapsBody');
+  if (!body || !data) return;
+  fillTeamFilter_($('gapsTeamFilter'), data.teamOptions || [], data.selectedTeam || 'all', 'همه تیم‌ها');
+  var s = data.summary || {};
+  var html = '<div class="stat-grid" id="gapsSummary">' +
+    leaderStatHtml_('تیم‌ها', faNum(s.teams), '') +
+    leaderStatHtml_('کارشناسان', faNum(s.experts), faNum(s.needsAttention) + ' نیازمند توجه') +
+    leaderStatHtml_('درس‌های ضعیف', faNum(s.weakLessons), '') +
+    leaderStatHtml_('درس انجام‌نشده', faNum(s.undoneLessons), 'در همه کارشناسان') +
+    leaderStatHtml_('نمره پایین', faNum(s.lowScores), 'زیر حدنصاب') +
+    leaderStatHtml_('تلاش ناموفق', faNum(s.failedAttempts), '') +
+    '</div>';
+
+  var teamRows = (data.teams || []).map(function (t) {
+    return {
+      cells: [
+        esc(t.name), faNum(t.members), faPct(t.progress), faPct(t.avgScore),
+        faNum(t.undoneCount), faNum(t.lowScoreCount), faNum(t.failedAttempts), faNum(t.weakLessonsCount)
+      ]
+    };
+  });
+  html += '<section class="card" style="margin-top:14px"><div class="card-head"><h3>وضعیت ضعف تیم‌ها</h3><span class="muted">مرتب‌شده از ضعیف‌ترین</span></div>' +
+    lbTable_(['تیم', 'کارشناسان', 'پیشرفت', 'میانگین نمره', 'درس انجام‌نشده', 'نمره پایین', 'تلاش ناموفق', 'درس ضعیف'], teamRows, 'تیمی برای نمایش نیست.') +
+    '</section>';
+
+  var lessonCards = (data.lessons || []).map(function (l) {
+    var weak = (l.weakExperts || []).map(function (e) {
+      return { cells: [esc(e.fullName), esc(e.reason), faNum(e.attemptsCount), faPct(e.bestScore), faPct(e.passScore)] };
+    });
+    return '<details class="gap-lesson" data-lesson-id="' + esc(l.itemId) + '">' +
+      '<summary><strong>' + esc(l.title) + '</strong> <span class="pill">' + esc(l.teamName) + '</span> ' +
+      (l.undoneCount ? gapsBadge_(faNum(l.undoneCount) + ' انجام‌نشده') : '') + ' ' +
+      (l.lowScoreCount ? gapsBadge_(faNum(l.lowScoreCount) + ' نمره پایین') : '') + ' ' +
+      (l.failedAttempts ? gapsBadge_(faNum(l.failedAttempts) + ' تلاش ناموفق') : '') + ' ' +
+      '<span class="muted">انجام‌شده ' + faNum(l.doneCount) + ' از ' + faNum(l.assignedCount) + ' • میانگین ' + faPct(l.avgScore) + '</span></summary>' +
+      '<div class="gap-detail">' + lbTable_(['کارشناس', 'وضعیت', 'تلاش', 'بهترین نمره', 'حدنصاب'], weak, 'کارشناس ضعیفی در این درس نیست.') + '</div></details>';
+  }).join('');
+  html += '<section class="card" style="margin-top:14px" id="gapsLessonsCard"><div class="card-head"><h3>درس‌های ضعیف</h3><span class="pill warn">' + faNum(s.weakLessons) + ' درس</span></div>' +
+    '<p class="muted" style="margin-bottom:10px">روی هر درس بزنید تا کارشناسان ضعیف در همان درس را ببینید.</p>' +
+    (data.lessons && data.lessons.length ? lessonCards : emptyState('check', 'درس ضعیفی نیست', 'همه درس‌ها توسط کارشناسان تکمیل یا قبول شده‌اند.')) +
+    '</section>';
+
+  var expertCards = (data.experts || []).map(function (e) {
+    var weakCount = e.undoneCount + e.failedAttempts;
+    var lessonRows = (e.lessons || []).map(function (l) {
+      return { cells: [esc(l.title), esc(l.reason), faNum(l.attemptsCount), faPct(l.bestScore), faPct(l.lastScore), faPct(l.passScore), faNum(l.failedAttempts)] };
+    });
+    return '<details class="gap-lesson" data-expert-id="' + esc(e.userId) + '">' +
+      '<summary><strong>' + esc(e.fullName) + '</strong> <span class="pill">' + esc((e.teamNames || []).join('، ')) + '</span> ' +
+      gapsBadge_(faNum(e.undoneCount) + ' انجام‌نشده') + ' ' + gapsBadge_(faNum(e.lowScoreCount) + ' نمره پایین') + ' ' +
+      (e.failedAttempts ? gapsBadge_(faNum(e.failedAttempts) + ' تلاش ناموفق') : '') + ' ' +
+      '<span class="muted">پیشرفت ' + faPct(e.progress) + ' • میانگین ' + faPct(e.avgScore) + '</span></summary>' +
+      '<div class="gap-detail">' + lbTable_(['درس', 'وضعیت', 'تلاش', 'بهترین نمره', 'آخرین نمره', 'حدنصاب', 'تلاش ناموفق'], lessonRows, 'درسی برای نمایش نیست.') + '</div></details>';
+  }).join('');
+  html += '<section class="card" style="margin-top:14px" id="gapsExpertsCard"><div class="card-head"><h3>کارشناسان نیازمند توجه</h3><span class="pill warn">' + faNum(s.needsAttention) + ' نفر</span></div>' +
+    '<p class="muted" style="margin-bottom:10px">روی هر کارشناس بزنید تا جزئیات درس‌به‌درس او را ببینید.</p>' +
+    (expertCards || emptyState('check', 'موردی نیست', 'هیچ کارشناسی درس انجام‌نشده یا نمره پایین ندارد.')) +
+    (data.truncatedExperts ? '<p class="muted" style="margin-top:8px">فقط ۴۰۰ کارشناس اول نمایش داده شده است؛ فیلتر تیم را باریک‌تر کنید.</p>' : '') +
+    '</section>';
+  body.innerHTML = html;
 }
 
 function handleCoreAction(action, ds, btn) {
@@ -1518,6 +1768,7 @@ function logout() {
     state.admin = null; state.adminLoaded = false; state.reports = null; state.quiz = null; state.libraryCache = {}; state.ai = null;
     state.users = null; state.userFilters = { search: '', team: '', role: '', status: '' };
     state.reportsRange = 'all'; state.expertProfile = null; state.exportData = null;
+    state.leaderboard = null; state.leaderboardTeam = 'all'; state.gaps = null; state.gapsTeam = 'all';
     stopHeartbeat();
     $('userModal').classList.remove('open');
     $('importModal').classList.remove('open');
@@ -1572,7 +1823,10 @@ function bindEvents() {
   if ($('notifBtn')) $('notifBtn').addEventListener('click', openNotifModal);
   if ($('notifCloseBtn')) $('notifCloseBtn').addEventListener('click', closeNotifModal);
   if ($('notifModal')) $('notifModal').addEventListener('click', function (e) { if (e.target === this) closeNotifModal(); });
-  if ($('notifMarkAllBtn')) $('notifMarkAllBtn').addEventListener('click', onNotifReadAll);
+  if ($('notifMarkAllBtn'))   $('notifMarkAllBtn').addEventListener('click', onNotifReadAll);
+  if ($('leaderTeam')) $('leaderTeam').addEventListener('change', function () { loadLeaderboard(this.value); });
+  if ($('gapsTeamFilter')) $('gapsTeamFilter').addEventListener('change', function () { loadTeamGaps(this.value); });
+  if ($('gapsRefreshBtn')) $('gapsRefreshBtn').addEventListener('click', function () { loadTeamGaps(state.gapsTeam || 'all'); });
   $('sideCloseBtn').addEventListener('click', toggleSidebar);
   applySidebarUi();
 

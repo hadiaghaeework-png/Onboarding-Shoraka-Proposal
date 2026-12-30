@@ -204,8 +204,19 @@ function getAiData(token) {
   let missing = null;
   try { missing = buildMissingQuizLessons_(); } catch (e) { missing = { items: [], summary: { total: 0, missing: 0, withQuiz: 0, pendingReview: 0, queued: 0 }, error: (e && e.message) || '' }; }
 
+  let reminders = null;
+  try { reminders = buildReminderAdminPayload_(); }
+  catch (e) {
+    reminders = {
+      settings: { enabled: true, intervalDays: 3, useGemini: false, geminiAvailable: false },
+      history: [], totalHistory: 0, summary: { total: 0, sentLast7Days: 0, unread: 0, lastSentAt: '' },
+      triggerInstalled: false, triggerError: (e && e.message) || '', lastRunAt: '', lastRunSummary: null
+    };
+  }
+
   return {
     settings: settings,
+    reminders: reminders,
     queue: {
       items: jobs,
       summary: queueSummary,

@@ -345,12 +345,18 @@ function createEnv(options) {
       const trigger = {
         handler: String(handler),
         minutes: 0,
+        days: 0,
+        hour: -1,
         getHandlerFunction: function () { return trigger.handler; },
         getHandler: function () { return trigger.handler; }
       };
       const builder = {
         timeBased: function () { return builder; },
         everyMinutes: function (n) { trigger.minutes = Number(n) || 0; return builder; },
+        everyDays: function (n) { trigger.days = Number(n) || 0; return builder; },
+        everyHours: function (n) { trigger.hours = Number(n) || 0; return builder; },
+        atHour: function (h) { trigger.hour = Number(h); return builder; },
+        nearMinute: function () { return builder; },
         create: function () {
           if (state.triggerFail) throw new Error(state.triggerFail);
           state.triggers.push(trigger); return trigger;
@@ -521,7 +527,9 @@ function createEnv(options) {
     'openLessonGap', 'markLessonGapViewed', 'getLessonGapsAdmin', 'resolveLessonGap',
     'getGlobalExam', 'submitGlobalExam', 'saveGlobalExam', 'deleteGlobalExam', 'getGlobalExamAdmin',
     'getNotifications', 'markNotificationRead', 'markAllNotificationsRead', 'sendNotification',
-    'getExamHistory', 'exportExamHistory', 'enqueueTeamReview', 'getTeamReview', 'getAdminBundle'];
+    'getExamHistory', 'exportExamHistory', 'enqueueTeamReview', 'getTeamReview', 'getAdminBundle',
+    'saveExamSettings', 'getExamSettings', 'getLeaderboard', 'getTeamGaps',
+    'saveReminderSettings', 'runLessonRemindersNow', 'installReminderTrigger'];
   function installWrappers() {
     TOKEN_FUNCS.forEach(function (name) {
       if (typeof ctx[name] !== 'function') return;
