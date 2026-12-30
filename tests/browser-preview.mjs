@@ -2200,9 +2200,9 @@ async function runStage12Checks(browser) {
       return d && d.open && d.querySelectorAll('.gap-detail .rtable tbody tr').length > 0;
     });
     const detailCounts = await page.evaluate(() => ({
-      lessonRows: document.querySelectorAll('#gapsLessonsCard details.open .gap-detail .rtable tbody tr').length,
-      expertRows: document.querySelectorAll('#gapsExpertsCard details.open .gap-detail .rtable tbody tr').length,
-      detailText: (document.querySelector('#gapsLessonsCard details.open .gap-detail') || {}).textContent || ''
+      lessonRows: document.querySelectorAll('#gapsLessonsCard details[open] .gap-detail .rtable tbody tr').length,
+      expertRows: document.querySelectorAll('#gapsExpertsCard details[open] .gap-detail .rtable tbody tr').length,
+      detailText: (document.querySelector('#gapsLessonsCard details[open] .gap-detail') || {}).textContent || ''
     }));
     if (detailCounts.lessonRows < 1) gapsIssues.push('جزئیات کارشناسان هر درس باز نشد');
     if (detailCounts.expertRows < 1) gapsIssues.push('جزئیات درس‌های هر کارشناس باز نشد');
@@ -2230,6 +2230,7 @@ async function runStage12Checks(browser) {
 
     /* مدیر: تنظیمات آزمون (زمان و قوانین) */
     await goView(page, 'admin');
+    await page.locator('#adminTabs [data-tab="quizzes"]').click();
     await page.waitForFunction(() => !!document.querySelector('#examSettingsCard') && !document.querySelector('#examSettingsBadge').textContent.includes('—') && !document.querySelector('#adminQuizList .sk'));
     if (!(await page.locator('#examSettingsCard').isVisible())) settingsIssues.push('کارت تنظیمات آزمون دیده نمی‌شود');
     await page.fill('#examTimeLimit', '1');
@@ -2370,6 +2371,7 @@ async function runStage12Checks(browser) {
     await page.waitForSelector('#loginForm', { state: 'visible' });
     await loginAs(page, 'hadi', 'Admin@123');
     await goView(page, 'admin');
+    await page.locator('#adminTabs [data-tab="quizzes"]').click();
     await page.waitForFunction(() => !!document.querySelector('#examSettingsCard') && !document.querySelector('#adminQuizList .sk'));
     await page.uncheck('#examAllowBack');
     await page.click('#examSettingsSaveBtn');
@@ -2392,6 +2394,7 @@ async function runStage12Checks(browser) {
     await page.waitForSelector('#loginForm', { state: 'visible' });
     await loginAs(page, 'hadi', 'Admin@123');
     await goView(page, 'admin');
+    await page.locator('#adminTabs [data-tab="quizzes"]').click();
     await page.waitForFunction(() => !!document.querySelector('#examSettingsCard') && !document.querySelector('#adminQuizList .sk'));
     await page.check('#examAllowBack');
     await page.click('#examSettingsSaveBtn');
