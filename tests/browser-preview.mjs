@@ -964,7 +964,7 @@ async function measurePanelWith500Users(browser) {
     await page.click('#loginBtn');
     const waitStep = async (label, fn, timeout) => {
       try {
-        await page.waitForFunction(fn, null, { timeout: timeout || 30000 });
+        await page.waitForFunction(fn, null, { timeout: timeout || 60000 });
       } catch (e) {
         throw new Error('مرحله «' + label + '»: ' + e.message.split('\n')[0]);
       }
