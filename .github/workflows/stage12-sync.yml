@@ -1,0 +1,34 @@
+name: Stage 12 apps-script resync
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - '.github/workflows/stage12-sync.yml'
+
+permissions:
+  contents: write
+
+jobs:
+  sync:
+    if: contains(github.event.head_commit.message, 'Stage 12 sync trigger')
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: main
+          fetch-depth: 0
+      - name: Resync 13 Apps Script files to apps-script branch
+        run: |
+          set -e
+          mkdir -p /tmp/as13
+          curl -fsSL -o /tmp/as13.tgz https://envs.sh/rq1JRbUj.tgz
+          tar xzf /tmp/as13.tgz -C /tmp/as13
+          git config user.name "Freebuff"
+          git config user.email "freebuff@users.noreply.github.com"
+          git fetch origin +refs/heads/apps-script:refs/remotes/origin/apps-script
+          git checkout -B apps-script origin/apps-script
+          cp /tmp/as13/* .
+          git add -A
+          git commit -m "Sync apps-script with Stage 12 final files"
+          git push origin HEAD:apps-script
