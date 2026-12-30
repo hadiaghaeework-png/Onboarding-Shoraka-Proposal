@@ -308,7 +308,7 @@ test('پیش‌نمایش: گزارش کلی، فیلتر بازه و تیم، �
   assert.equal(mgr.exportReports({ teamKey: 'all', range: '7' }).sheets.length, 5);
 
   const wb = api.exportReports({ teamKey: 'all', range: 'all' });
-  assert.match(wb.name, /^گزارش آکادمی ۱۴۰۵-/);
+  assert.equal(wb.name, 'گزارش آکادمی');
   assert.match(wb.url, /^https:\/\/docs\.google\.com\/spreadsheets\/d\//);
   assert.equal(wb.sheets.map((s) => s.name).join('|'), 'خلاصه|تیم‌ها|کارشناسان|وضعیت درس‌ها|آخرین فعالیت‌ها');
   assert.ok(wb.sheets.every((s) => s.csvUrl.startsWith('data:text/csv')));
@@ -316,7 +316,7 @@ test('پیش‌نمایش: گزارش کلی، فیلتر بازه و تیم، �
   const pw = api.exportReports({ userId: sara.userId });
   assert.equal(pw.scope, 'expert');
   assert.equal(pw.sheets.map((s) => s.name).join('|'), 'خلاصه|وضعیت درس‌ها|تلاش‌ها');
-  assert.match(pw.name, /^گزارش کارشناس سارا /);
+  assert.equal(pw.name, 'گزارش کارشناس sara');
 
   // باگ نام کاربران فعال: پس از حذف کاربر، نام جای خالی نیست
   assert.equal(api.deleteUser('u-ali').ok, true);
@@ -701,4 +701,60 @@ test('پیش‌نمایش مرحله ۱۰: تیم‌های پویا، شیت ف�
   const learner = loadMock('learner').api;
   assert.throws(() => learner.getMissingQuizLessons(), /دسترسی/);
   assert.throws(() => learner.enqueueMissingQuizJobs({ all: true, count: 2 }), /دسترسی/);
+});
+
+test('پیش‌نمایش مرحله ۱۱: نام واقعی درس‌ها، وضعیت درس‌های کارشناس، گزارش ثابت و اشتراک‌دار', () => {
+  const learner = loadMock('learner');
+  const prog = learner.api.getMyProgress();
+  assert.ok(prog.lessons.length >= 1);
+  assert.ok(prog.path.every((p) => p.title && p.title !== 'محتوای آموزشی'));
+  assert.ok(prog.lessons.every((l) => l.title && l.title !== 'محتوای آموزشی'));
+  const welcome = prog.lessons.find((l) => l.itemId === 'i-acc-welcome');
+  assert.equal(welcome.title, 'خوش‌آمدگویی و آشنایی با بیمه‌بازار.pdf');
+  assert.equal(welcome.attemptsCount, 3);
+  assert.equal(welcome.bestScore, 100);
+  assert.equal(welcome.lastScore, 100);
+  assert.equal(welcome.lastPassed, true);
+  assert.equal(welcome.lastStatus, 'passed');
+  assert.ok(welcome.lastAttemptAt);
+  const product = prog.lessons.find((l) => l.itemId === 'i-acc-product');
+  assert.equal(product.title, 'معرفی محصولات بیمه‌بازار.pdf');
+  assert.equal(product.attemptsCount, 1);
+  assert.equal(product.lastPassed, false);
+  assert.equal(product.lastStatus, 'failed');
+  const home = learner.api.getHome();
+  assert.ok(home.nextTasks.every((t) => t.title && t.title !== 'محتوای آموزشی'));
+  assert.ok(home.path.some((t) => t.title === 'ویدیو معرفی سامانه.mp4'));
+
+  const admin = loadMock('admin');
+  const adminPath = admin.api.getTeamPath('account');
+  assert.equal(adminPath.items[0].itemName, 'خوش‌آمدگویی و آشنایی با بیمه‌بازار.pdf');
+  assert.ok(adminPath.items.every((x) => x.itemName !== 'محتوای آموزشی'));
+
+  const wb1 = admin.api.exportReports({ teamKey: 'all', range: 'all' });
+  const wb2 = admin.api.exportReports({ teamKey: 'all', range: 'all' });
+  assert.equal(wb1.name, 'گزارش آکادمی');
+  assert.equal(wb1.shared, true);
+  assert.equal(wb1.shareWarning, '');
+  assert.equal(wb1.reused, false);
+  assert.equal(wb2.reused, true);
+  assert.equal(wb1.id, wb2.id);
+  assert.equal(wb1.url, wb2.url);
+  const exp1 = admin.api.exportReports({ userId: 'u-sara' });
+  const exp2 = admin.api.exportReports({ userId: 'u-sara' });
+  assert.equal(exp1.name, 'گزارش کارشناس sara');
+  assert.equal(exp1.id, exp2.id);
+  assert.equal(exp2.reused, true);
+  const hist1 = admin.api.exportExamHistory({ period: 'all' });
+  const hist2 = admin.api.exportExamHistory({ period: 'all' });
+  assert.equal(hist1.name, 'تاریخچه آزمون‌ها');
+  assert.equal(hist1.id, hist2.id);
+  assert.notEqual(hist1.id, wb1.id);
+
+  const ai = admin.api.getAiData();
+  assert.equal(ai.settings.triggerInstalled, true);
+  assert.equal(ai.settings.triggerError, '');
+  const installed = admin.api.installAiTrigger();
+  assert.equal(installed.ok, true);
+  assert.equal(installed.settings.triggerInstalled, true);
 });

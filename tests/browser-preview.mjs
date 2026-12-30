@@ -1934,6 +1934,171 @@ async function runPerfBudget(browser) {
   record('admin', vp, 'perf-server-budget', issues);
 }
 
+
+/* ---------- مرحله ۱۱: فرم ورود، ادامه یادگیری، نام واقعی درس‌ها، وضعیت کارشناس، گزارش ثابت ---------- */
+async function runStage11Checks(browser) {
+  const vp = { name: '1280', width: 1280, height: 900 };
+  const context = await browser.newContext({
+    viewport: { width: vp.width, height: vp.height },
+    deviceScaleFactor: 1,
+    reducedMotion: 'reduce',
+    locale: 'fa-IR'
+  });
+  await context.route('https://fonts.googleapis.com/**', (route) =>
+    route.fulfill({ status: 200, contentType: 'text/css', body: '' }));
+  await context.route('https://fonts.gstatic.com/**', (route) => route.abort());
+  const page = await context.newPage();
+  page.setDefaultTimeout(20000);
+  page.on('dialog', (d) => d.accept());
+  const errors = [];
+  page.on('console', (m) => { if (m.type() === 'error') errors.push('خطای کنسول: ' + m.text()); });
+  page.on('pageerror', (e) => errors.push('خطای اسکریپت: ' + e.message));
+
+  try {
+    await page.goto(PREVIEW_URL, { waitUntil: 'load' });
+    await page.waitForSelector('#loginForm', { state: 'visible', timeout: 20000 });
+
+    /* ۷) فرم ورود برای مدیر پسورد */
+    const loginInfo = await page.evaluate(() => {
+      const f = document.querySelector('#loginForm');
+      const u = document.querySelector('#loginUsername');
+      const p = document.querySelector('#loginPassword');
+      const b = document.querySelector('#loginBtn');
+      return {
+        form: f ? f.tagName : '', name: f ? f.getAttribute('name') : '', method: f ? (f.getAttribute('method') || '').toLowerCase() : '',
+        auto: f ? f.getAttribute('autocomplete') : '',
+        uName: u ? u.getAttribute('name') : '', uAuto: u ? u.getAttribute('autocomplete') : '',
+        pName: p ? p.getAttribute('name') : '', pAuto: p ? p.getAttribute('autocomplete') : '',
+        bType: b ? b.getAttribute('type') : '', inForm: !!(b && f && f.contains(b))
+      };
+    });
+    const loginIssues = [];
+    if (loginInfo.form !== 'FORM' || loginInfo.name !== 'loginForm') loginIssues.push('تگ form واقعی با name="loginForm" نیست');
+    if (loginInfo.method !== 'post') loginIssues.push('method فرم post نیست');
+    if (loginInfo.uName !== 'username' || loginInfo.uAuto !== 'username') loginIssues.push('ورودی نام کاربری name/autocomplete درست ندارد');
+    if (loginInfo.pName !== 'password' || loginInfo.pAuto !== 'current-password') loginIssues.push('ورودی پسورد name/autocomplete درست ندارد');
+    if (loginInfo.bType !== 'submit' || !loginInfo.inForm) loginIssues.push('دکمه submit داخل فرم نیست');
+    record('stage11', vp, 'login-form-password-manager', loginIssues);
+
+    /* مدیر: نام واقعی در مسیر، ساخت مسیر با درس بی‌آزمون برای آزمون ادامه یادگیری */
+    await loginAs(page, 'hadi', 'Admin@123');
+    await page.evaluate(() => callServer('savePath', {
+      teamKey: 'account',
+      items: [
+        { itemId: 'i-acc-extra1', title: '', required: true },
+        { itemId: 'i-acc-welcome', title: '', required: true },
+        { itemId: 'i-acc-product', title: '', required: true }
+      ]
+    }));
+    await goView(page, 'admin');
+    await page.waitForFunction(() => !!document.querySelector('#adminTabs [data-tab="paths"]'));
+    await page.locator('#adminTabs [data-tab="paths"]').click();
+    await page.waitForFunction(() => {
+      const steps = document.querySelector('#pathSteps');
+      return steps && /پرسش‌های متداول مشتریان\.pdf/.test(steps.textContent || '');
+    });
+    const adminPathText = await page.locator('#pathSteps').innerText();
+    const adminPathIssues = [];
+    if (!/پرسش‌های متداول مشتریان\.pdf/.test(adminPathText)) adminPathIssues.push('نام واقعی فایل در مسیر مدیر دیده نشد');
+    if (/محتوای آموزشی/.test(adminPathText)) adminPathIssues.push('عبارت جایگزین «محتوای آموزشی» در مسیر مدیر مانده است');
+    record('stage11', vp, 'admin-path-real-names', adminPathIssues);
+    await snap(page, 'stage11', vp, 'admin-path-real-names');
+
+    /* کارشناس: ادامه یادگیری باید openItem را اجرا کند و خطای openItem ندهد */
+    await page.evaluate(() => logout());
+    await page.waitForSelector('#loginForm', { state: 'visible' });
+    await loginAs(page, 'sara', 'Learner@123');
+    const nextText = await page.locator('#nextTasks').innerText();
+    const homeIssues = [];
+    if (!/پرسش‌های متداول مشتریان\.pdf/.test(nextText)) homeIssues.push('نام واقعی فایل در کارهای بعدی خانه نیست');
+    if (/محتوای آموزشی/.test(nextText)) homeIssues.push('عبارت «محتوای آموزشی» در کارهای بعدی مانده است');
+    record('stage11', vp, 'learner-real-lesson-names', homeIssues);
+
+    const errBefore = errors.length;
+    await page.evaluate(() => {
+      window.__opened = [];
+      window.open = function (u) { window.__opened.push(String(u)); return null; };
+    });
+    await page.locator('#continueBtn').click();
+    await page.waitForFunction(() => Array.isArray(window.__opened) && window.__opened.length > 0, null, { timeout: 8000 });
+    const opened = await page.evaluate(() => window.__opened.slice());
+    const contIssues = [];
+    if (!opened.some((u) => /^https:\/\/drive\.google\.com\/open\?id=i-acc-extra1/.test(u))) {
+      contIssues.push('دکمه ادامه یادگیری لینک درایو درس را باز نکرد: ' + opened.join(', '));
+    }
+    if (errors.length > errBefore) contIssues.push('خطای اسکریپت در ادامه یادگیری: ' + errors.slice(errBefore).join(' | '));
+    const toastErr = await page.evaluate(() => {
+      const t = document.querySelector('#toast');
+      return t && !t.hidden ? (t.textContent || '') : '';
+    });
+    if (/بارگذاری نشد|openItem/.test(toastErr)) contIssues.push('پیام خطای بارگذاری در ادامه یادگیری دیده شد: ' + toastErr);
+    record('stage11', vp, 'learner-continue-open-item', contIssues);
+    await snap(page, 'stage11', vp, 'learner-continue');
+
+    /* کارشناس: وضعیت درس‌ها و تلاش‌ها در پیشرفت من */
+    await goView(page, 'progress');
+    await page.waitForFunction(() => document.querySelectorAll('#myProfileBody .learner-lesson').length > 0);
+    const profileInfo = await page.evaluate(() => {
+      const rows = [...document.querySelectorAll('#myProfileBody .learner-lesson')];
+      const map = {};
+      rows.forEach((r) => { map[r.getAttribute('data-lesson-id')] = r.textContent || ''; });
+      const welcome = document.querySelector('#myProfileBody .learner-lesson[data-lesson-id="i-acc-welcome"]');
+      return { count: rows.length, map, welcomeText: welcome ? welcome.textContent : '', pill: welcome ? (welcome.querySelector('.pill') || {}).textContent || '' : '', chips: welcome ? welcome.querySelectorAll('.attempt-chip').length : 0 };
+    });
+    const profileIssues = [];
+    if (profileInfo.count < 2) profileIssues.push('فهرست درس‌های کارشناس کامل نیست: ' + profileInfo.count);
+    if (!/خوش‌آمدگویی و آشنایی با بیمه‌بازار\.pdf/.test(profileInfo.welcomeText)) profileIssues.push('نام واقعی درس در پیشرفت من نیست');
+    if (!/تعداد تلاش: ۳/.test(profileInfo.welcomeText)) profileIssues.push('تعداد تلاش درس در پیشرفت من نیست');
+    if (!/آخرین وضعیت: قبول/.test(profileInfo.welcomeText)) profileIssues.push('آخرین وضعیت درس در پیشرفت من نیست');
+    if (!/بهترین نمره: ۱۰۰٪/.test(profileInfo.welcomeText)) profileIssues.push('بهترین نمره درس در پیشرفت من نیست');
+    if (profileInfo.chips !== 3) profileIssues.push('نشان تلاش‌ها کامل نیست: ' + profileInfo.chips);
+    if (!/قبول‌شده/.test(profileInfo.pill)) profileIssues.push('وضعیت درس قبول‌شده در پیشرفت من نیست');
+    if (!/آخرین مشاهده:/.test(profileInfo.welcomeText)) profileIssues.push('آخرین مشاهده درس در پیشرفت من نیست');
+    record('stage11', vp, 'learner-profile-lessons-attempts', profileIssues);
+    await snap(page, 'stage11', vp, 'learner-profile-lessons');
+
+    /* مدیر: گزارش ثابت با همان لینک و پیام اشتراک‌گذاری */
+    await page.evaluate(() => logout());
+    await page.waitForSelector('#loginForm', { state: 'visible' });
+    await loginAs(page, 'hadi', 'Admin@123');
+    await goView(page, 'reports');
+    await page.waitForFunction(() => {
+      const b = document.querySelector('#reportsBody');
+      return b && !b.querySelector('.sk') && document.querySelectorAll('.expert-row').length > 0;
+    });
+    await page.locator('#exportBtn').click();
+    await page.waitForFunction(() => document.querySelector('#exportModal').classList.contains('open') && !!document.querySelector('#exportModalBody .export-sheet-link'));
+    const exp1 = await page.evaluate(() => ({
+      href: (document.querySelector('#exportModalBody .export-sheet-link') || {}).getAttribute('href') || '',
+      body: document.querySelector('#exportModalBody').textContent || '',
+      shareOk: !!document.querySelector('#exportModalBody .export-share-ok')
+    }));
+    await page.locator('#exportModalCloseBtn').click();
+    await page.waitForFunction(() => !document.querySelector('#exportModal').classList.contains('open'));
+    await page.locator('#exportBtn').click();
+    await page.waitForFunction(() => document.querySelector('#exportModal').classList.contains('open') && !!document.querySelector('#exportModalBody .export-sheet-link'));
+    const exp2 = await page.evaluate(() => ({
+      href: (document.querySelector('#exportModalBody .export-sheet-link') || {}).getAttribute('href') || '',
+      body: document.querySelector('#exportModalBody').textContent || ''
+    }));
+    const expIssues = [];
+    if (!/گزارش آکادمی/.test(exp1.body)) expIssues.push('نام گزارش ثابت در پنجره خروجی نیست');
+    if (!/فایل ثابت/.test(exp1.body) || !/هر بار همین فایل/.test(exp1.body)) expIssues.push('پیام به‌روزرسانی فایل ثابت در پنجره خروجی نیست');
+    if (!/هر کسی که لینک را دارد/.test(exp1.body)) expIssues.push('پیام اشتراک‌گذاری با لینک در پنجره خروجی نیست');
+    if (!exp1.shareOk) expIssues.push('نشانه موفقیت اشتراک‌گذاری دیده نشد');
+    if (!exp1.href || exp1.href !== exp2.href) expIssues.push('لینک گزارش در دو خروجی پشت‌سرهم یکسان نیست: ' + exp1.href + ' !== ' + exp2.href);
+    record('stage11', vp, 'admin-export-fixed-shared', expIssues);
+    await snap(page, 'stage11', vp, 'admin-export-fixed');
+    await page.locator('#exportModalCloseBtn').click();
+    await page.waitForFunction(() => !document.querySelector('#exportModal').classList.contains('open'));
+
+    record('stage11', vp, 'no-console-script-errors', Array.from(new Set(errors)));
+  } catch (e) {
+    record('stage11', vp, 'stage11-flow', ['سناریوی مرحله ۱۱ کامل نشد: ' + String(e.message || e).split('\n')[0]]);
+  }
+  await context.close();
+}
+
 const browser = await chromium.launch();
 try {
   for (const vp of VIEWPORTS) {
@@ -1953,6 +2118,7 @@ try {
   await runGapLearnerFlow(browser);
   await runGapAdminFlow(browser);
   await runStage9Checks(browser);
+  await runStage11Checks(browser);
   await runPerfBudget(browser);
 } finally {
   await browser.close();

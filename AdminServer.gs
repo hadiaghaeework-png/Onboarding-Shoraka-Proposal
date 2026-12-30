@@ -424,10 +424,11 @@ function getTeamPath(token, teamKey) {
       if (!name) {
         try { name = driveGetMeta_(r.itemId).name; } catch (e) { name = ''; }
       }
+      const realName = realItemName_(r.itemId, r.title || name);
       return {
         itemId: r.itemId,
-        title: r.title,
-        itemName: name || 'محتوای آموزشی',
+        title: realName,
+        itemName: realName,
         required: r.required,
         hasQuiz: !!meta[r.itemId]
       };
@@ -643,12 +644,12 @@ function lessonsForTeams_(teamKeys, allTeams, meta, paths) {
     const m = meta[itemId];
     let name = cleanText_(title, 200);
     if (!name && m) name = m.itemName;
-    if (!name) { try { name = cleanText_(driveGetMeta_(itemId).name, 200); } catch (e) { name = ''; } }
+    const realName = realItemName_(itemId, name);
     byTeam[teamKey].push({
       teamKey: teamKey,
       teamName: (teamByKey[teamKey] && teamByKey[teamKey].name) || teamKey,
       itemId: itemId,
-      title: name || 'محتوای آموزشی',
+      title: realName,
       hasQuiz: !!m,
       passScore: m ? m.passScore : 0,
       order: order
@@ -998,10 +999,15 @@ function buildExpertProfile_(rec, teamKeys, allTeams, meta, paths, attemptRows, 
     attemptsTotal += ats.length;
     if (lastAttemptAt[l.itemId] > lastActivity) lastActivity = lastAttemptAt[l.itemId];
     if (viewedAt > lastActivity) lastActivity = viewedAt;
+    const lastAttempt = ats[0] || null;
     return {
       itemId: l.itemId, team: l.teamKey, teamName: l.teamName, title: l.title, hasQuiz: l.hasQuiz, passScore: l.passScore,
       status: status, viewed: !!viewedAt, lastViewedAt: viewedAt, passed: passed, bestScore: bestScore,
-      attemptsCount: ats.length, attempts: ats
+      attemptsCount: ats.length, attempts: ats,
+      lastScore: lastAttempt ? lastAttempt.score : 0,
+      lastPassed: !!(lastAttempt && lastAttempt.passed),
+      lastAttemptAt: lastAttempt ? lastAttempt.at : '',
+      lastStatus: lastAttempt ? (lastAttempt.passed ? 'passed' : 'failed') : status
     };
   });
   const total = lessons.length;
@@ -1107,18 +1113,98 @@ function statusLabel_(status) {
   return { unseen: 'دیده نشده', viewed: 'دیده شده', taken: 'آزمون داده', passed: 'پاس شده' }[status] || 'دیده نشده';
 }
 
-function writeWorkbook_(name, sheets) {
-  const ss = SpreadsheetApp.create(name);
+function reportsFolder_() {
+  const root = ensureRootFolder_();
+  let folder = null;
+  try {
+    const it = root.getFoldersByName(REPORTS_FOLDER_NAME);
+    if (it && it.hasNext()) folder = it.next();
+  } catch (e) { folder = null; }
+  if (!folder) {
+    try {
+      const it2 = DriveApp.getFoldersByName(REPORTS_FOLDER_NAME);
+      while (it2 && it2.hasNext()) { folder = it2.next(); break; }
+    } catch (e) { folder = null; }
+  }
+  if (!folder) folder = root.createFolder(REPORTS_FOLDER_NAME);
+  return folder;
+}
+
+function storeReportFileId_(key, id) {
+  try {
+    const props = PropertiesService.getScriptProperties();
+    if (id) props.setProperty('REPORT_FILE_ID_' + key, String(id));
+    else props.deleteProperty('REPORT_FILE_ID_' + key);
+  } catch (e) { /* بی‌اثر */ }
+}
+
+function findReportSpreadsheet_(key, fixedName, folder) {
+  const props = PropertiesService.getScriptProperties();
+  let ss = null;
+  let id = '';
+  try { id = String(props.getProperty('REPORT_FILE_ID_' + key) || '').trim(); } catch (e) { id = ''; }
+  if (id) {
+    try { ss = SpreadsheetApp.openById(id); } catch (e) { ss = null; }
+    if (!ss) storeReportFileId_(key, '');
+  }
+  if (!ss) {
+    try {
+      const files = folder.getFilesByName(fixedName);
+      while (files && files.hasNext()) {
+        const f = files.next();
+        if (f.getMimeType && f.getMimeType() !== 'application/vnd.google-apps.spreadsheet') continue;
+        try { ss = SpreadsheetApp.openById(f.getId()); } catch (e) { ss = null; }
+        if (ss) break;
+      }
+    } catch (e) { ss = null; }
+  }
+  return ss;
+}
+
+function shareReportFile_(file) {
+  try {
+    if (!file || typeof file.setSharing !== 'function') throw new Error('امکان تنظیم اشتراک فایل در این محیط وجود ندارد.');
+    const access = (typeof DriveApp !== 'undefined' && DriveApp.Access) ? DriveApp.Access.ANYONE_WITH_LINK : 'ANYONE_WITH_LINK';
+    const permission = (typeof DriveApp !== 'undefined' && DriveApp.Permission) ? DriveApp.Permission.VIEW : 'VIEW';
+    file.setSharing(access, permission);
+    return { shared: true, shareWarning: '' };
+  } catch (e) {
+    logServerError_('shareReportFile_', e);
+    const detail = (e && e.message) ? (' (' + e.message + ')') : '';
+    return {
+      shared: false,
+      shareWarning: 'اشتراک‌گذاری خودکار فایل گزارش با «هر کسی که لینک را دارد» ممکن نشد' + detail + '. این محدودیت معمولاً از تنظیمات سازمانی گوگل‌درایو می‌آید؛ مدیر سازمان باید اشتراک‌گذاری با لینک را مجاز کند یا فایل را دستی برای بیننده هم‌رسانی کند.'
+    };
+  }
+}
+
+function writeWorkbook_(name, sheets, options) {
+  const opts = options && typeof options === 'object' ? options : {};
+  const key = String(opts.key || 'system').replace(/[^A-Za-z0-9_-]/g, '_').slice(0, 60) || 'system';
+  const fixedName = String(opts.fixedName || name || 'گزارش آکادمی');
+  const folder = reportsFolder_();
+  let ss = findReportSpreadsheet_(key, fixedName, folder);
+  let reused = !!ss;
+  if (!ss) {
+    ss = SpreadsheetApp.create(fixedName);
+    reused = false;
+    try { DriveApp.getFileById(ss.getId()).moveTo(folder); } catch (e) { /* در ریشه درایو می‌ماند */ }
+  }
+  storeReportFileId_(key, ss.getId());
+
   const created = [];
+  const keep = {};
   sheets.forEach(function (sh, idx) {
-    let sheet = null;
-    if (idx === 0) {
-      const first = ss.getSheets()[0];
-      if (first) { first.setName(sh.name); sheet = first; }
-      else sheet = ss.insertSheet(sh.name);
-    } else {
-      sheet = ss.insertSheet(sh.name);
+    keep[sh.name] = true;
+    let sheet = ss.getSheetByName(sh.name);
+    if (!sheet) {
+      if (!reused && idx === 0) {
+        const first = ss.getSheets()[0];
+        if (first && first.getName() === 'Sheet1' && first.getLastRow() === 0) { first.setName(sh.name); sheet = first; }
+      }
+      if (!sheet) sheet = ss.insertSheet(sh.name);
     }
+    try { sheet.clearContents(); } catch (e) { /* بی‌اثر */ }
     const rows = sh.rows || [];
     const width = rows.reduce(function (m, r) { return Math.max(m, r.length); }, 0);
     if (rows.length && width) {
@@ -1140,9 +1226,22 @@ function writeWorkbook_(name, sheets) {
       csv: csvText_(rows)
     });
   });
+  try {
+    ss.getSheets().forEach(function (sh) {
+      if (!keep[sh.getName()]) ss.deleteSheet(sh);
+    });
+  } catch (e) { /* بی‌اثر */ }
+
+  let file = null;
+  try { file = DriveApp.getFileById(ss.getId()); } catch (e) { file = null; }
+  if (file) {
+    try { if (file.getParents && !file.getParents().hasNext()) file.moveTo(folder); } catch (e) { /* بی‌اثر */ }
+  }
+  const share = shareReportFile_(file);
   return {
-    ok: true, name: name, id: ss.getId(), url: ss.getUrl(),
-    generatedAt: new Date().toISOString(), sheets: created
+    ok: true, name: fixedName, id: ss.getId(), url: ss.getUrl(),
+    generatedAt: new Date().toISOString(), sheets: created,
+    reused: reused, shared: !!share.shared, shareWarning: share.shareWarning || ''
   };
 }
 
@@ -1197,13 +1296,10 @@ function exportReports(token, options) {
   const user = getUserContext_(token);
   requireRole_(user, ['admin', 'team_manager']);
   const opts = options && typeof options === 'object' ? options : {};
-  const dateLabel = jalaliDateLabel_(new Date());
-
   if (opts.userId) {
     const profile = getExpertProfileForCaller_(user, opts.userId);
     const s = profile.summary;
-    const fileBase = 'گزارش کارشناس ' + s.fullName + ' ' + dateLabel;
-    const cleanBase = fileBase.replace(/[\\/:*?"<>|]/g, '-').slice(0, 180);
+    const cleanBase = ('گزارش کارشناس ' + s.username).replace(/[\\/:*?"<>|]/g, '-').slice(0, 180);
     const summaryRows = [
       ['گزارش کارشناس آکادمی بیمه‌بازار'],
       ['نام', s.fullName], ['یوزرنیم', s.username], ['تیم‌ها', s.teams.map(function (t) { return t.name; }).join('، ')],
@@ -1224,15 +1320,15 @@ function exportReports(token, options) {
       { name: 'خلاصه', rows: summaryRows },
       { name: 'وضعیت درس‌ها', rows: lessonRows },
       { name: 'تلاش‌ها', rows: attemptRows }
-    ]);
+    ], { key: 'expert_' + s.userId, fixedName: cleanBase });
     wb.scope = 'expert';
     wb.userId = s.userId;
     return wb;
   }
 
   const data = buildReportsData_(user, opts.teamKey || 'all', opts.range);
-  const fileName = 'گزارش آکادمی ' + dateLabel;
-  const wb = writeWorkbook_(fileName, reportWorkbookSheets_(data, fileName));
+  const fileName = 'گزارش آکادمی';
+  const wb = writeWorkbook_(fileName, reportWorkbookSheets_(data, fileName), { key: 'system', fixedName: fileName });
   wb.scope = 'system';
   wb.teamKey = data.selectedTeam;
   wb.range = data.range;

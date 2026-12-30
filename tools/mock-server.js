@@ -135,7 +135,7 @@ var it = itemById(itemId);
 return { itemId: itemId, itemName: (z && z.itemName) || (ai[0] && ai[0].itemName) || (it && it.name) || '', passScore: z ? z.passScore : 70, active: z ? z.active : true, questions: base.concat(ai).slice(0, 10) };
 }
 function aiSettingsPayload() {
-return { hasKey: AI_STATE.hasKey, keyHint: AI_STATE.hasKey ? AI_STATE.keyHint : '', model: AI_STATE.model, models: AI_MODELS.map(function (m) { return { id: m.id, label: m.label }; }), triggerInstalled: AI_STATE.triggerInstalled };
+return { hasKey: AI_STATE.hasKey, keyHint: AI_STATE.hasKey ? AI_STATE.keyHint : '', model: AI_STATE.model, models: AI_MODELS.map(function (m) { return { id: m.id, label: m.label }; }), triggerInstalled: AI_STATE.triggerInstalled, triggerError: AI_STATE.triggerInstalled ? '' : (AI_STATE.triggerError || '') };
 }
 function aiQueueSummary() {
 var s = { pending: 0, running: 0, ready: 0, error: 0 };
@@ -386,6 +386,12 @@ var passedCount = items.filter(function (x) { return x.passed; }).length;
 var recent = rows.slice().sort(function (a, b) { return String(b.at).localeCompare(String(a.at)); }).slice(0, 5);
 return { byQuiz: byQuiz, items: items, passedCount: passedCount, recent: recent };
 }
+function realItemName(id, fallback) {
+var it = itemById(id);
+if (it && it.name) return it.name;
+var f = clean(fallback, 200);
+return (f && f !== 'محتوای آموزشی') ? f : 'محتوای آموزشی';
+}
 function learningState() {
 var teams = myTeams();
 var allowed = teams.map(function (t) { return t.key; });
@@ -406,7 +412,7 @@ var hasQuiz = !!m;
 var done = hasQuiz ? passed : viewed;
 items.push({
 teamKey: tk, teamName: (teamMap[tk] && teamMap[tk].name) || tk, itemId: p.itemId,
-title: p.title || (m && m.itemName) || (it && it.name) || 'محتوای آموزشی',
+title: realItemName(p.itemId, p.title || (m && m.itemName) || (it && it.name)),
 required: p.required, hasQuiz: hasQuiz, passScore: m ? m.passScore : 0, viewed: viewed, passed: passed,
 status: done ? 'done' : ((viewed || passed) ? 'progress' : 'todo')
 });
@@ -691,7 +697,8 @@ API.getHome = function () { return buildHomePayload(); };
 API.getMyProgress = function () {
 var L = learningState();
 var me = userById(ME.userId) || ME;
-return { email: ME.email, items: L.agg.items, attempted: L.agg.items.length, passed: L.agg.passedCount, attempts: myAttempts().length, quizzes: L.quizzes, path: L.items, pathTotal: L.total, pathDone: L.done, pathPercent: L.percent, usingDefaultPath: false, globalExams: mockGlobalExamsForUser(), history: mockHistoryRows().filter(function (h) { return h.email === ME.email; }).slice(0, 100), gaps: gapSummaryFor(ME), notifications: mockNotifSummary(), profile: buildMockProfile(me, myTeams().map(function (t) { return t.key; })) };
+var profile = buildMockProfile(me, myTeams().map(function (t) { return t.key; }));
+return { email: ME.email, items: L.agg.items, attempted: L.agg.items.length, passed: L.agg.passedCount, attempts: myAttempts().length, lessons: profile.lessons, quizzes: L.quizzes, path: L.items, pathTotal: L.total, pathDone: L.done, pathPercent: L.percent, usingDefaultPath: false, globalExams: mockGlobalExamsForUser(), history: mockHistoryRows().filter(function (h) { return h.email === ME.email; }).slice(0, 100), gaps: gapSummaryFor(ME), notifications: mockNotifSummary(), profile: profile };
 };
 
 API.getLibraryPage = function (folderId, pageToken, searchText, typeFilter, teamKey) {
@@ -1405,7 +1412,7 @@ var team = myTeams().find(function (t) { return t.key === teamKey; });
 if (!team) err('به این تیم دسترسی ندارید.');
 var items = (PATHS[teamKey] || []).map(function (p) {
 var it = itemById(p.itemId);
-return { itemId: p.itemId, title: p.title, itemName: (it && it.name) || 'محتوای آموزشی', required: p.required, hasQuiz: !!QUIZZES[p.itemId] };
+return { itemId: p.itemId, title: p.title, itemName: realItemName(p.itemId, it && it.name), required: p.required, hasQuiz: !!QUIZZES[p.itemId] };
 });
 return { teamKey: teamKey, teamName: team.name, items: items };
 };
@@ -1492,7 +1499,7 @@ rows.forEach(function (p, i) {
 if (seen[tk + '|' + p.itemId]) return;
 seen[tk + '|' + p.itemId] = true;
 var z = QUIZZES[p.itemId]; var it = itemById(p.itemId);
-out.push({ team: tk, teamName: team ? team.name : tk, itemId: p.itemId, title: p.title || (z && z.itemName) || (it && it.name) || 'محتوای آموزشی', hasQuiz: !!(z && z.active), passScore: z ? z.passScore : 0, order: i });
+out.push({ team: tk, teamName: team ? team.name : tk, itemId: p.itemId, title: realItemName(p.itemId, p.title || (z && z.itemName) || (it && it.name)), hasQuiz: !!(z && z.active), passScore: z ? z.passScore : 0, order: i });
 });
 Object.keys(QUIZZES).forEach(function (id, i) {
 var z = QUIZZES[id]; var it = itemById(id);
@@ -1657,7 +1664,8 @@ if (done) doneLessons++; if (l.hasQuiz && passed) passedLessons++;
 attemptsTotal += ats.length;
 if ((lastAt[l.itemId] || '') > lastActivity) lastActivity = lastAt[l.itemId];
 if (viewedAt > lastActivity) lastActivity = viewedAt;
-return { itemId: l.itemId, team: l.team, teamName: l.teamName, title: l.title, hasQuiz: l.hasQuiz, passScore: l.passScore, status: status, viewed: !!viewedAt, lastViewedAt: viewedAt, passed: passed, bestScore: best, attemptsCount: ats.length, attempts: ats };
+var lastAttempt = ats[0] || null;
+return { itemId: l.itemId, team: l.team, teamName: l.teamName, title: l.title, hasQuiz: l.hasQuiz, passScore: l.passScore, status: status, viewed: !!viewedAt, lastViewedAt: viewedAt, passed: passed, bestScore: best, attemptsCount: ats.length, attempts: ats, lastScore: lastAttempt ? lastAttempt.score : 0, lastPassed: !!(lastAttempt && lastAttempt.passed), lastAttemptAt: lastAttempt ? lastAttempt.at : '', lastStatus: lastAttempt ? (lastAttempt.passed ? 'passed' : 'failed') : status };
 });
 var pr = presenceFor(u);
 var count = function (s) { return lessonsOut.filter(function (l) { return l.status === s; }).length; };
@@ -1675,9 +1683,13 @@ return buildMockProfile(u, targetTeams);
 }
 function mockStatusLabel(s) { return { unseen: 'دیده نشده', viewed: 'دیده شده', taken: 'آزمون داده', passed: 'پاس شده' }[s] || 'دیده نشده'; }
 function mockDateText(iso) { return iso ? String(iso).replace('T', ' ').slice(0, 16) : ''; }
-function mockWorkbook(name, sheets) {
-var id = 'mock-report-' + Date.now();
-return { ok: true, name: name, id: id, url: 'https://docs.google.com/spreadsheets/d/' + id + '/edit', generatedAt: new Date().toISOString(), sheets: sheets.map(function (sh) { return { name: sh.name, rowCount: Math.max(0, sh.rows.length - 1), csvUrl: 'data:text/csv;charset=utf-8,' + encodeURIComponent(csvText(sh.rows)), csv: csvText(sh.rows) }; }) };
+var MOCK_REPORT_FILES = {};
+function mockWorkbook(name, sheets, key) {
+key = key || 'system';
+var f = MOCK_REPORT_FILES[key];
+var reused = !!f;
+if (!f) { f = { id: 'mock-report-' + key }; MOCK_REPORT_FILES[key] = f; }
+return { ok: true, name: name, id: f.id, url: 'https://docs.google.com/spreadsheets/d/' + f.id + '/edit', generatedAt: new Date().toISOString(), reused: reused, shared: true, shareWarning: '', sheets: sheets.map(function (sh) { return { name: sh.name, rowCount: Math.max(0, sh.rows.length - 1), csvUrl: 'data:text/csv;charset=utf-8,' + encodeURIComponent(csvText(sh.rows)), csv: csvText(sh.rows) }; }) };
 }
 API.heartbeat = function () {
 var now = Date.now();
@@ -1699,7 +1711,7 @@ var opts = options && typeof options === 'object' ? options : {};
 var dateLabel = mockJalaliLabel();
 if (opts.userId) {
 var profile = expertProfileFor(opts.userId); var s = profile.summary;
-var base = ('گزارش کارشناس ' + s.fullName + ' ' + dateLabel).replace(/[\\/:*?"<>|]/g, '-').slice(0, 180);
+var base = ('گزارش کارشناس ' + s.username).replace(/[\\/:*?"<>|]/g, '-').slice(0, 180);
 var summaryRows = [['گزارش کارشناس آکادمی بیمه‌بازار'], ['نام', s.fullName], ['یوزرنیم', s.username], ['تیم‌ها', s.teams.map(function (t) { return t.name; }).join('، ')], ['وضعیت حساب', s.active ? 'فعال' : 'غیرفعال'], ['آنلاین', s.online ? 'آنلاین' : 'آفلاین'], ['آخرین حضور', mockDateText(s.lastSeenAt)], ['پیشرفت', s.progress + '٪'], ['درس‌های پاس‌شده', s.passedLessons], ['درس‌های انجام‌شده', s.doneLessons + ' از ' + s.totalLessons], ['تعداد تلاش‌ها', s.attempts]];
 var lessonRows = [['تیم', 'درس', 'وضعیت', 'آخرین مشاهده', 'بهترین نمره', 'تعداد تلاش', 'آخرین تلاش']];
 var attemptRows = [['تیم', 'درس', 'زمان', 'نمره', 'نتیجه']];
@@ -1707,12 +1719,12 @@ profile.lessons.forEach(function (l) {
 lessonRows.push([l.teamName, l.title, mockStatusLabel(l.status), mockDateText(l.lastViewedAt), l.attemptsCount ? l.bestScore + '٪' : '—', l.attemptsCount, l.attempts.length ? mockDateText(l.attempts[0].at) : '']);
 l.attempts.slice().reverse().forEach(function (a) { attemptRows.push([l.teamName, l.title, mockDateText(a.at), a.score + '٪', a.passed ? 'قبول' : 'رد']); });
 });
-var wb = mockWorkbook(base, [{ name: 'خلاصه', rows: summaryRows }, { name: 'وضعیت درس‌ها', rows: lessonRows }, { name: 'تلاش‌ها', rows: attemptRows }]);
+var wb = mockWorkbook(base, [{ name: 'خلاصه', rows: summaryRows }, { name: 'وضعیت درس‌ها', rows: lessonRows }, { name: 'تلاش‌ها', rows: attemptRows }], 'expert_' + s.userId);
 wb.scope = 'expert'; wb.userId = s.userId; return wb;
 }
 var data = buildMockReport(opts.teamKey || 'all', opts.range);
 var o = data.overview;
-var fileName = 'گزارش آکادمی ' + dateLabel;
+var fileName = 'گزارش آکادمی';
 var summaryRows = [['گزارش آکادمی یادگیری بیمه‌بازار'], ['نام گزارش', fileName], ['تاریخ گزارش', dateLabel], ['بازه زمانی', data.rangeLabel], ['تیم', data.selectedTeamName], [], ['شاخص', 'مقدار'], ['تعداد تیم‌ها', o.teams], ['تعداد کارشناسان', o.experts], ['کارشناسان فعال', o.active], ['درصد کارشناسان فعال', o.activePercent + '٪'], ['کارشناسان آنلاین', o.online], ['میانگین پیشرفت', o.progress + '٪'], ['کل تلاش‌ها', o.attempts], ['آزمون‌های پاس‌شده', o.passedQuizzes], ['نرخ قبولی', o.passRate + '٪'], ['ضعیف‌ترین تیم‌ها', data.weakestTeams.map(function (t) { return t.name + ' (' + t.progress + '٪)'; }).join('، ')], ['ضعیف‌ترین درس‌ها', data.weakestLessons.map(function (l) { return l.title + ' (' + l.failed + ' رد)'; }).join('، ')]];
 var teamRows = [['تیم', 'اعضا', 'کارشناسان', 'فعال', 'درصد فعال', 'آنلاین', 'پیشرفت', 'آزمون‌های پاس‌شده', 'تلاش‌ها', 'رد شدن', 'نرخ قبولی']];
 data.teams.forEach(function (t) { teamRows.push([t.name, t.members, t.expertsCount, t.active, t.activePercent + '٪', t.online, t.progress + '٪', t.passedQuizzes, t.attempts, t.failedAttempts, t.passRate + '٪']); });
@@ -1722,7 +1734,7 @@ var lessonRows = [['تیم', 'درس', 'آزمون دارد', 'تلاش‌ها',
 data.lessons.forEach(function (l) { lessonRows.push([l.teamName, l.title, l.hasQuiz ? 'بله' : 'خیر', l.attempts, l.passed, l.failed, l.passRate + '٪', l.passedLearners]); });
 var activityRows = [['زمان', 'کاربر', 'یوزرنیم', 'تیم', 'آزمون', 'نمره', 'نتیجه']];
 data.attempts.slice(0, 5000).forEach(function (a) { activityRows.push([mockDateText(a.at), a.name, a.email, a.teamName, a.itemName, a.score + '٪', a.passed ? 'قبول' : 'رد']); });
-var wb = mockWorkbook(fileName, [{ name: 'خلاصه', rows: summaryRows }, { name: 'تیم‌ها', rows: teamRows }, { name: 'کارشناسان', rows: expertRows }, { name: 'وضعیت درس‌ها', rows: lessonRows }, { name: 'آخرین فعالیت‌ها', rows: activityRows }]);
+var wb = mockWorkbook(fileName, [{ name: 'خلاصه', rows: summaryRows }, { name: 'تیم‌ها', rows: teamRows }, { name: 'کارشناسان', rows: expertRows }, { name: 'وضعیت درس‌ها', rows: lessonRows }, { name: 'آخرین فعالیت‌ها', rows: activityRows }], 'system');
 wb.scope = 'system'; wb.teamKey = data.selectedTeam; wb.range = data.range; wb.summary = data.overview; wb.attemptsCount = data.attempts.length; return wb;
 };
 
@@ -1893,7 +1905,7 @@ var expRows = [['نام', 'ایمیل', 'تیم‌ها', 'تعداد', 'میان
 s.experts.forEach(function (e) { expRows.push([e.name, e.email, e.teamKeys.join('، '), e.count, e.avg + '٪', e.best + '٪', e.last + '٪', e.passRate + '٪', e.trend === 'up' ? 'صعودی' : (e.trend === 'down' ? 'نزولی' : 'ثابت')]); });
 var rowRows = [['زمان', 'نام', 'ایمیل', 'تیم‌ها', 'نوع', 'عنوان آزمون', 'دوره', 'نمره', 'نتیجه', 'حدنصاب']];
 rows.forEach(function (r) { rowRows.push([mockDateText(r.at), r.name, r.email, (r.teamKeys || []).join('، '), r.examType === 'global' ? 'آزمون کلی' : 'آزمون درس', r.examTitle, r.period, r.score + '٪', r.passed ? 'قبول' : 'رد', r.passScore + '٪']); });
-return mockWorkbook('تاریخچه آزمون‌ها ' + mockJalaliLabel(), [{ name: 'خلاصه', rows: sumRows }, { name: 'دوره‌ها', rows: [['دوره', 'میانگین']].concat(s.periods.map(function (p) { return [p.period, p.avg]; })) }, { name: 'کارشناسان', rows: expRows }, { name: 'نتایج', rows: rowRows }]);
+return mockWorkbook('تاریخچه آزمون‌ها', [{ name: 'خلاصه', rows: sumRows }, { name: 'دوره‌ها', rows: [['دوره', 'میانگین']].concat(s.periods.map(function (p) { return [p.period, p.avg]; })) }, { name: 'کارشناسان', rows: expRows }, { name: 'نتایج', rows: rowRows }], 'history');
 };
 function mockTeamReviewAccess(teamKey) {
 var key = String(teamKey || '').trim().toLowerCase();

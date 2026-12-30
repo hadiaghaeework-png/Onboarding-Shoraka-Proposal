@@ -140,10 +140,10 @@
     </div>
     <h1>ورود به آکادمی</h1>
     <p class="muted login-sub">با یوزرنیم و پسورد خود وارد شوید.</p>
-    <form id="loginForm" novalidate>
-      <label class="field"><span>یوزرنیم</span><input id="loginUsername" type="text" dir="ltr" autocomplete="username" autocapitalize="none" spellcheck="false" maxlength="50" placeholder="username"></label>
+    <form id="loginForm" name="loginForm" method="post" action="#" autocomplete="on" novalidate>
+      <label class="field"><span>یوزرنیم</span><input id="loginUsername" name="username" type="text" dir="ltr" autocomplete="username" autocapitalize="none" spellcheck="false" maxlength="50" placeholder="username" required></label>
       <div class="field"><span>پسورد</span>
-        <div class="pass-wrap"><input id="loginPassword" type="password" dir="ltr" autocomplete="current-password" maxlength="100" aria-label="پسورد"><button type="button" class="pass-toggle" id="toggleLoginPassword" aria-label="نمایش پسورد">نمایش</button></div>
+        <div class="pass-wrap"><input id="loginPassword" name="password" type="password" dir="ltr" autocomplete="current-password" maxlength="100" aria-label="پسورد" required><button type="button" class="pass-toggle" id="toggleLoginPassword" aria-label="نمایش پسورد">نمایش</button></div>
       </div>
       <div class="login-error" id="loginError" role="alert" hidden></div>
       <button type="submit" class="btn btn-primary login-submit" id="loginBtn">ورود</button>
@@ -319,7 +319,7 @@
           </section>
         </div>
         <section class="card" style="margin-top:14px">
-          <div class="card-head"><h3>وضعیت درس‌ها و تلاش‌ها</h3><span class="muted">پروفایل کامل یادگیری من</span></div>
+          <div class="card-head"><h3>وضعیت درس‌ها و تلاش‌های من</h3><span class="muted">تعداد تلاش، نمره و آخرین وضعیت هر درس</span></div>
           <div id="myProfileBody"></div>
         </section>
       </section>

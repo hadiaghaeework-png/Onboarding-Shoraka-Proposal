@@ -126,7 +126,16 @@ function makeDriveItem(drive, opts) {
     },
     setTrashed: function (v) { this.trashed = !!v; return this; },
     moveTo: function (folder) { item.parents = [folder.id]; return this; },
-    getUrl: function () { return 'https://drive.google.com/open?id=' + this.id; }
+    getUrl: function () { return 'https://drive.google.com/open?id=' + this.id; },
+    sharingAccess: 'PRIVATE', sharingPermission: '',
+    setSharing: function (access, permission) {
+      if (drive._state && drive._state.shareFail) throw new Error(drive._state.shareFail);
+      item.sharingAccess = String(access);
+      item.sharingPermission = String(permission);
+      return this;
+    },
+    getSharingAccess: function () { return item.sharingAccess; },
+    getSharingPermission: function () { return item.sharingPermission; }
   };
   if (opts.mimeType === 'application/vnd.google-apps.folder') {
     item.getFolders = function () {
@@ -140,6 +149,9 @@ function makeDriveItem(drive, opts) {
     };
     item.getFiles = function () {
       return new FakeIterator(drive.list().filter(function (x) { return x.mimeType !== 'application/vnd.google-apps.folder' && x.parents.indexOf(item.id) !== -1; }));
+    };
+    item.getFilesByName = function (name) {
+      return new FakeIterator(drive.list().filter(function (x) { return x.mimeType !== 'application/vnd.google-apps.folder' && x.parents.indexOf(item.id) !== -1 && x.name === name; }));
     };
     item.createFile = function (blob) {
       const id = drive.nextId('uploaded');
@@ -219,6 +231,8 @@ function createEnv(options) {
     urlFetches: [],
     gemini: null,
     advancedDrive: !!opts.advancedDrive,
+    shareFail: '',
+    triggerFail: '',
     metrics: { sheetReads: 0, sheetWrites: 0, driveList: 0 }
   };
   state.drive._state = state;
@@ -255,6 +269,8 @@ function createEnv(options) {
   };
 
   const driveApp = {
+    Access: { ANYONE_WITH_LINK: 'ANYONE_WITH_LINK', ANYONE: 'ANYONE', DOMAIN: 'DOMAIN', PRIVATE: 'PRIVATE' },
+    Permission: { VIEW: 'VIEW', EDIT: 'EDIT', COMMENT: 'COMMENT', OWNER: 'OWNER' },
     getFileById: function (id) { return state.drive.getFileById(id); },
     getFolderById: function (id) { return state.drive.getFolderById(id); },
     createFolder: function (name) { return state.drive.addFolder(name, null); },
@@ -335,7 +351,10 @@ function createEnv(options) {
       const builder = {
         timeBased: function () { return builder; },
         everyMinutes: function (n) { trigger.minutes = Number(n) || 0; return builder; },
-        create: function () { state.triggers.push(trigger); return trigger; }
+        create: function () {
+          if (state.triggerFail) throw new Error(state.triggerFail);
+          state.triggers.push(trigger); return trigger;
+        }
       };
       return builder;
     }

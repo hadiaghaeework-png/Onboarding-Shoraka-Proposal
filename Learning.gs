@@ -474,7 +474,7 @@ function buildLearningState_(user, teams, meta, byQuiz, views) {
       teamKey: r.teamKey,
       teamName: (teamByKey[r.teamKey] && teamByKey[r.teamKey].name) || r.teamKey,
       itemId: r.itemId,
-      title: r.title || (m && m.itemName) || 'محتوای آموزشی',
+      title: realItemName_(r.itemId, r.title || (m && m.itemName)),
       required: r.required,
       hasQuiz: hasQuiz,
       passScore: hasQuiz ? m.passScore : 0,
@@ -492,7 +492,7 @@ function buildLearningState_(user, teams, meta, byQuiz, views) {
     const agg = byQuiz[itemId];
     quizzes.push({
       itemId: itemId,
-      itemName: meta[itemId].itemName || 'آزمون',
+      itemName: realItemName_(itemId, meta[itemId].itemName),
       passScore: meta[itemId].passScore,
       teamKey: team.key,
       teamName: team.name,
@@ -714,12 +714,30 @@ function getMyProgress(token) {
     profile = buildExpertProfile_(rec, teamKeys, allTeams, meta, loadPathRows_(), profileAttempts, profileViews, null);
   } catch (e) { profile = null; }
 
+  const fallbackLessons = learning.items.map(function (p) {
+    const q = agg.byQuiz[p.itemId];
+    const ats = rows.filter(function (r) { return r.itemId === p.itemId; }).slice().sort(function (a, b) { return String(b.at).localeCompare(String(a.at)); });
+    const last = ats[0] || null;
+    let st = 'unseen';
+    if (p.hasQuiz) st = (q && q.passed) ? 'passed' : (q && q.attempts ? 'taken' : (p.viewed ? 'viewed' : 'unseen'));
+    else st = p.viewed ? 'viewed' : 'unseen';
+    return {
+      itemId: p.itemId, team: p.teamKey, teamName: p.teamName, title: p.title, hasQuiz: p.hasQuiz, passScore: p.passScore,
+      status: st, viewed: !!p.viewed, lastViewedAt: views[p.itemId] || '', passed: !!(q && q.passed), bestScore: q ? q.bestScore : 0,
+      attemptsCount: ats.length, attempts: ats.map(function (r) { return { at: r.at, score: r.score, passed: r.passed }; }),
+      lastScore: last ? last.score : 0, lastPassed: !!(last && last.passed), lastAttemptAt: last ? last.at : '',
+      lastStatus: last ? (last.passed ? 'passed' : 'failed') : st
+    };
+  });
+  const lessonStatus = (profile && profile.lessons) ? profile.lessons : fallbackLessons;
+
   return {
     email: user.email,
     items: agg.items,
     attempted: agg.items.length,
     passed: agg.passedCount,
     attempts: rows.length,
+    lessons: lessonStatus,
     quizzes: learning.quizzes,
     path: learning.items,
     pathTotal: learning.total,
@@ -1089,10 +1107,10 @@ function exportExamHistory(token, filters) {
   s.experts.forEach(function (e) { expRows.push([e.name, e.email, e.teamKeys.join('، '), e.count, e.avg + '٪', e.best + '٪', e.last + '٪', e.passRate + '٪', e.trend === 'up' ? 'صعودی' : (e.trend === 'down' ? 'نزولی' : 'ثابت')]); });
   const rowRows = [['زمان', 'نام', 'ایمیل', 'تیم‌ها', 'نوع', 'عنوان آزمون', 'دوره', 'نمره', 'نتیجه', 'حدنصاب']];
   rows.forEach(function (r) { rowRows.push([exportDateText_(r.at), r.name, r.email, (r.teamKeys || []).join('، '), r.examType === 'global' ? 'آزمون کلی' : 'آزمون درس', r.examTitle, r.period, r.score + '٪', r.passed ? 'قبول' : 'رد', r.passScore + '٪']); });
-  return writeWorkbook_('تاریخچه آزمون‌ها ' + jalaliDateLabel_(new Date()), [
+  return writeWorkbook_('تاریخچه آزمون‌ها', [
     { name: 'خلاصه', rows: sumRows }, { name: 'دوره‌ها', rows: [['دوره', 'میانگین']].concat(s.periods.map(function (p) { return [p.period, p.avg]; })) },
     { name: 'کارشناسان', rows: expRows }, { name: 'نتایج', rows: rowRows }
-  ]);
+  ], { key: 'history' });
 }
 
 /* ---------------- نوتیفیکیشن‌ها ---------------- */

@@ -758,7 +758,7 @@ test('savePath: فقط مدیر، فقط محتوای همان تیم و بدو�
   assert.equal(res.count, 2);
   const path = env.ctx.getTeamPath('account');
   assert.equal(path.items.length, 2);
-  assert.equal(path.items[0].title, '');
+  assert.equal(path.items[0].title, 'راهنمای شروع.pdf');
   assert.equal(path.items[0].hasQuiz, true);
   assert.equal(path.items[1].title, 'ویدیو معرفی');
 
@@ -1410,7 +1410,7 @@ test('خروجی اکسل: گوگل‌شیت پنج‌برگی برای کل س�
   env.setEmail(ADMIN);
   const wb = env.ctx.exportReports({ teamKey: 'all', range: 'all' });
   assert.equal(wb.ok, true);
-  assert.match(wb.name, /^گزارش آکادمی ۱۴۰۵-۱۰-[۰-۹]{2}$/);
+  assert.equal(wb.name, 'گزارش آکادمی');
   assert.match(wb.url, /^https:\/\/docs\.google\.com\/spreadsheets\/d\//);
   assert.equal(Array.from(wb.sheets, function (s) { return s.name; }).join('|'), 'خلاصه|تیم‌ها|کارشناسان|وضعیت درس‌ها|آخرین فعالیت‌ها');
   wb.sheets.forEach(function (sh) {
@@ -1422,12 +1422,12 @@ test('خروجی اکسل: گوگل‌شیت پنج‌برگی برای کل س�
   assert.ok(ss.getSheetByName('خلاصه'));
   assert.ok(ss.getSheetByName('کارشناسان').getLastRow() >= 4); // سرستون + کارشناسان
   assert.match(wb.sheets[2].csv, /سارا/);
-  assert.match(wb.sheets[3].csv, /آزمون معرفی محصول/);
+  assert.match(wb.sheets[3].csv, /معرفی محصول\.pdf/);
   assert.match(wb.sheets[4].csv, /قبول|رد/);
 
   const pw = env.ctx.exportReports({ userId: saraId });
   assert.equal(pw.scope, 'expert');
-  assert.match(pw.name, /^گزارش کارشناس سارا /);
+  assert.equal(pw.name, 'گزارش کارشناس sara');
   assert.equal(Array.from(pw.sheets, function (s) { return s.name; }).join('|'), 'خلاصه|وضعیت درس‌ها|تلاش‌ها');
   assert.match(pw.sheets[1].csv, /پاس شده/);
   assert.match(pw.sheets[2].csv, /قبول/);

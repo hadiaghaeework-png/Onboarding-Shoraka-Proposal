@@ -248,9 +248,11 @@ function installAiTrigger(token) {
   requireAdmin_(user);
   const ok = ensureAiTrigger_();
   if (!ok) {
-    throw new Error('ساخت زمان‌بند ممکن نشد. در Apps Script منوی Triggers یک زمان‌بند برای تابع processAiQueue با فاصله ۵ دقیقه بسازید.');
+    const detail = aiTriggerError_();
+    throw new Error('ساخت زمان‌بند ممکن نشد' + (detail ? ': ' + detail : '') +
+      '. یک بار تابع setupAcademy را در Apps Script اجرا کنید و دسترسی ساخت زمان‌بند را تأیید کنید؛ اگر باز هم نشد، از منوی Triggers زمان‌بند Time-driven برای تابع processAiQueue با فاصله ۵ دقیقه بسازید.');
   }
-  return { ok: true, settings: getAiSettingsPayload_() };
+  return { ok: true, settings: getAiSettingsPayload_(), message: 'زمان‌بند صف هر ۵ دقیقه ساخته شد.' };
 }
 
 /* ---------------- صف سوال‌سازی ---------------- */

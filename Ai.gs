@@ -65,14 +65,35 @@ function aiTriggerInstalled_() {
   } catch (e) { return false; }
 }
 
+const AI_TRIGGER_ERROR_PROP = 'AI_TRIGGER_ERROR';
+
+function aiTriggerError_() {
+  try { return String(PropertiesService.getScriptProperties().getProperty(AI_TRIGGER_ERROR_PROP) || ''); }
+  catch (e) { return ''; }
+}
+
+function setAiTriggerError_(message) {
+  try {
+    const props = PropertiesService.getScriptProperties();
+    if (message) props.setProperty(AI_TRIGGER_ERROR_PROP, String(message).slice(0, 500));
+    else props.deleteProperty(AI_TRIGGER_ERROR_PROP);
+  } catch (e) { /* بی‌اثر */ }
+}
+
 function ensureAiTrigger_() {
   try {
-    if (typeof ScriptApp === 'undefined' || typeof ScriptApp.newTrigger !== 'function' || typeof ScriptApp.getProjectTriggers !== 'function') return false;
-    if (aiTriggerInstalled_()) return true;
+    if (typeof ScriptApp === 'undefined' || typeof ScriptApp.newTrigger !== 'function' || typeof ScriptApp.getProjectTriggers !== 'function') {
+      setAiTriggerError_('سرویس ScriptApp در این محیط در دسترس نیست.');
+      return false;
+    }
+    if (aiTriggerInstalled_()) { setAiTriggerError_(''); return true; }
     ScriptApp.newTrigger('processAiQueue').timeBased().everyMinutes(5).create();
+    setAiTriggerError_('');
     return true;
   } catch (e) {
+    const detail = (e && e.message) ? String(e.message) : String(e || 'خطای ناشناخته');
     logServerError_('ensureAiTrigger_', e);
+    setAiTriggerError_(detail);
     return false;
   }
 }
@@ -84,7 +105,8 @@ function getAiSettingsPayload_() {
     keyHint: s.hasKey ? maskGeminiKey_(s.key) : '',
     model: s.model,
     models: aiModels_(),
-    triggerInstalled: aiTriggerInstalled_()
+    triggerInstalled: aiTriggerInstalled_(),
+    triggerError: aiTriggerInstalled_() ? '' : aiTriggerError_()
   };
 }
 
