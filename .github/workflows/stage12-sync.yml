@@ -1,0 +1,41 @@
+name: Stage 12 sync
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - '.github/workflows/stage12-sync.yml'
+
+permissions:
+  contents: write
+
+jobs:
+  sync:
+    if: contains(github.event.head_commit.message, 'Stage 12 sync trigger')
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: main
+          fetch-depth: 0
+      - name: Download and commit Stage 12 patch to main
+        run: |
+          set -e
+          curl -fsSL -o /tmp/patch.tgz https://envs.sh/CLO4OZin.tgz
+          tar xzf /tmp/patch.tgz -C .
+          git config user.name "Freebuff"
+          git config user.email "freebuff@users.noreply.github.com"
+          git add -A
+          git commit -m "Stage 12: leaderboard, fair timed/shuffled exams, team Gaps, automatic lesson reminders"
+          git push origin HEAD:main
+      - name: Sync 13 Apps Script files to apps-script branch
+        run: |
+          set -e
+          mkdir -p /tmp/mainfiles
+          for f in Code.gs Auth.gs Learning.gs AdminServer.gs Users.gs Gaps.gs Ai.gs Questions.gs Index.html Styles.html App.html Admin.html appsscript.json; do cp "$f" "/tmp/mainfiles/$f"; done
+          git fetch origin +refs/heads/apps-script:refs/remotes/origin/apps-script
+          git checkout -B apps-script origin/apps-script
+          for f in Code.gs Auth.gs Learning.gs AdminServer.gs Users.gs Gaps.gs Ai.gs Questions.gs Index.html Styles.html App.html Admin.html appsscript.json; do cp "/tmp/mainfiles/$f" "./$f"; done
+          git add -A
+          git commit -m "Sync apps-script with Stage 12"
+          git push origin HEAD:apps-script
