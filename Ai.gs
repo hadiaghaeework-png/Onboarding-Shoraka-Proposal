@@ -98,6 +98,376 @@ function ensureAiTrigger_() {
   }
 }
 
+/* ---------------- یادآوری خودکار درس‌ها (اعلان درون‌سیستمی) ---------------- */
+
+const REMINDER_SETTINGS_PROP = 'REMINDER_SETTINGS';
+const REMINDER_LAST_RUN_PROP = 'REMINDER_LAST_RUN_AT';
+const REMINDER_LAST_RUN_SUMMARY_PROP = 'REMINDER_LAST_RUN_SUMMARY';
+const REMINDER_TRIGGER_ERROR_PROP = 'REMINDER_TRIGGER_ERROR';
+const REMINDER_MAX_PER_RUN = 100;
+const REMINDER_GEMINI_MAX_PER_RUN = 20;
+const REMINDER_TYPES = ['reminder_not_started', 'reminder_in_progress', 'reminder_not_passed', 'lesson_reminder'];
+
+function isReminderType_(type) {
+  const t = String(type || '').trim();
+  return t === 'lesson_reminder' || t.indexOf('reminder_') === 0;
+}
+
+function reminderTypeForReason_(reason) {
+  if (reason === 'in_progress') return 'reminder_in_progress';
+  if (reason === 'not_passed') return 'reminder_not_passed';
+  return 'reminder_not_started';
+}
+
+function reminderReasonFromType_(type) {
+  const t = String(type || '').trim();
+  if (t === 'reminder_in_progress') return 'in_progress';
+  if (t === 'reminder_not_passed') return 'not_passed';
+  return 'not_started';
+}
+
+function reminderReasonLabel_(reason) {
+  if (reason === 'in_progress') return 'درس نصفه مانده (آزمون نداده)';
+  if (reason === 'not_passed') return 'آزمون را قبول نشده';
+  return 'درس را شروع نکرده';
+}
+
+function defaultReminderSettings_() {
+  return { enabled: true, intervalDays: 3, useGemini: false };
+}
+
+function getReminderSettings_() {
+  const def = defaultReminderSettings_();
+  let parsed = {};
+  try {
+    const raw = PropertiesService.getScriptProperties().getProperty(REMINDER_SETTINGS_PROP);
+    if (raw) parsed = JSON.parse(raw) || {};
+  } catch (e) { parsed = {}; }
+  const d = Number(parsed.intervalDays);
+  return {
+    enabled: parsed.enabled === undefined ? def.enabled : !!parsed.enabled,
+    intervalDays: isFinite(d) && d >= 1 && d <= 30 ? Math.round(d) : def.intervalDays,
+    useGemini: parsed.useGemini === undefined ? def.useGemini : !!parsed.useGemini
+  };
+}
+
+function pubReminderSettings_(s) {
+  let geminiAvailable = false;
+  try { geminiAvailable = getGeminiSettings_().hasKey; } catch (e) { geminiAvailable = false; }
+  return {
+    enabled: !!s.enabled,
+    intervalDays: Number(s.intervalDays) || 3,
+    useGemini: !!s.useGemini,
+    geminiAvailable: geminiAvailable,
+    maxPerRun: REMINDER_MAX_PER_RUN,
+    triggerSchedule: 'هر روز ساعت ۹ صبح'
+  };
+}
+
+function reminderTriggerInstalled_() {
+  try {
+    if (typeof ScriptApp === 'undefined' || typeof ScriptApp.getProjectTriggers !== 'function') return false;
+    return ScriptApp.getProjectTriggers().some(function (t) {
+      try { return t.getHandlerFunction() === 'processLessonReminders'; } catch (e) { return false; }
+    });
+  } catch (e) { return false; }
+}
+
+function reminderTriggerError_() {
+  try { return String(PropertiesService.getScriptProperties().getProperty(REMINDER_TRIGGER_ERROR_PROP) || ''); }
+  catch (e) { return ''; }
+}
+
+function setReminderTriggerError_(message) {
+  try {
+    const props = PropertiesService.getScriptProperties();
+    if (message) props.setProperty(REMINDER_TRIGGER_ERROR_PROP, String(message).slice(0, 500));
+    else props.deleteProperty(REMINDER_TRIGGER_ERROR_PROP);
+  } catch (e) { /* بی‌اثر */ }
+}
+
+function ensureReminderTrigger_() {
+  try {
+    if (typeof ScriptApp === 'undefined' || typeof ScriptApp.newTrigger !== 'function' || typeof ScriptApp.getProjectTriggers !== 'function') {
+      setReminderTriggerError_('سرویس ScriptApp در این محیط در دسترس نیست.');
+      return false;
+    }
+    if (reminderTriggerInstalled_()) { setReminderTriggerError_(''); return true; }
+    ScriptApp.newTrigger('processLessonReminders').timeBased().everyDays(1).atHour(9).create();
+    setReminderTriggerError_('');
+    return true;
+  } catch (e) {
+    const detail = (e && e.message) ? String(e.message) : String(e || 'خطای ناشناخته');
+    logServerError_('ensureReminderTrigger_', e);
+    setReminderTriggerError_(detail);
+    return false;
+  }
+}
+
+function reminderRef_(username, itemId) {
+  return (userKey_(username) + '|' + String(itemId || '')).slice(0, 80);
+}
+
+function reminderTemplate_(reason, fullName, title) {
+  const name = String(fullName || '').trim() || 'همکار عزیز';
+  const t = String(title || '').trim();
+  if (reason === 'in_progress') {
+    return {
+      title: 'یادآوری درس: ' + t,
+      body: 'سلام ' + name + '، درس «' + t + '» را نصفه گذاشتی و هنوز آزمونش را ندادی. یک سر بزن و تمامش کن.'
+    };
+  }
+  if (reason === 'not_passed') {
+    return {
+      title: 'یادآوری درس: ' + t,
+      body: 'سلام ' + name + '، درس «' + t + '» را هنوز قبول نشدی. یک بار دیگر امتحان بده و تمامش کن.'
+    };
+  }
+  return {
+    title: 'یادآوری درس: ' + t,
+    body: 'سلام ' + name + '، درس «' + t + '» را هنوز شروع نکردی. یک سر بزن و تمامش کن.'
+  };
+}
+
+function reminderGeminiPrompt_(reason, fullName, title) {
+  const why = reminderReasonLabel_(reason);
+  return 'یک پیام کوتاه یادآوری درون‌سیستمی به زبان فارسی محاوره‌ای مؤدبانه و انسانی برای کارشناس آموزشی بنویس.\n' +
+    'نام کارشناس: ' + fullName + '\nنام درس: ' + title + '\nوضعیت: ' + why + '\n' +
+    'شرایط: حتماً نام درس را دقیقاً داخل گیومه «...» بیاور، از نام کارشناس استفاده کن، لحن دوستانه و تشویق‌کننده باشد، فقط یک یا دو جمله، بدون لینک و بدون امضا، بدون مقدمه. فقط متن پیام را برگردان.';
+}
+
+function reminderReasonForLesson_(lesson) {
+  if (!lesson || lesson.done) return '';
+  if (lesson.hasQuiz) {
+    if (lesson.status === 'failed') return 'not_passed';
+    if (lesson.status === 'in_progress') return 'in_progress';
+    return 'not_started';
+  }
+  return lesson.viewed ? '' : 'not_started';
+}
+
+function saveReminderSettings(token, payload) {
+  const user = getUserContext_(token);
+  requireAdmin_(user);
+  if (!payload || typeof payload !== 'object') throw new Error('تنظیمات یادآوری معتبر نیست.');
+  const cur = getReminderSettings_();
+  const rawDays = payload.intervalDays === undefined || payload.intervalDays === null || payload.intervalDays === '' ? cur.intervalDays : Number(payload.intervalDays);
+  if (!isFinite(rawDays) || Math.floor(rawDays) !== rawDays || rawDays < 1 || rawDays > 30) {
+    throw new Error('فاصله یادآوری باید عددی بین ۱ تا ۳۰ روز باشد.');
+  }
+  function boolOf(v, fallback) {
+    if (v === undefined || v === null) return fallback;
+    return v === true || v === 1 || v === '1' || v === 'true' || v === 'on';
+  }
+  const next = {
+    enabled: boolOf(payload.enabled, cur.enabled),
+    intervalDays: rawDays,
+    useGemini: boolOf(payload.useGemini, cur.useGemini)
+  };
+  PropertiesService.getScriptProperties().setProperty(REMINDER_SETTINGS_PROP, JSON.stringify(next));
+  return {
+    ok: true,
+    settings: pubReminderSettings_(next),
+    message: 'تنظیمات یادآوری ذخیره شد: ' + (next.enabled ? 'روشن' : 'خاموش') + '، حداکثر یک یادآوری برای هر کارشناس و درس در هر ' + next.intervalDays + ' روز، متن ' + (next.useGemini ? 'با Gemini (در نبود کلید خطا: متن آماده)' : 'آماده') + '.'
+  };
+}
+
+function runLessonRemindersNow(token) {
+  const user = getUserContext_(token);
+  requireAdmin_(user);
+  return processLessonRemindersCore_({ by: 'admin:' + user.username });
+}
+
+function installReminderTrigger(token) {
+  const user = getUserContext_(token);
+  requireAdmin_(user);
+  const ok = ensureReminderTrigger_();
+  if (!ok) {
+    const detail = reminderTriggerError_();
+    throw new Error('ساخت زمان‌بند یادآوری درس‌ها ممکن نشد' + (detail ? ': ' + detail : '') +
+      '. یک بار تابع setupAcademy را در Apps Script اجرا کنید و دسترسی ساخت زمان‌بند را تأیید کنید؛ اگر باز هم نشد، از منوی Triggers زمان‌بند Time-driven روزانه برای تابع processLessonReminders بسازید.');
+  }
+  return { ok: true, reminders: buildReminderAdminPayload_(), message: 'زمان‌بند یادآوری درس‌ها ساخته شد (هر روز ساعت ۹ صبح).' };
+}
+
+function processLessonReminders() {
+  try {
+    return processLessonRemindersCore_({ by: 'trigger' });
+  } catch (e) {
+    logServerError_('processLessonReminders', e);
+    return { ok: false, processed: false, sent: 0, reason: 'error', message: (e && e.message) || 'اجرای یادآوری درس‌ها ناموفق بود.' };
+  }
+}
+
+/*
+ * هسته یادآوری: کارشناسان فعال را بررسی می‌کند و برای هر درس شروع‌نشده/نصفه/قبول‌نشده
+ * یک اعلان درون‌سیستمی می‌سازد. ضدتکرار: برای هر کارشناس+درس حداکثر یک یادآوری در intervalDays روز.
+ * بدون کلید Gemini یا در صورت خطای آن، متن آماده استفاده می‌شود.
+ */
+function processLessonRemindersCore_(opts) {
+  const options = opts || {};
+  const cfg = getConfig_();
+  if (!cfg.SPREADSHEET_ID) return { ok: true, processed: false, sent: 0, reason: 'not_ready', message: 'راه‌اندازی اولیه انجام نشده است.' };
+
+  const settings = getReminderSettings_();
+  const now = Date.now();
+  const nowIso = new Date(now).toISOString();
+  if (!settings.enabled) {
+    return { ok: true, processed: false, sent: 0, reason: 'disabled', message: 'یادآوری خودکار خاموش است. مدیر می‌تواند آن را از پنل مدیریت روشن کند.' };
+  }
+
+  const allowed = teamKeys_();
+  const snap = buildTeamLearningSnapshot_(allowed);
+  const existing = loadNotificationRows_();
+  const lastByRef = {};
+  existing.forEach(function (n) {
+    if (!isReminderType_(n.type)) return;
+    const t = Date.parse(n.createdAt);
+    if (!isFinite(t)) return;
+    const ref = String(n.refId || '');
+    if (!ref) return;
+    if (!lastByRef[ref] || t > lastByRef[ref]) lastByRef[ref] = t;
+  });
+  const cutoff = now - settings.intervalDays * 86400000;
+
+  const candidates = [];
+  snap.learners.slice().sort(nameCompare_).forEach(function (l) {
+    l.lessons.forEach(function (st) {
+      const reason = reminderReasonForLesson_(st);
+      if (!reason) return;
+      candidates.push({ learner: l, lesson: st, reason: reason });
+    });
+  });
+
+  const gem = getGeminiSettings_();
+  const canGemini = settings.useGemini && gem.hasKey;
+  let geminiCalls = 0;
+  let geminiUsed = 0;
+  let geminiFallbacks = 0;
+  let skippedRepeat = 0;
+  let skippedCap = 0;
+  const rows = [];
+
+  for (let i = 0; i < candidates.length; i++) {
+    const c = candidates[i];
+    const refId = reminderRef_(c.learner.username, c.lesson.itemId);
+    if (lastByRef[refId] && lastByRef[refId] > cutoff) { skippedRepeat++; continue; }
+    if (rows.length >= REMINDER_MAX_PER_RUN) { skippedCap++; continue; }
+
+    let text = reminderTemplate_(c.reason, c.learner.fullName, c.lesson.title);
+    if (canGemini && geminiCalls < REMINDER_GEMINI_MAX_PER_RUN) {
+      geminiCalls++;
+      try {
+        const generated = String(callGeminiText_(reminderGeminiPrompt_(c.reason, c.learner.fullName, c.lesson.title), gem.model, gem.key) || '').trim();
+        const flat = generated.replace(/\s+/g, ' ');
+        // فقط متنی پذیرفته می‌شود که نام درس را داشته باشد و کوتاه و بدون لینک باشد.
+        if (flat.length >= 15 && flat.length <= 400 && flat.indexOf(c.lesson.title) !== -1 && !/https?:\/\//i.test(flat)) {
+          text = { title: text.title, body: flat };
+          geminiUsed++;
+        } else {
+          geminiFallbacks++;
+        }
+      } catch (e) {
+        geminiFallbacks++;
+        logServerError_('reminder gemini', e);
+      }
+    }
+
+    rows.push([
+      newId_('ntf-'), c.learner.userId, c.learner.email, c.learner.fullName,
+      cleanText_(text.title, 200), cleanText_(text.body, 2000),
+      reminderTypeForReason_(c.reason), refId, 'system', new Date(now), ''
+    ]);
+    lastByRef[refId] = now;
+  }
+
+  if (rows.length) {
+    withLock_(function () {
+      const sheet = ensureSheet_(cfg.NOTIFICATIONS_SHEET, NOTIFICATION_HEADERS);
+      const startRow = Math.max(sheet.getLastRow(), 1) + 1;
+      sheet.getRange(startRow, 1, rows.length, NOTIFICATION_HEADERS.length).setValues(rows);
+    });
+    bumpNotificationVersion_();
+  }
+
+  const summary = {
+    runAt: nowIso,
+    by: options.by || 'trigger',
+    candidates: candidates.length,
+    sent: rows.length,
+    skippedRepeat: skippedRepeat,
+    skippedCap: skippedCap,
+    geminiEnabled: !!canGemini,
+    geminiUsed: geminiUsed,
+    geminiFallbacks: geminiFallbacks,
+    intervalDays: settings.intervalDays
+  };
+  try {
+    const props = PropertiesService.getScriptProperties();
+    props.setProperty(REMINDER_LAST_RUN_PROP, nowIso);
+    props.setProperty(REMINDER_LAST_RUN_SUMMARY_PROP, JSON.stringify(summary));
+  } catch (e) { /* بی‌اثر */ }
+
+  return {
+    ok: true,
+    processed: rows.length > 0,
+    reason: rows.length ? 'sent' : 'nothing',
+    sent: rows.length,
+    skippedRepeat: skippedRepeat,
+    skippedCap: skippedCap,
+    candidates: candidates.length,
+    geminiUsed: geminiUsed,
+    geminiFallbacks: geminiFallbacks,
+    runAt: nowIso,
+    summary: summary,
+    message: rows.length
+      ? (rows.length + ' یادآوری برای ' + candidates.length + ' مورد بررسی‌شده ساخته شد' + (skippedRepeat ? ' و ' + skippedRepeat + ' مورد به‌خاطر ضدتکرار رد شد' : '') + '.')
+      : (candidates.length ? 'همه موارد معتبر قبلاً یادآوری شده‌اند (ضدتکرار).' : 'موردی برای یادآوری نیست.')
+  };
+}
+
+function buildReminderAdminPayload_() {
+  const settings = getReminderSettings_();
+  const all = loadNotificationRows_().filter(function (n) { return isReminderType_(n.type); })
+    .sort(function (a, b) { return String(b.createdAt).localeCompare(String(a.createdAt)); });
+  const now = Date.now();
+  const history = all.slice(0, 50).map(function (n) {
+    const reason = reminderReasonFromType_(n.type);
+    const parts = String(n.refId || '').split('|');
+    return {
+      id: n.id, userId: n.userId, username: userKey_(n.email), fullName: n.fullName,
+      title: n.title, body: n.body, type: n.type, reason: reason, reasonLabel: reminderReasonLabel_(reason),
+      lessonId: parts.length > 1 ? parts.slice(1).join('|') : '',
+      createdAt: n.createdAt, readAt: n.readAt, read: !!n.readAt
+    };
+  });
+  const sentLast7 = all.filter(function (n) { const t = Date.parse(n.createdAt); return isFinite(t) && t >= now - 7 * 86400000; }).length;
+  let lastRunAt = '';
+  let lastRunSummary = null;
+  try {
+    const props = PropertiesService.getScriptProperties();
+    lastRunAt = String(props.getProperty(REMINDER_LAST_RUN_PROP) || '');
+    const raw = props.getProperty(REMINDER_LAST_RUN_SUMMARY_PROP);
+    if (raw) lastRunSummary = JSON.parse(raw);
+  } catch (e) { lastRunSummary = null; }
+  const installed = reminderTriggerInstalled_();
+  return {
+    settings: pubReminderSettings_(settings),
+    history: history,
+    totalHistory: all.length,
+    summary: {
+      total: all.length,
+      sentLast7Days: sentLast7,
+      unread: all.filter(function (n) { return !n.readAt; }).length,
+      lastSentAt: all[0] ? all[0].createdAt : ''
+    },
+    triggerInstalled: installed,
+    triggerError: installed ? '' : reminderTriggerError_(),
+    lastRunAt: lastRunAt,
+    lastRunSummary: lastRunSummary
+  };
+}
+
 function getAiSettingsPayload_() {
   const s = getGeminiSettings_();
   return {
@@ -453,6 +823,40 @@ function callGeminiGenerate_(prompt, model, key) {
     const reason = cand && cand.finishReason ? ' (دلیل: ' + cand.finishReason + ')' : '';
     throw aiError_('پاسخ Gemini خالی بود' + reason + '. ممکن است محتوا مسدود شده باشد یا مدل پاسخی نداده باشد.', 'output');
   }
+  return out;
+}
+
+/* درخواست متنی کوتاه به Gemini (برای طبیعی‌تر کردن متن یادآوری درس‌ها). خطا را پرتاب می‌کند تا لایه بالا متن آماده را جایگزین کند. */
+function callGeminiText_(prompt, model, key) {
+  const url = 'https://generativelanguage.googleapis.com/v1beta/models/' + encodeURIComponent(model) + ':generateContent';
+  const body = {
+    contents: [{ role: 'user', parts: [{ text: String(prompt || '') }] }],
+    generationConfig: { temperature: 0.8, maxOutputTokens: 160 }
+  };
+  let res;
+  try {
+    res = UrlFetchApp.fetch(url, {
+      method: 'post',
+      contentType: 'application/json',
+      headers: { 'x-goog-api-key': key },
+      payload: JSON.stringify(body),
+      muteHttpExceptions: true
+    });
+  } catch (e) {
+    throw aiError_('ارتباط با Gemini برقرار نشد.', 'transient');
+  }
+  const code = Number(res && typeof res.getResponseCode === 'function' ? res.getResponseCode() : 0) || 0;
+  const text = String(res && typeof res.getContentText === 'function' ? res.getContentText() : '') || '';
+  if (code === 429) throw aiError_('محدودیت تعداد درخواست Gemini (کد 429).', 'rate_limit');
+  if (code === 401 || code === 403) throw aiError_('کلید Gemini نامعتبر است یا اجازه دسترسی ندارد.', 'auth');
+  if (code !== 200) throw aiError_('پاسخ Gemini ناموفق بود (کد ' + code + ').', (code >= 500) ? 'transient' : 'permanent');
+  let data;
+  try { data = JSON.parse(text); }
+  catch (e) { throw aiError_('پاسخ Gemini ساختار JSON معتبر نداشت.', 'output'); }
+  const cand = data && data.candidates && data.candidates[0];
+  const parts = cand && cand.content && Array.isArray(cand.content.parts) ? cand.content.parts : [];
+  const out = parts.map(function (p) { return String((p && p.text) || ''); }).join('').trim();
+  if (!out) throw aiError_('پاسخ Gemini خالی بود.', 'output');
   return out;
 }
 

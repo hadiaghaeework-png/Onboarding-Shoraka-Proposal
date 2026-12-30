@@ -34,7 +34,8 @@ function getAdminData(token) {
     globalExams: loadGlobalExams_().map(function (e) {
       return { examId: e.examId, title: e.title, passScore: e.passScore, startAt: e.startAt, endAt: e.endAt, teamKeys: e.teamKeys, active: e.active, questionCount: (e.questions || []).length, status: globalExamStatus_(e, Date.now()) };
     }),
-    approvedQuestions: approvedQuestionsForAdmin_()
+    approvedQuestions: approvedQuestionsForAdmin_(),
+    examSettings: pubExamSettings_(getExamSettings_())
   };
   cachePutBig_(cacheKey, out, CONFIG.CACHE_SECONDS);
   return out;

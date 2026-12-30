@@ -174,7 +174,9 @@
       <button type="button" data-view="home" class="active"><svg class="ico"><use href="#i-home"/></svg>خانه</button>
       <button type="button" data-view="library"><svg class="ico"><use href="#i-library"/></svg>کتابخانه</button>
       <button type="button" data-view="progress"><svg class="ico"><use href="#i-chart"/></svg>پیشرفت من</button>
+      <button type="button" data-view="leaderboard"><svg class="ico"><use href="#i-quiz"/></svg>رتبه‌بندی</button>
       <button type="button" data-view="reports" data-roles="admin,team_manager" hidden><svg class="ico"><use href="#i-report"/></svg>گزارش‌ها</button>
+      <button type="button" data-view="gaps" data-roles="admin,team_manager" hidden><svg class="ico"><use href="#i-alert"/></svg>ضعف‌های تیمی</button>
       <button type="button" data-view="admin" data-roles="admin" hidden><svg class="ico"><use href="#i-settings"/></svg>مدیریت</button>
     </nav>
     <div class="side-foot">
@@ -324,6 +326,29 @@
         </section>
       </section>
 
+      <!-- رتبه‌بندی -->
+      <section id="view-leaderboard" class="view" hidden>
+        <div class="toolbar" style="margin-bottom:12px">
+          <div class="toolbar-title"><h2>رتبه‌بندی یادگیری</h2><p class="muted" id="leaderNote">امتیاز بر اساس پیشرفت درس‌ها، نمره آزمون‌ها و تلاش‌ها محاسبه می‌شود.</p></div>
+          <div class="toolbar-actions" id="leaderFilterWrap" hidden>
+            <label class="field" style="margin:0;min-width:170px"><span>فیلتر تیم</span><select id="leaderTeam"><option value="all">همه تیم‌ها</option></select></label>
+          </div>
+        </div>
+        <div id="leaderBoardBody"></div>
+      </section>
+
+      <!-- ضعف‌های تیمی -->
+      <section id="view-gaps" class="view" hidden>
+        <div class="toolbar" style="margin-bottom:12px">
+          <div class="toolbar-title"><h2>ضعف‌های تیمی</h2><p class="muted">درس‌های انجام‌نشده، نمره‌های پایین و تلاش‌های ناموفق بر اساس داده واقعی کارشناسان</p></div>
+          <div class="toolbar-actions" style="display:flex;gap:8px;align-items:end;flex-wrap:wrap">
+            <label class="field" style="margin:0;min-width:170px"><span>فیلتر تیم</span><select id="gapsTeamFilter"><option value="all">همه تیم‌ها</option></select></label>
+            <button type="button" class="btn btn-soft btn-sm" id="gapsRefreshBtn">به‌روزرسانی</button>
+          </div>
+        </div>
+        <div id="gapsBody"></div>
+      </section>
+
       <!-- گزارش‌ها -->
       <section id="view-reports" class="view" hidden>
         <div class="toolbar report-toolbar">
@@ -362,6 +387,20 @@
         </div>
 
         <div id="admin-quizzes" class="admin-pane">
+          <section class="card" id="examSettingsCard" style="margin-bottom:16px">
+            <div class="card-head"><h3>تنظیمات آزمون‌ها (زمان و قوانین)</h3><span class="pill brand" id="examSettingsBadge">—</span></div>
+            <p class="muted" style="margin-bottom:10px">این قوانین برای آزمون درس و آزمون دوره‌ای (کلی) اعمال می‌شود: زمان‌دار بودن با نمایش زمان باقی‌مانده و ثبت خودکار در پایان وقت، تصادفی شدن ترتیب سوال‌ها و گزینه‌ها برای هر کارشناس، و امکان بازگشت به سوال قبلی.</p>
+            <form id="examSettingsForm" novalidate>
+              <div class="field-row">
+                <label class="field"><span>مدت آزمون (دقیقه — ۰ یعنی بدون زمان)</span><input id="examTimeLimit" type="number" inputmode="numeric" min="0" max="180" value="10"></label>
+                <label class="switch"><input type="checkbox" id="examShuffleQuestions" checked><span>ترتیب سوال‌ها تصادفی باشد</span></label>
+                <label class="switch"><input type="checkbox" id="examShuffleOptions" checked><span>ترتیب گزینه‌ها تصادفی باشد</span></label>
+                <label class="switch"><input type="checkbox" id="examAllowBack" checked><span>بازگشت به سوال قبلی مجاز باشد</span></label>
+              </div>
+              <div class="banner error" id="examSettingsMsg" hidden></div>
+              <div class="form-actions"><button type="submit" class="btn btn-primary" id="examSettingsSaveBtn">ذخیره تنظیمات آزمون</button></div>
+            </form>
+          </section>
           <div class="admin-layout">
             <section class="card">
               <div class="card-head"><h3>آزمون‌های تعریف‌شده</h3><button type="button" class="btn btn-primary btn-sm" id="newQuizBtn"><svg class="ico ico-sm"><use href="#i-plus"/></svg>آزمون جدید</button></div>
@@ -544,6 +583,28 @@
             <div id="aiMissingList" class="row-list"></div>
           </section>
 
+          <section class="card" style="margin-top:16px" id="reminderCard">
+            <div class="card-head"><h3>یادآوری خودکار درس‌ها (پیام درون‌سیستمی)</h3><span class="pill" id="reminderTriggerBadge">—</span></div>
+            <p class="muted" style="margin-bottom:10px">زمان‌بند روزانه کارشناسان فعال را بررسی می‌کند و برای هر درس شروع‌نشده، نصفه یا قبول‌نشده یک پیام در بخش نوتیفیکیشن همان کارشناس می‌سازد. برای هر کارشناس و هر درس حداکثر یک یادآوری در بازه تعیین‌شده فرستاده می‌شود. متن پیام آماده است و در صورت روشن بودن گزینه هوش مصنوعی و وجود کلید، طبیعی‌تر می‌شود؛ در خطای هوش مصنوعی متن آماده استفاده می‌شود.</p>
+            <form id="reminderSettingsForm" novalidate>
+              <div class="field-row">
+                <label class="switch"><input type="checkbox" id="reminderEnabled" checked><span>یادآوری خودکار روشن باشد</span></label>
+                <label class="switch"><input type="checkbox" id="reminderUseGemini"><span>متن با هوش مصنوعی طبیعی‌تر شود (اختیاری)</span></label>
+                <label class="field"><span>حداقل فاصله هر یادآوری برای هر کارشناس و درس (روز)</span><input id="reminderIntervalDays" type="number" inputmode="numeric" min="1" max="30" value="3"></label>
+              </div>
+              <div class="banner error" id="reminderMsg" hidden></div>
+              <div class="form-actions">
+                <button type="submit" class="btn btn-primary" id="reminderSaveBtn">ذخیره تنظیمات یادآوری</button>
+                <button type="button" class="btn btn-soft" id="reminderRunBtn">اجرای همین حالا</button>
+                <button type="button" class="btn btn-soft" id="reminderTriggerBtn">ساخت زمان‌بند روزانه</button>
+              </div>
+            </form>
+            <p class="muted" id="reminderStatusLine" style="margin-top:10px"></p>
+            <div id="reminderSummary" class="stat-grid" style="margin-top:8px"></div>
+            <div class="card-head sub"><h4>یادآوری‌های فرستاده‌شده</h4><span class="muted" id="reminderHistoryCount"></span></div>
+            <div id="reminderHistoryList" class="row-list"></div>
+          </section>
+
           <section class="card" style="margin-top:16px">
             <div class="card-head">
               <h3>صف ساخت سوال</h3>
@@ -620,7 +681,9 @@
     <button type="button" data-view="home" class="active"><svg class="ico"><use href="#i-home"/></svg><span>خانه</span></button>
     <button type="button" data-view="library"><svg class="ico"><use href="#i-library"/></svg><span>کتابخانه</span></button>
     <button type="button" data-view="progress"><svg class="ico"><use href="#i-chart"/></svg><span>پیشرفت</span></button>
+    <button type="button" data-view="leaderboard"><svg class="ico"><use href="#i-quiz"/></svg><span>رتبه‌بندی</span></button>
     <button type="button" data-view="reports" data-roles="admin,team_manager" hidden><svg class="ico"><use href="#i-report"/></svg><span>گزارش‌ها</span></button>
+    <button type="button" data-view="gaps" data-roles="admin,team_manager" hidden><svg class="ico"><use href="#i-alert"/></svg><span>ضعف‌ها</span></button>
     <button type="button" data-view="admin" data-roles="admin" hidden><svg class="ico"><use href="#i-settings"/></svg><span>مدیریت</span></button>
   </nav>
 </div>
@@ -654,7 +717,7 @@
       <button type="button" class="icon-btn sm" id="quizCloseBtn" aria-label="بستن آزمون"><svg class="ico"><use href="#i-close"/></svg></button>
       <div class="sheet-title">
         <h3 id="quizTitle">آزمون</h3>
-        <span class="timer" id="quizTimer" aria-label="زمان سپری‌شده"><svg class="ico"><use href="#i-clock"/></svg><span id="quizTimerText">۰۰:۰۰</span></span>
+        <span class="timer" id="quizTimer" aria-label="زمان باقی‌مانده"><svg class="ico"><use href="#i-clock"/></svg><span id="quizTimerText">۰۰:۰۰</span></span>
       </div>
     </div>
     <div class="quiz-body" id="quizBody"></div>

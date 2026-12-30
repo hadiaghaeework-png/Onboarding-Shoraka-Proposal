@@ -600,3 +600,468 @@ function gapSummaryForUser_(user) {
   cachePutBig_(cacheKey, out, CONFIG.CACHE_SECONDS);
   return out;
 }
+
+/* ---------------- عکس وضعیت یادگیری کارشناسان (مشترک رتبه‌بندی، ضعف‌ها و یادآوری) ---------------- */
+
+function leaderScore_(progress, avgScore, attempts) {
+  const p = Math.max(0, Math.min(100, Number(progress) || 0));
+  const a = Math.max(0, Math.min(100, Number(avgScore) || 0));
+  const t = Math.min(100, Math.max(0, Number(attempts) || 0) * 10);
+  return Math.round(p * 0.45 + a * 0.45 + t * 0.10);
+}
+
+function snapLessonState_(lesson, attempt, viewedAt) {
+  const attemptsCount = attempt ? attempt.attempts : 0;
+  const passed = !!(attempt && attempt.passed);
+  const viewed = !!viewedAt;
+  const hasQuiz = !!lesson.hasQuiz;
+  let done = false;
+  let status = 'todo';
+  if (hasQuiz) {
+    done = passed;
+    if (passed) status = 'done';
+    else if (attemptsCount > 0) status = 'failed';
+    else if (viewed) status = 'in_progress';
+  } else {
+    done = viewed;
+    status = viewed ? 'done' : 'todo';
+  }
+  const bestScore = attempt ? Number(attempt.best) || 0 : 0;
+  const lastScore = attempt ? Number(attempt.last) || 0 : 0;
+  return {
+    itemId: lesson.itemId,
+    title: lesson.title,
+    teamKey: lesson.teamKey,
+    teamName: lesson.teamName,
+    hasQuiz: hasQuiz,
+    passScore: Number(lesson.passScore) || 0,
+    viewed: viewed,
+    lastViewedAt: viewedAt || '',
+    attemptsCount: attemptsCount,
+    passed: passed,
+    bestScore: bestScore,
+    lastScore: lastScore,
+    lastPassed: !!(attempt && attempt.lastPassed),
+    lastAt: attempt ? (attempt.lastAt || '') : '',
+    failedAttempts: attempt ? (attempt.failed || 0) : 0,
+    lowScore: hasQuiz && attemptsCount > 0 && !passed && bestScore < (Number(lesson.passScore) || 0),
+    status: status,
+    done: done
+  };
+}
+
+function statusReasonLabel_(status, hasQuiz) {
+  if (status === 'todo') return 'شروع‌نشده';
+  if (status === 'in_progress') return 'نصفه (بدون آزمون)';
+  if (status === 'failed') return 'قبول‌نشده / نمره پایین';
+  if (status === 'done') return hasQuiz ? 'قبول‌شده' : 'دیده‌شده';
+  return status;
+}
+
+/*
+ * همه کارشناسان فعال تیم‌های scopeKeys را با درس‌ها، تلاش‌ها و وضعیت هر درس برمی‌گرداند.
+ * منبع داده: Users، Attempts، Views، QuizMeta، Paths — بدون داده ساختگی.
+ */
+function buildTeamLearningSnapshot_(scopeKeys) {
+  const allTeams = allTeamFolders_();
+  const teamByKey = {};
+  allTeams.forEach(function (t) { teamByKey[t.key] = t; });
+  const users = loadUsers_();
+  const meta = loadQuizMeta_();
+  const paths = loadPathRows_();
+  const built = lessonsForTeams_(scopeKeys, allTeams, meta, paths);
+  const cfg = getConfig_();
+
+  const attemptsByUser = {};
+  const attemptRows = readSheetRows_(cfg.ATTEMPTS_SHEET);
+  for (let i = 1; i < attemptRows.length; i++) {
+    const uk = userKey_(attemptRows[i][1]);
+    const itemId = String(attemptRows[i][2] || '').trim();
+    if (!uk || !itemId) continue;
+    if (!attemptsByUser[uk]) attemptsByUser[uk] = {};
+    const at = toIso_(attemptRows[i][0]);
+    const score = Math.max(0, Math.min(100, Number(attemptRows[i][4]) || 0));
+    const passed = toBoolCell_(attemptRows[i][5], false);
+    const prev = attemptsByUser[uk][itemId] || { attempts: 0, passed: false, best: 0, last: 0, lastAt: '', lastPassed: false, failed: 0 };
+    prev.attempts++;
+    if (score > prev.best) prev.best = score;
+    if (!prev.lastAt || at > prev.lastAt) { prev.lastAt = at; prev.last = score; prev.lastPassed = passed; }
+    if (passed) prev.passed = true; else prev.failed++;
+    attemptsByUser[uk][itemId] = prev;
+  }
+
+  const viewsByUser = {};
+  const viewRows = readSheetRows_(cfg.VIEWS_SHEET);
+  for (let i = 1; i < viewRows.length; i++) {
+    const uk = userKey_(viewRows[i][0]);
+    const itemId = String(viewRows[i][1] || '').trim();
+    if (!uk || !itemId) continue;
+    const at = toIso_(viewRows[i][2]);
+    if (!viewsByUser[uk]) viewsByUser[uk] = {};
+    if (!viewsByUser[uk][itemId] || at > viewsByUser[uk][itemId]) viewsByUser[uk][itemId] = at;
+  }
+
+  const scopeSet = {};
+  scopeKeys.forEach(function (k) { scopeSet[k] = true; });
+  const learners = [];
+  Object.keys(users).forEach(function (k) {
+    const u = users[k];
+    if (!u || u.role !== 'learner' || !u.active) return;
+    const mine = (u.teams || []).filter(function (tk) { return scopeSet[tk]; });
+    if (!mine.length) return;
+    const uk = userKey_(u.username || u.email);
+    const userAttempts = attemptsByUser[uk] || {};
+    const userViews = viewsByUser[uk] || {};
+    const lessons = [];
+    const byTeam = {};
+    mine.forEach(function (tk) {
+      const bt = byTeam[tk] || { teamKey: tk, teamName: (teamByKey[tk] && teamByKey[tk].name) || tk, lessons: [], total: 0, done: 0, attempts: 0, passedLessons: 0, attempted: 0, sumBest: 0, failedAttempts: 0, lowScoreCount: 0, undoneCount: 0 };
+      (built.byTeam[tk] || []).forEach(function (l) {
+        const st = snapLessonState_(l, userAttempts[l.itemId], userViews[l.itemId]);
+        lessons.push(st);
+        bt.lessons.push(st);
+        bt.total++;
+        if (st.done) bt.done++; else bt.undoneCount++;
+        if (st.passed) bt.passedLessons++;
+        bt.attempts += st.attemptsCount;
+        if (st.attemptsCount > 0) { bt.attempted++; bt.sumBest += st.bestScore; }
+        bt.failedAttempts += st.failedAttempts;
+        if (st.lowScore) bt.lowScoreCount++;
+      });
+      byTeam[tk] = bt;
+    });
+    const total = lessons.length;
+    const done = lessons.filter(function (l) { return l.done; }).length;
+    const attempted = lessons.filter(function (l) { return l.attemptsCount > 0; });
+    const sumBest = attempted.reduce(function (s, l) { return s + l.bestScore; }, 0);
+    const avgScore = attempted.length ? Math.round(sumBest / attempted.length) : 0;
+    const progress = total ? Math.round((done / total) * 100) : 0;
+    const attemptsTotal = lessons.reduce(function (s, l) { return s + l.attemptsCount; }, 0);
+    const failedAttempts = lessons.reduce(function (s, l) { return s + l.failedAttempts; }, 0);
+    const lowScoreCount = lessons.filter(function (l) { return l.lowScore; }).length;
+    let lastActivity = '';
+    lessons.forEach(function (l) {
+      if (l.lastViewedAt > lastActivity) lastActivity = l.lastViewedAt;
+      if (l.lastAt > lastActivity) lastActivity = l.lastAt;
+    });
+    learners.push({
+      userId: u.userId,
+      username: u.username,
+      email: u.email || u.username,
+      fullName: u.fullName || u.name || DELETED_USER_NAME,
+      active: !!u.active,
+      teamKeys: mine,
+      teamNames: mine.map(function (tk) { return (teamByKey[tk] && teamByKey[tk].name) || tk; }),
+      lessons: lessons,
+      byTeam: byTeam,
+      total: total,
+      doneCount: done,
+      undoneCount: total - done,
+      progress: progress,
+      avgScore: avgScore,
+      attempts: attemptsTotal,
+      passedLessons: lessons.filter(function (l) { return l.passed; }).length,
+      failedAttempts: failedAttempts,
+      lowScoreCount: lowScoreCount,
+      weakCount: lessons.filter(function (l) { return !l.done; }).length,
+      lastActivity: lastActivity
+    });
+  });
+  return { learners: learners, allTeams: allTeams, teamByKey: teamByKey };
+}
+
+function nameCompare_(a, b) {
+  return String(a.fullName || '').localeCompare(String(b.fullName || ''), 'fa');
+}
+
+/* ---------------- رتبه‌بندی ---------------- */
+
+function getLeaderboard(token, options) {
+  const user = getUserContext_(token);
+  const opts = options || {};
+  const allTeams = allTeamFolders_();
+  const allowedKeys = user.role === 'admin'
+    ? allTeams.map(function (t) { return t.key; })
+    : (user.teams || []).filter(function (k) { return allTeams.some(function (t) { return t.key === k; }); });
+  if (!allowedKeys.length) throw new Error('به هیچ تیمی دسترسی ندارید.');
+  const rawKey = String(opts.teamKey || 'all').trim() || 'all';
+  let selected = 'all';
+  if (rawKey !== 'all') {
+    if (allowedKeys.indexOf(rawKey) === -1) throw new Error('به این تیم دسترسی ندارید.');
+    selected = rawKey;
+  }
+  if (user.role === 'learner' && selected !== 'all') throw new Error('کارشناس فقط رتبه خود و هم‌تیمی‌هایش را می‌بیند.');
+
+  const teamOptions = allowedKeys.map(function (k) { return { key: k, name: gapTeamName_(k) }; });
+  const cacheKey = 'leader_v' + progressVersion_() + '_' + user.role + '_' + userKey_(user.email) + '_' + selected + '_' + allowedKeys.join(',');
+  const cachedBoard = cacheGetBig_(cacheKey);
+  if (cachedBoard) return cachedBoard;
+
+  const snap = buildTeamLearningSnapshot_(allowedKeys);
+  const everyone = snap.learners.map(function (l) {
+    return {
+      userId: l.userId, username: l.username, fullName: l.fullName,
+      teamKeys: l.teamKeys.slice(), teamNames: l.teamNames.slice(),
+      progress: l.progress, avgScore: l.avgScore, attempts: l.attempts,
+      doneCount: l.doneCount, total: l.total, passedLessons: l.passedLessons,
+      score: leaderScore_(l.progress, l.avgScore, l.attempts),
+      lastActivity: l.lastActivity
+    };
+  });
+  everyone.sort(function (a, b) {
+    return (b.score - a.score) || (b.avgScore - a.avgScore) || (b.attempts - a.attempts) || (b.progress - a.progress) || nameCompare_(a, b);
+  });
+  everyone.forEach(function (r, i) { r.rank = i + 1; });
+
+  const scoreNote = 'امتیاز = ۴۵٪ درصد پیشرفت + ۴۵٪ میانگین بهترین نمره آزمون‌ها + ۱۰٪ تلاش (تا ۱۰ آزمون).';
+  const generatedAt = new Date().toISOString();
+
+  if (user.role === 'learner') {
+    const meKey = userKey_(user.email);
+    const idx = everyone.findIndex(function (r) { return userKey_(r.username) === meKey; });
+    let me = null;
+    let rows = [];
+    if (idx >= 0) {
+      me = everyone[idx];
+      const total = everyone.length;
+      const windowSize = Math.min(5, total);
+      let start = Math.max(0, idx - 2);
+      if (start + windowSize > total) start = Math.max(0, total - windowSize);
+      rows = everyone.slice(start, start + windowSize).map(function (r) {
+        const copy = JSON.parse(JSON.stringify(r));
+        copy.isMe = r.userId === me.userId;
+        return copy;
+      });
+    }
+    const out = {
+      mode: 'window', me: me, rows: rows, total: everyone.length,
+      teamOptions: teamOptions, selectedTeam: 'all', scoreNote: scoreNote,
+      formula: { progressWeight: 45, scoreWeight: 45, attemptWeight: 10, attemptCap: 10 },
+      generatedAt: generatedAt
+    };
+    cachePutBig_(cacheKey, out, CONFIG.CACHE_SECONDS);
+    return out;
+  }
+
+  const filtered = selected === 'all' ? everyone.slice() : everyone.filter(function (r) { return r.teamKeys.indexOf(selected) !== -1; });
+  filtered.forEach(function (r, i) { r.rank = i + 1; });
+
+  const teamList = selected === 'all' ? allowedKeys : [selected];
+  const teamRows = teamList.map(function (tk) {
+    const members = snap.learners.filter(function (l) { return l.teamKeys.indexOf(tk) !== -1; });
+    let sumProgress = 0;
+    let sumAvg = 0;
+    let attempts = 0;
+    members.forEach(function (l) {
+      const bt = l.byTeam[tk] || { total: 0, done: 0, attempted: 0, sumBest: 0, attempts: 0 };
+      const p = bt.total ? Math.round((bt.done / bt.total) * 100) : 0;
+      const a = bt.attempted ? Math.round(bt.sumBest / bt.attempted) : 0;
+      sumProgress += p;
+      sumAvg += a;
+      attempts += bt.attempts;
+    });
+    const n = members.length;
+    const progress = n ? Math.round(sumProgress / n) : 0;
+    const avgScore = n ? Math.round(sumAvg / n) : 0;
+    const attemptScore = n ? Math.min(100, Math.round((attempts / n) * 10)) : 0;
+    return {
+      key: tk,
+      name: (snap.teamByKey[tk] && snap.teamByKey[tk].name) || gapTeamName_(tk),
+      members: n,
+      progress: progress,
+      avgScore: avgScore,
+      attempts: attempts,
+      score: Math.round(progress * 0.45 + avgScore * 0.45 + attemptScore * 0.10)
+    };
+  });
+  teamRows.sort(function (a, b) {
+    return (b.score - a.score) || (b.avgScore - a.avgScore) || (b.progress - a.progress) || String(a.name).localeCompare(String(b.name), 'fa');
+  });
+  teamRows.forEach(function (t, i) { t.rank = i + 1; });
+
+  const summary = {
+    experts: filtered.length,
+    teams: teamRows.length,
+    avgProgress: filtered.length ? Math.round(filtered.reduce(function (s, r) { return s + r.progress; }, 0) / filtered.length) : 0,
+    avgScore: filtered.length ? Math.round(filtered.reduce(function (s, r) { return s + r.avgScore; }, 0) / filtered.length) : 0,
+    topExpert: filtered[0] ? filtered[0].fullName : '',
+    topTeam: teamRows[0] ? teamRows[0].name : ''
+  };
+  const out = {
+    mode: 'table', rows: filtered, teams: teamRows, summary: summary,
+    total: everyone.length, teamOptions: teamOptions, selectedTeam: selected,
+    scoreNote: scoreNote, formula: { progressWeight: 45, scoreWeight: 45, attemptWeight: 10, attemptCap: 10 },
+    generatedAt: generatedAt
+  };
+  cachePutBig_(cacheKey, out, CONFIG.CACHE_SECONDS);
+  return out;
+}
+
+/* ---------------- صفحه ضعف‌های تیمی (Gaps) — نسخه کامل ---------------- */
+
+function getTeamGaps(token, options) {
+  const user = getUserContext_(token);
+  requireRole_(user, ['admin', 'team_manager']);
+  const opts = options || {};
+  const allTeams = allTeamFolders_();
+  const allowedKeys = user.role === 'admin'
+    ? allTeams.map(function (t) { return t.key; })
+    : (user.teams || []).filter(function (k) { return allTeams.some(function (t) { return t.key === k; }); });
+  if (!allowedKeys.length) throw new Error('به هیچ تیمی دسترسی ندارید.');
+  const rawKey = String(opts.teamKey || 'all').trim() || 'all';
+  let selected = 'all';
+  if (rawKey !== 'all') {
+    if (allowedKeys.indexOf(rawKey) === -1) throw new Error('به این تیم دسترسی ندارید.');
+    selected = rawKey;
+  }
+
+  const cacheKey = 'teamgaps_v' + progressVersion_() + '_' + user.role + '_' + userKey_(user.email) + '_' + selected + '_' + allowedKeys.join(',');
+  const cachedGaps = cacheGetBig_(cacheKey);
+  if (cachedGaps) return cachedGaps;
+
+  const scopeTeams = selected === 'all' ? allowedKeys : [selected];
+  const snap = buildTeamLearningSnapshot_(scopeTeams);
+  const teamName = function (tk) { return (snap.teamByKey[tk] && snap.teamByKey[tk].name) || gapTeamName_(tk); };
+
+  const lessonMap = {};
+  const expertRows = [];
+  snap.learners.forEach(function (l) {
+    const myLessons = [];
+    l.lessons.forEach(function (st) {
+      if (scopeTeams.indexOf(st.teamKey) === -1) return;
+      const key = st.teamKey + '|' + st.itemId;
+      let agg = lessonMap[key];
+      if (!agg) {
+        agg = lessonMap[key] = {
+          key: key, itemId: st.itemId, title: st.title,
+          teamKey: st.teamKey, teamName: st.teamName || teamName(st.teamKey),
+          hasQuiz: st.hasQuiz, passScore: st.passScore,
+          assignedCount: 0, doneCount: 0, undoneCount: 0,
+          failedAttempts: 0, lowScoreCount: 0, attemptedCount: 0, sumBest: 0,
+          weakExperts: []
+        };
+      }
+      agg.assignedCount++;
+      if (st.done) agg.doneCount++; else agg.undoneCount++;
+      agg.failedAttempts += st.failedAttempts;
+      if (st.lowScore) agg.lowScoreCount++;
+      if (st.attemptsCount > 0) { agg.attemptedCount++; agg.sumBest += st.bestScore; }
+      if (st.status !== 'done') {
+        agg.weakExperts.push({
+          userId: l.userId, fullName: l.fullName, username: l.username,
+          status: st.status, reason: statusReasonLabel_(st.status, st.hasQuiz),
+          attemptsCount: st.attemptsCount, bestScore: st.bestScore, passScore: st.passScore,
+          lastAt: st.lastAt || st.lastViewedAt || ''
+        });
+      }
+      myLessons.push({
+        itemId: st.itemId, title: st.title, teamKey: st.teamKey, teamName: st.teamName || teamName(st.teamKey),
+        hasQuiz: st.hasQuiz, passScore: st.passScore, viewed: st.viewed, status: st.status,
+        reason: statusReasonLabel_(st.status, st.hasQuiz),
+        done: st.done, attemptsCount: st.attemptsCount, passed: st.passed, bestScore: st.bestScore,
+        lastScore: st.lastScore, failedAttempts: st.failedAttempts, lowScore: st.lowScore,
+        lastAt: st.lastAt || st.lastViewedAt || ''
+      });
+    });
+    myLessons.sort(function (a, b) {
+      const order = { todo: 0, in_progress: 1, failed: 2, done: 3 };
+      return ((order[a.status] === undefined ? 9 : order[a.status]) - (order[b.status] === undefined ? 9 : order[b.status])) ||
+        (b.failedAttempts - a.failedAttempts) || (a.bestScore - b.bestScore) || String(a.title).localeCompare(String(b.title), 'fa');
+    });
+    const weakLessons = myLessons.filter(function (x) { return x.status !== 'done'; });
+    const undoneCount = weakLessons.filter(function (x) { return x.status === 'todo' || x.status === 'in_progress'; }).length;
+    const issueScore = undoneCount * 3 + l.failedAttempts + l.lowScoreCount * 2;
+    expertRows.push({
+      userId: l.userId, username: l.username, fullName: l.fullName,
+      teamKeys: l.teamKeys.slice(), teamNames: l.teamNames.slice(),
+      progress: l.progress, avgScore: l.avgScore, attempts: l.attempts,
+      doneCount: l.doneCount, total: l.total,
+      undoneCount: undoneCount, lowScoreCount: l.lowScoreCount, failedAttempts: l.failedAttempts,
+      weakCount: weakLessons.length, issueScore: issueScore,
+      lastActivity: l.lastActivity,
+      lessons: myLessons.slice(0, 100)
+    });
+  });
+  expertRows.sort(function (a, b) {
+    return (b.issueScore - a.issueScore) || (a.progress - b.progress) || (a.avgScore - b.avgScore) || nameCompare_(a, b);
+  });
+
+  const weakLessonList = Object.keys(lessonMap).map(function (k) {
+    const agg = lessonMap[k];
+    agg.avgScore = agg.attemptedCount ? Math.round(agg.sumBest / agg.attemptedCount) : 0;
+    agg.weakCount = agg.weakExperts.length;
+    agg.issueScore = agg.undoneCount * 3 + agg.failedAttempts + agg.lowScoreCount * 2;
+    agg.weakExperts.sort(function (a, b) {
+      const order = { todo: 0, in_progress: 1, failed: 2, done: 3 };
+      return ((order[a.status] === undefined ? 9 : order[a.status]) - (order[b.status] === undefined ? 9 : order[b.status])) || (a.bestScore - b.bestScore) || String(a.fullName).localeCompare(String(b.fullName), 'fa');
+    });
+    agg.weakExperts = agg.weakExperts.slice(0, 30);
+    delete agg.sumBest;
+    delete agg.attemptedCount;
+    return agg;
+  }).filter(function (l) { return l.issueScore > 0; }).sort(function (a, b) {
+    return (b.issueScore - a.issueScore) || (a.avgScore - b.avgScore) || (b.undoneCount - a.undoneCount) || String(a.title).localeCompare(String(b.title), 'fa');
+  });
+
+  const teamRows = scopeTeams.map(function (tk) {
+    const members = snap.learners.filter(function (l) { return l.teamKeys.indexOf(tk) !== -1; });
+    let sumProgress = 0;
+    let sumAvg = 0;
+    let attempts = 0;
+    let undone = 0;
+    let failed = 0;
+    let low = 0;
+    let lessonsCount = 0;
+    members.forEach(function (l) {
+      const bt = l.byTeam[tk] || { total: 0, done: 0, attempted: 0, sumBest: 0, attempts: 0, failedAttempts: 0, lowScoreCount: 0, undoneCount: 0 };
+      sumProgress += bt.total ? Math.round((bt.done / bt.total) * 100) : 0;
+      sumAvg += bt.attempted ? Math.round(bt.sumBest / bt.attempted) : 0;
+      attempts += bt.attempts;
+      undone += bt.undoneCount;
+      failed += bt.failedAttempts;
+      low += bt.lowScoreCount;
+      if (bt.total > lessonsCount) lessonsCount = bt.total;
+    });
+    const n = members.length;
+    let teamWeak = 0;
+    weakLessonList.forEach(function (l) { if (l.teamKey === tk) teamWeak++; });
+    return {
+      key: tk, name: teamName(tk), members: n, lessonsCount: lessonsCount,
+      progress: n ? Math.round(sumProgress / n) : 0,
+      avgScore: n ? Math.round(sumAvg / n) : 0,
+      attempts: attempts, undoneCount: undone, failedAttempts: failed, lowScoreCount: low,
+      weakLessonsCount: teamWeak,
+      issueScore: undone * 3 + failed + low * 2
+    };
+  });
+  teamRows.sort(function (a, b) {
+    return (b.issueScore - a.issueScore) || (a.progress - b.progress) || String(a.name).localeCompare(String(b.name), 'fa');
+  });
+
+  const totalUndone = expertRows.reduce(function (s, e) { return s + e.undoneCount; }, 0);
+  const totalFailed = expertRows.reduce(function (s, e) { return s + e.failedAttempts; }, 0);
+  const totalLow = expertRows.reduce(function (s, e) { return s + e.lowScoreCount; }, 0);
+  const cappedExperts = expertRows.slice(0, 400);
+  const out = {
+    selectedTeam: selected,
+    teamOptions: allowedKeys.map(function (k) { return { key: k, name: teamName(k) }; }),
+    summary: {
+      teams: teamRows.length,
+      experts: expertRows.length,
+      weakLessons: weakLessonList.length,
+      undoneLessons: totalUndone,
+      lowScores: totalLow,
+      failedAttempts: totalFailed,
+      needsAttention: expertRows.filter(function (e) { return e.issueScore > 0; }).length
+    },
+    teams: teamRows,
+    lessons: weakLessonList.slice(0, 150),
+    totalWeakLessons: weakLessonList.length,
+    experts: cappedExperts,
+    totalExperts: expertRows.length,
+    truncatedExperts: expertRows.length > cappedExperts.length,
+    generatedAt: new Date().toISOString()
+  };
+  cachePutBig_(cacheKey, out, CONFIG.CACHE_SECONDS);
+  return out;
+}

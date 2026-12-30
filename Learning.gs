@@ -268,6 +268,165 @@ function listQuizzesRaw_() {
   return out;
 }
 
+/* ---------------- تنظیمات آزمون، زمان‌دار شدن و تصادفی‌سازی ---------------- */
+
+const EXAM_SETTINGS_PROP = 'EXAM_SETTINGS';
+const EXAM_SESSION_PREFIX = 'examsess_';
+const EXAM_SESSION_GRACE_MS = 60000;
+
+function defaultExamSettings_() {
+  return { timeLimitMinutes: 10, shuffleQuestions: true, shuffleOptions: true, allowBack: true };
+}
+
+function getExamSettings_() {
+  const def = defaultExamSettings_();
+  let parsed = {};
+  try {
+    const raw = PropertiesService.getScriptProperties().getProperty(EXAM_SETTINGS_PROP);
+    if (raw) parsed = JSON.parse(raw) || {};
+  } catch (e) { parsed = {}; }
+  const t = Number(parsed.timeLimitMinutes);
+  return {
+    timeLimitMinutes: isFinite(t) && t >= 0 ? Math.min(180, Math.round(t)) : def.timeLimitMinutes,
+    shuffleQuestions: parsed.shuffleQuestions === undefined ? def.shuffleQuestions : !!parsed.shuffleQuestions,
+    shuffleOptions: parsed.shuffleOptions === undefined ? def.shuffleOptions : !!parsed.shuffleOptions,
+    allowBack: parsed.allowBack === undefined ? def.allowBack : !!parsed.allowBack
+  };
+}
+
+function pubExamSettings_(s) {
+  return {
+    timeLimitMinutes: s.timeLimitMinutes,
+    untimed: !s.timeLimitMinutes,
+    shuffleQuestions: !!s.shuffleQuestions,
+    shuffleOptions: !!s.shuffleOptions,
+    allowBack: !!s.allowBack
+  };
+}
+
+function getExamSettings(token) {
+  getUserContext_(token);
+  return { settings: pubExamSettings_(getExamSettings_()) };
+}
+
+function saveExamSettings(token, payload) {
+  const user = getUserContext_(token);
+  requireAdmin_(user);
+  if (!payload || typeof payload !== 'object') throw new Error('تنظیمات آزمون معتبر نیست.');
+  const cur = getExamSettings_();
+  const rawMinutes = payload.timeLimitMinutes;
+  const minutes = (rawMinutes === undefined || rawMinutes === null || rawMinutes === '') ? cur.timeLimitMinutes : Number(rawMinutes);
+  if (!isFinite(minutes) || Math.floor(minutes) !== minutes || minutes < 0 || minutes > 180) {
+    throw new Error('زمان آزمون باید عددی بین ۰ تا ۱۸۰ دقیقه باشد (۰ یعنی بدون زمان).');
+  }
+  function boolOf(v, fallback) {
+    if (v === undefined || v === null) return fallback;
+    return v === true || v === 1 || v === '1' || v === 'true' || v === 'on';
+  }
+  const next = {
+    timeLimitMinutes: minutes,
+    shuffleQuestions: boolOf(payload.shuffleQuestions, cur.shuffleQuestions),
+    shuffleOptions: boolOf(payload.shuffleOptions, cur.shuffleOptions),
+    allowBack: boolOf(payload.allowBack, cur.allowBack)
+  };
+  PropertiesService.getScriptProperties().setProperty(EXAM_SETTINGS_PROP, JSON.stringify(next));
+  try { bumpDataVersion_(); } catch (e) { /* بی‌اثر */ }
+  return {
+    ok: true,
+    settings: pubExamSettings_(next),
+    message: 'تنظیمات آزمون ذخیره شد: ' + (minutes ? ('زمان ' + minutes + ' دقیقه، ') : 'بدون زمان، ') +
+      (next.shuffleQuestions ? 'ترتیب سوال‌ها تصادفی، ' : 'ترتیب سوال‌ها ثابت، ') +
+      (next.shuffleOptions ? 'ترتیب گزینه‌ها تصادفی' : 'ترتیب گزینه‌ها ثابت') +
+      (next.allowBack ? '، بازگشت به سوال قبلی مجاز.' : '، بازگشت به سوال قبلی غیرفعال.')
+  };
+}
+
+/* فیشر-ییتس: جابه‌جایی تصادفی بدون تغییر آرایه ورودی. */
+function shuffleArray_(list) {
+  const a = list.slice();
+  for (let i = a.length - 1; i > 0; i--) {
+    const j = Math.floor(Math.random() * (i + 1));
+    const t = a[i]; a[i] = a[j]; a[j] = t;
+  }
+  return a;
+}
+
+/* ترتیب نمایش سوال‌ها و گزینه‌ها برای هر کارشناس؛ نگاشت به ایندکس اصلی سوال/گزینه. */
+function buildExamOrder_(questions, settings) {
+  let order = questions.map(function (q, i) { return i; });
+  if (settings.shuffleQuestions) order = shuffleArray_(order);
+  return order.map(function (qi) {
+    let opts = [];
+    for (let j = 0; j < questions[qi].options.length; j++) opts.push(j);
+    if (settings.shuffleOptions) opts = shuffleArray_(opts);
+    return { qi: qi, opts: opts };
+  });
+}
+
+function identityExamOrder_(questions) {
+  return questions.map(function (q, i) {
+    const opts = [];
+    for (let j = 0; j < q.options.length; j++) opts.push(j);
+    return { qi: i, opts: opts };
+  });
+}
+
+function displayExamQuestions_(questions, order) {
+  return order.map(function (o, displayIndex) {
+    const q = questions[o.qi];
+    return {
+      displayIndex: displayIndex,
+      origIndex: o.qi,
+      q: q.q,
+      options: o.opts.map(function (k) { return q.options[k]; }),
+      correctDisplay: o.opts.indexOf(Number(q.answer)),
+      correctOrig: Number(q.answer),
+      source: q.source || ''
+    };
+  });
+}
+
+function createExamSession_(user, kind, id, questions, settings) {
+  const now = Date.now();
+  const sessionId = 'ex-' + String(Utilities.getUuid()).replace(/-/g, '');
+  const limit = Number(settings.timeLimitMinutes) || 0;
+  const sess = {
+    sessionId: sessionId, user: userKey_(user.email), kind: kind, id: String(id),
+    startedAt: now, deadline: limit ? now + limit * 60000 : 0, timeLimitMinutes: limit,
+    order: buildExamOrder_(questions, settings)
+  };
+  const ttl = Math.min(21600, Math.max(600, (limit || 10) * 60 + 600));
+  cachePut_(EXAM_SESSION_PREFIX + sessionId, sess, ttl);
+  return sess;
+}
+
+function loadExamSession_(sessionId, user, kind, id) {
+  const sid = String(sessionId || '').trim();
+  if (!/^ex-[a-z0-9]{8,80}$/i.test(sid)) throw new Error('نشست آزمون معتبر نیست. آزمون را دوباره باز کنید.');
+  const sess = cacheGet_(EXAM_SESSION_PREFIX + sid);
+  if (!sess || sess.sessionId !== sid) throw new Error('نشست آزمون منقضی شده است. آزمون را دوباره باز کنید.');
+  if (sess.user !== userKey_(user.email) || sess.kind !== kind || sess.id !== String(id)) {
+    throw new Error('نشست آزمون با این آزمون هم‌خوان نیست. آزمون را دوباره باز کنید.');
+  }
+  if (sess.deadline && Date.now() > Number(sess.deadline) + EXAM_SESSION_GRACE_MS) {
+    throw new Error('زمان آزمون تمام شده است و پاسخ‌ها بعد از پایان وقت ثبت نمی‌شوند.');
+  }
+  return sess;
+}
+
+function examRuleFields_(settings, sess) {
+  return {
+    sessionId: sess.sessionId,
+    timeLimitMinutes: settings.timeLimitMinutes,
+    untimed: !settings.timeLimitMinutes,
+    allowBack: settings.allowBack,
+    shuffleQuestions: settings.shuffleQuestions,
+    shuffleOptions: settings.shuffleOptions,
+    startedAt: new Date(sess.startedAt).toISOString(),
+    deadline: sess.deadline ? new Date(sess.deadline).toISOString() : ''
+  };
+}
+
 function getQuiz(token, itemId) {
   const user = getUserContext_(token);
   const id = requireId_(itemId, 'شناسه محتوا');
@@ -277,15 +436,38 @@ function getQuiz(token, itemId) {
   const quiz = findQuiz_(id, false);
   if (!quiz) throw new Error('برای این محتوا آزمونی تعریف نشده است.');
   assertNoPendingGap_(user, id);
-  return {
+  const settings = getExamSettings_();
+  const sess = createExamSession_(user, 'lesson', id, quiz.questions, settings);
+  const display = displayExamQuestions_(quiz.questions, sess.order);
+  const out = {
     itemId: quiz.itemId,
     itemName: quiz.itemName,
     passScore: quiz.passScore,
-    questions: quiz.questions.map(function (q) { return { q: q.q, options: q.options }; })
+    kind: 'lesson',
+    questions: display.map(function (q) { return { q: q.q, options: q.options }; })
   };
+  const rules = examRuleFields_(settings, sess);
+  Object.keys(rules).forEach(function (k) { out[k] = rules[k]; });
+  return out;
 }
 
-function submitQuiz(token, itemId, answers) {
+/* در صورت نبود sessionId (سازگاری با نسخه قبل) ترتیب اصلی ملاک است. */
+function gradeExamSubmission_(questions, order, answers) {
+  const display = displayExamQuestions_(questions, order);
+  let correct = 0;
+  const originalClean = questions.map(function () { return -1; });
+  const chosenDisplay = display.map(function (d, i) {
+    const a = Number(answers[i]);
+    const ok = isFinite(a) && Math.floor(a) === a && a >= 0 && a < d.options.length;
+    if (!ok) return -1;
+    originalClean[d.origIndex] = order[i].opts[a];
+    if (a === d.correctDisplay) correct++;
+    return a;
+  });
+  return { display: display, correct: correct, chosenDisplay: chosenDisplay, originalClean: originalClean };
+}
+
+function submitQuiz(token, itemId, answers, sessionId) {
   const user = getUserContext_(token);
   const id = requireId_(itemId, 'شناسه محتوا');
   if (!Array.isArray(answers) || answers.length > 200) throw new Error('پاسخ‌ها معتبر نیستند.');
@@ -299,17 +481,26 @@ function submitQuiz(token, itemId, answers) {
   if (answers.length !== quiz.questions.length) throw new Error('تعداد پاسخ‌ها با تعداد سوالات برابر نیست.');
   if (quiz.questions.length > 10) throw new Error('تعداد سوالات هر آزمون حداکثر ۱۰ سوال است.');
 
-  let correct = 0;
-  const cleanAnswers = quiz.questions.map(function (q, i) {
-    const a = Number(answers[i]);
-    const ok = isFinite(a) && Math.floor(a) === a && a >= 0 && a < q.options.length;
-    if (ok && a === Number(q.answer)) correct++;
-    return ok ? a : -1;
-  });
+  let order;
+  const sid = String(sessionId || '').trim();
+  if (sid) {
+    const sess = loadExamSession_(sid, user, 'lesson', id);
+    order = sess.order;
+  } else {
+    order = identityExamOrder_(quiz.questions);
+  }
+  const graded = gradeExamSubmission_(quiz.questions, order, answers);
+  const correct = graded.correct;
+  const cleanAnswers = graded.originalClean;
 
   const score = Math.round((correct / quiz.questions.length) * 100);
   const passed = score >= quiz.passScore;
   const cfg = getConfig_();
+
+  // برای هر پاسخ غلط یک مورد «بخش دیده‌نشده» ساخته می‌شود؛ آزمون همین درس تا دیدن بخش‌ها بسته می‌ماند.
+  bumpAttemptVersion_();
+  const created = createGapsForWrongAnswers_(user, team ? team.key : '', quiz, cleanAnswers);
+  if (created.length) bumpAttemptVersion_();
 
   const ts = new Date();
   withLock_(function () {
@@ -320,11 +511,8 @@ function submitQuiz(token, itemId, answers) {
         .appendRow([attemptId_(ts, user.email, quiz.itemId, 'lesson'), ts, user.email, user.userId, user.name, (user.teams || []).join(','), 'lesson', quiz.itemId, quiz.itemName, periodOfIso_(ts.toISOString()), score, passed, quiz.passScore, quiz.questions.length, correct]);
     } catch (e) { logServerError_('submitQuiz history', e); }
   });
+  if (sid) cacheRemove_([EXAM_SESSION_PREFIX + sid]);
 
-  // برای هر پاسخ غلط یک مورد «بخش دیده‌نشده» ساخته می‌شود؛ آزمون همین درس تا دیدن بخش‌ها بسته می‌ماند.
-  bumpAttemptVersion_();
-  const created = createGapsForWrongAnswers_(user, team ? team.key : '', quiz, cleanAnswers);
-  if (created.length) bumpAttemptVersion_();
   const gapByQuestion = {};
   const gapList = [];
   if (created.length) {
@@ -336,12 +524,12 @@ function submitQuiz(token, itemId, answers) {
     });
   }
 
-  // مرور پاسخ‌ها فقط بعد از ثبت تلاش برگردانده می‌شود.
-  const review = quiz.questions.map(function (q, i) {
+  // مرور پاسخ‌ها در همان ترتیب نمایش داده‌شده به کارشناس برمی‌گردد.
+  const review = graded.display.map(function (d, i) {
     return {
-      q: q.q, options: q.options, correct: q.answer, chosen: cleanAnswers[i],
-      source: q.source || '', hasSource: !!q.source,
-      gapId: gapByQuestion[i] || ''
+      q: d.q, options: d.options, correct: d.correctDisplay, chosen: graded.chosenDisplay[i],
+      source: d.source, hasSource: !!d.source,
+      gapId: gapByQuestion[d.origIndex] || ''
     };
   });
 
@@ -893,21 +1081,21 @@ function getGlobalExam(token, examId) {
   if (status === 'upcoming') throw new Error('زمان شروع این آزمون کلی هنوز نرسیده است.');
   if (status === 'closed') throw new Error('زمان این آزمون کلی تمام شده است.');
   if (status !== 'active') throw new Error('این آزمون کلی فعال نیست.');
-  const sourceIds = {};
-  (exam.questions || []).forEach(function (q) {
-    const parts = String(q.source || '').split(' — ');
-    if (parts[0]) sourceIds[parts[0]] = true;
-  });
-  (exam.questions || []).forEach(function (q) { if (q.itemId) sourceIds[q.itemId] = true; });
   if (!exam.questions || !exam.questions.length) throw new Error('سوالی برای این آزمون کلی ثبت نشده است.');
-  return {
+  const settings = getExamSettings_();
+  const sess = createExamSession_(user, 'global', exam.examId, exam.questions, settings);
+  const display = displayExamQuestions_(exam.questions, sess.order);
+  const out = {
     examId: exam.examId, itemName: exam.title, title: exam.title,
     passScore: exam.passScore, endAt: exam.endAt, kind: 'global',
-    questions: exam.questions.map(function (q) { return { q: q.q, options: q.options }; })
+    questions: display.map(function (q) { return { q: q.q, options: q.options }; })
   };
+  const rules = examRuleFields_(settings, sess);
+  Object.keys(rules).forEach(function (k) { out[k] = rules[k]; });
+  return out;
 }
 
-function submitGlobalExam(token, examId, answers) {
+function submitGlobalExam(token, examId, answers, sessionId) {
   const user = getUserContext_(token);
   const exam = findGlobalExam_(examId);
   if (!globalExamAllowedForUser_(exam, user)) throw new Error('این آزمون برای تیم شما تعریف نشده است.');
@@ -920,13 +1108,17 @@ function submitGlobalExam(token, examId, answers) {
   if (!questions.length) throw new Error('سوالی برای این آزمون کلی ثبت نشده است.');
   if (questions.length > 10) throw new Error('تعداد سوالات هر آزمون حداکثر ۱۰ سوال است.');
   if (!Array.isArray(answers) || answers.length !== questions.length) throw new Error('تعداد پاسخ‌ها با تعداد سوالات برابر نیست.');
-  let correct = 0;
-  const cleanAnswers = questions.map(function (q, i) {
-    const a = Number(answers[i]);
-    const ok = isFinite(a) && Math.floor(a) === a && a >= 0 && a < q.options.length;
-    if (ok && a === Number(q.answer)) correct++;
-    return ok ? a : -1;
-  });
+  let order;
+  const sid = String(sessionId || '').trim();
+  if (sid) {
+    const sess = loadExamSession_(sid, user, 'global', quiz.examId);
+    order = sess.order;
+  } else {
+    order = identityExamOrder_(questions);
+  }
+  const graded = gradeExamSubmission_(questions, order, answers);
+  const correct = graded.correct;
+  const cleanAnswers = graded.originalClean;
   const score = Math.round((correct / questions.length) * 100);
   const passed = score >= quiz.passScore;
   const cfg = getConfig_();
@@ -938,13 +1130,14 @@ function submitGlobalExam(token, examId, answers) {
       periodOfIso_(ts.toISOString()), score, passed, quiz.passScore, questions.length, correct
     ]);
   });
+  if (sid) cacheRemove_([EXAM_SESSION_PREFIX + sid]);
   bumpAttemptVersion_();
   return {
     examId: quiz.examId, itemId: quiz.examId, itemName: quiz.title,
     score: score, passed: passed, correct: correct, total: questions.length,
     passScore: quiz.passScore, gaps: [],
-    review: questions.map(function (q, i) {
-      return { q: q.q, options: q.options, correct: q.answer, chosen: cleanAnswers[i], source: q.source || '', hasSource: !!q.source, gapId: '' };
+    review: graded.display.map(function (d, i) {
+      return { q: d.q, options: d.options, correct: d.correctDisplay, chosen: graded.chosenDisplay[i], source: d.source, hasSource: !!d.source, gapId: '' };
     })
   };
 }
