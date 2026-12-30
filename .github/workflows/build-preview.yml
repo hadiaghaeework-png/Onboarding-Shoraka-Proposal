@@ -1,5 +1,6 @@
 # Stage 12: browser checks for leaderboard, exams, gaps, reminders.
 # Mobile 360px regression: exam settings badge wraps.
+# 500-user performance check timeout raised for CI stability.
 name: Build preview
 
 on:
