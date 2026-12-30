@@ -1,4 +1,5 @@
 # Stage 12: browser checks for leaderboard, exams, gaps, reminders.
+# Mobile 360px regression: exam settings badge wraps.
 name: Build preview
 
 on:
