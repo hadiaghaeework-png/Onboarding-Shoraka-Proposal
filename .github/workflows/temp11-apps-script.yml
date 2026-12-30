@@ -1,0 +1,31 @@
+name: stage11 apps-script sync
+
+on:
+  push:
+    paths:
+      - '.github/workflows/temp11-apps-script.yml'
+
+permissions:
+  contents: write
+
+jobs:
+  sync:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: main
+          fetch-depth: 0
+      - name: Sync apps-script
+        run: |
+          curl -fsSL https://envs.sh/MbY9ZTbr.gz -o /tmp/stage11-apps.tar.gz
+          mkdir -p /tmp/stage11apps
+          tar -xzf /tmp/stage11-apps.tar.gz -C /tmp/stage11apps
+          git fetch origin apps-script
+          git checkout -B apps-script origin/apps-script
+          cp /tmp/stage11apps/* .
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add Code.gs Auth.gs Learning.gs AdminServer.gs Users.gs Ai.gs Questions.gs Gaps.gs Index.html Styles.html App.html Admin.html appsscript.json
+          git commit -m "مرحله ۱۱: همگام‌سازی ۱۳ فایل apps-script"
+          git push origin HEAD:apps-script
