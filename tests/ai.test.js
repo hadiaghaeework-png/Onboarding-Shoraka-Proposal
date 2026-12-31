@@ -918,6 +918,8 @@ test('ویرایش سوال توسط مدیر: اعتبارسنجی سخت‌گ�
   assert.match(codeOf(function () { env.ctx.saveQuestionEdit(Object.assign({}, valid, { questionId: 'q-missing' })); }), /سوال پیدا نشد/);
   assert.deepEqual(questionRows(env)[0], before, 'ویرایش نامعتبر چیزی را تغییر نمی‌دهد');
 
+  const beforeEditMs = Date.now();
+  while (Date.now() === beforeEditMs) { /* یک میلی‌ثانیه صبر تا UpdatedAt از CreatedAt جلو بزند */ }
   const saved = env.ctx.saveQuestionEdit(valid);
   assert.equal(saved.ok, true);
   const row = questionRows(env)[0];
