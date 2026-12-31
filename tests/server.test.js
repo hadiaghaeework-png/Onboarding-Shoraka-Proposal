@@ -269,7 +269,7 @@ test('نبود شیت: doGet صفحه راهنمای فارسی با دکمه ت
   assert.match(html, /id="retryBtn"/);
   assert.match(html, /location\.reload\(\)/);
   assert.equal(html.indexOf('id="loginScreen"') === -1, true, 'صفحه راه‌اندازی نباید صفحه ورود ناقص نشان دهد');
-  assert.match(out.title, /آکادمی/);
+  assert.equal(out.title, 'آکادمی یادگیری شرکا | شرکای بیمه بازار');
   assert.equal(env.state.sheets.size, 0, 'doGet در حالت نبود شیت نباید چیزی بسازد');
   // اگر فقط برگ مدیر ناقص باشد هم صفحه راهنما با همان مورد نشان داده می‌شود
   const env2 = createEnv();

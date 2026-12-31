@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 /**
- * استقرار و به‌روزرسانی آکادمی شوراکا روی Apps Script با clasp.
+ * استقرار و به‌روزرسانی آکادمی یادگیری شرکا روی Apps Script با clasp.
  *
  * اجرا:
  *   npm run deploy                         ارسال کد + ساخت نسخه و استقرار
@@ -45,7 +45,7 @@ export function parseDeployArgs(argv) {
 
 export function buildDeployPlan(options, deploymentId, dateLabel) {
   const stamp = String(dateLabel || new Date().toISOString().slice(0, 16).replace('T', ' ')).trim();
-  const description = options.description || ('به‌روزرسانی آکادمی شوراکا — ' + stamp);
+  const description = options.description || ('به‌روزرسانی آکادمی یادگیری شرکا — ' + stamp);
   const pushArgs = ['push', '--force'];
   if (options.pushOnly) {
     return { pushArgs, deployArgs: null, deploymentId: deploymentId || '', newDeployment: false, description };
@@ -80,7 +80,7 @@ export function resolveClaspBin(cwd, env) {
 
 export function helpText() {
   return [
-    'استقرار آکادمی شوراکا روی Apps Script',
+    'استقرار آکادمی یادگیری شرکا روی Apps Script',
     '',
     '  npm run deploy                          ارسال کد و ساخت نسخه و استقرار',
     '  npm run deploy -- --deployment-id ID    به‌روزرسانی همان استقرار (نشانی وب‌اپ عوض نمی‌شود)',

@@ -1,5 +1,5 @@
 /**
- * سرور دمو برای تست محلی «آکادمی یادگیری بیمه‌بازار» (بدون Google).
+ * سرور دمو برای تست محلی «آکادمی یادگیری شرکا» (بدون Google).
  * کد واقعی سرور (Code.gs، Learning.gs، AdminServer.gs) و رابط واقعی (Index/Styles/App/Admin)
  * را روی شبیه‌ساز Apps Script اجرا می‌کند. includeها را مثل HtmlService فقط با
  * جای‌گذاری متن فایل انجام می‌دهد (بدون حذف یا اضافه کردن تگ script).
@@ -37,8 +37,8 @@ function file(name, mime, parent, id, size) { drive.addFile(name, mime, parent, 
 function folder(name, parent, id) { drive.addFolder(name, parent, id); }
 
 // Account
-file('خوش‌آمدگویی و آشنایی با بیمه‌بازار.pdf', PDF, AS, 'i-acc-welcome', 1843200);
-file('معرفی محصولات بیمه‌بازار.pdf', PDF, A, 'acctFile0001', 3145728);
+file('خوش‌آمدگویی و آشنایی با شرکای بیمه بازار.pdf', PDF, AS, 'i-acc-welcome', 1843200);
+file('معرفی محصولات شرکای بیمه بازار.pdf', PDF, A, 'acctFile0001', 3145728);
 file('شیوه‌نامه پاسخگویی به مشتری.pdf', PDF, A, 'i-acc-policy', 921600);
 file('ابزارهای روزانه کارشناس.xlsx', XLS, A, 'i-acc-tools', 512000);
 file('پرسش‌های متداول مشتریان.pdf', PDF, A, 'i-acc-faq', 614400);

@@ -6,6 +6,8 @@
 'use strict';
 const test = require('node:test');
 const assert = require('node:assert/strict');
+const fs = require('node:fs');
+const path = require('node:path');
 const { createEnv } = require('./apps-script-mock');
 
 const AI_KEY = 'AIzaSyTestKey_1234567890abcdef';
@@ -66,6 +68,13 @@ function sampleList(n) {
   const out = [];
   for (let i = 1; i <= n; i++) out.push(sampleQuestion(i));
   return out;
+}
+
+const DOCX_MIME = 'application/vnd.openxmlformats-officedocument.wordprocessingml.document';
+
+function addDocx(env, id, name, fixture, parent, mime) {
+  const bytes = fs.readFileSync(path.join(__dirname, 'fixtures', fixture));
+  return env.drive.addBinaryFile(name, bytes, mime || DOCX_MIME, parent || 'mlmFolder001', id);
 }
 
 function addLesson(env, id, opt) {
@@ -649,6 +658,108 @@ test('PDF با سرویس پیشرفته Drive API: PDF معمولی با متن
   assert.equal(r3.status, 'error');
   assert.match(r3.error, /PDF «معرفی محصول\.pdf» خوانده نشد یا دسترسی به آن وجود ندارد/);
   assert.equal(env.state.urlFetches.length, beforeFetch);
+});
+
+/* ---------------- Word (docx) ---------------- */
+
+test('Word (docx): فایل واقعی docx بدون Drive API خوانده می‌شود و متن درس به Gemini می‌رود', function () {
+  const env = aiWorld();
+  enableAi(env);
+  addDocx(env, 'docxFile001', 'درس بیمه درمان.docx', 'lesson.docx');
+  addDocx(env, 'docxFile002', 'راهنمای مرخصی.DOCX', 'minimal.docx', 'mlmFolder001', 'application/octet-stream');
+
+  env.ctx.enqueueQuestionJob({ itemId: 'docxFile001', count: 2 });
+  let r = env.ctx.runAiQueueNow();
+  assert.equal(r.status, 'ready', r.error);
+  assert.equal(r.count, 2);
+  assert.equal(env.state.urlFetches.length, 1, 'برای خواندن docx درخواست اضافه‌ای به Gemini نمی‌رود');
+  const payload = env.state.urlFetches[0].payload;
+  assert.match(payload, /بیمه تکمیلی درمان/);
+  assert.match(payload, /پوشش هزینه بستری و ویزیت پزشک <پایه> & خدمات پاراکلینیک/, 'موجودیت‌های XML درست رمزگشایی می‌شوند');
+  assert.match(payload, /مرحله اول: ثبت مدارک پزشکی/);
+  assert.match(payload, /مهلت ارسال: ۳۰ روز/);
+  assert.match(payload, /سقف تعهد سالانه/);
+  assert.match(payload, /۲۰۰ میلیون تومان/);
+  assert.match(payload, /۸۰ درصد هزینه‌های درمانی/);
+  assert.match(payload, /توجه: این بخش معتبر است و باید در پرامپت بیاید/);
+  assert.match(payload, /متن اصلی کادر/);
+  assert.match(payload, /نتیجه: با ثبت به‌موقع خسارت/);
+  assert.equal(payload.indexOf('متن تکراری جایگزین'), -1, 'متن Fallback دوباره اضافه نمی‌شود');
+  assert.equal(payload.indexOf('متن حذف‌شده نباید بیاید'), -1, 'متن حذف‌شده ویرایش ردشده نمی‌آید');
+  assert.equal(payload.indexOf('PAGE'), -1, 'کد میدانی در پرامپت نمی‌آید');
+  assert.match(payload, /بیمه تکمیلی درمان\\nپوشش هزینه بستری/, 'خط پاراگراف در متن استخراج‌شده حفظ می‌شود');
+  assert.equal(questionRows(env)[0][7], 'درس بیمه درمان.docx — بخش 1');
+
+  // تشخیص docx با پسوند وقتی MIME عمومی است و نبود Drive API
+  env.ctx.enqueueQuestionJob({ itemId: 'docxFile002', count: 1 });
+  r = env.ctx.runAiQueueNow();
+  assert.equal(r.status, 'ready', r.error);
+  assert.equal(env.state.urlFetches.length, 2);
+  const p2 = env.state.urlFetches[1].payload;
+  assert.match(p2, /راهنمای ثبت درخواست مرخصی/);
+  assert.match(p2, /۲۶ روز کاری/);
+  assert.equal(questionRows(env).slice(-1)[0][7], 'راهنمای مرخصی.DOCX — بخش 1');
+
+  // استخراج مستقیم، سند موقت Drive نمی‌سازد (Drive API پیشرفته در این دنیا وجود ندارد)
+  assert.equal(typeof env.ctx.Drive, 'undefined');
+  const direct = env.ctx.extractLessonContent_('docxFile001');
+  assert.equal(direct.kind, 'docx');
+  assert.equal(direct.mimeType, DOCX_MIME);
+  assert.match(direct.text, /سقف تعهد سالانه/);
+
+  // متن بلند docx مثل بقیه منابع به ۳۰۰۰۰ نویسه محدود می‌شود
+  assert.ok(direct.text.length < 30000);
+});
+
+test('Word (docx): اگر استخراج مستقیم ناموفق باشد Drive API تبدیل موقت می‌کند و بدون Drive API پیام روشن می‌دهد', function () {
+  // با Drive API: فایل خراب/غیرقابل‌باز شدن ZIP با تبدیل موقت به Google Doc خوانده می‌شود
+  const env = aiWorld({ advancedDrive: true });
+  enableAi(env);
+  const broken = addLesson(env, 'docxBroken01', { name: 'خراب.docx', text: 'این یک فایل zip نیست', mime: DOCX_MIME });
+  broken.ocrText = 'متن جایگزین تبدیل Word درباره مرخصی استحقاقی و شرایط ثبت درخواست در سامانه.';
+  env.ctx.enqueueQuestionJob({ itemId: 'docxBroken01', count: 1 });
+  const ok = env.ctx.runAiQueueNow();
+  assert.equal(ok.status, 'ready', ok.error);
+  assert.match(env.state.urlFetches[0].payload, /متن جایگزین تبدیل Word/);
+  const temps = env.drive.list().filter(function (x) { return x.mimeType === 'application/vnd.google-apps.document'; });
+  assert.ok(temps.length >= 1, 'سند موقت ساخته شده');
+  assert.ok(temps.every(function (x) { return x.trashed === true; }), 'سند موقت حذف شده است');
+
+  // بدون Drive API: پیام روشن درباره docx سالم/Drive API و صفر درخواست به Gemini
+  const env2 = aiWorld();
+  enableAi(env2);
+  addLesson(env2, 'docxBroken02', { name: 'خراب.docx', text: 'این یک فایل zip نیست', mime: DOCX_MIME });
+  env2.ctx.enqueueQuestionJob({ itemId: 'docxBroken02', count: 1 });
+  const bad = env2.ctx.runAiQueueNow();
+  assert.equal(bad.status, 'error');
+  assert.match(bad.error, /خواندن فایل Word «خراب\.docx» ممکن نشد/);
+  assert.match(bad.error, /docx سالم/);
+  assert.match(bad.error, /Drive API/);
+  assert.equal(env2.state.urlFetches.length, 0, 'خواندن ناموفق docx درخواستی به Gemini نمی‌فرستد');
+
+  // docx واقعی ولی خالی: پیام روشن و بدون درخواست
+  addDocx(env2, 'docxEmpty001', 'خالی.docx', 'empty.docx');
+  env2.ctx.enqueueQuestionJob({ itemId: 'docxEmpty001', count: 1 });
+  const empty = env2.ctx.runAiQueueNow();
+  assert.equal(empty.status, 'error');
+  assert.match(empty.error, /متن قابل خواندن در فایل Word «خالی\.docx» پیدا نشد/);
+  assert.equal(env2.state.urlFetches.length, 0);
+
+  // Word قدیمی .doc پشتیبانی نمی‌شود و پیام راهنما دارد
+  addLesson(env2, 'docLegacy001', { name: 'قدیمی.doc', text: 'متن فایل قدیمی', mime: 'application/msword' });
+  env2.ctx.enqueueQuestionJob({ itemId: 'docLegacy001', count: 1 });
+  const legacy = env2.ctx.runAiQueueNow();
+  assert.equal(legacy.status, 'error');
+  assert.match(legacy.error, /Word قدیمی/);
+  assert.match(legacy.error, /\.docx/);
+  assert.equal(env2.state.urlFetches.length, 0);
+
+  // نوع پشتیبانی‌نشده حالا docx را در فهرست انواع پشتیبانی‌شده نام می‌برد
+  addLesson(env2, 'image00001', { name: 'تصویر.png', text: 'x', mime: 'image/png' });
+  env2.ctx.enqueueQuestionJob({ itemId: 'image00001', count: 1 });
+  const unsupported = env2.ctx.runAiQueueNow();
+  assert.equal(unsupported.status, 'error');
+  assert.match(unsupported.error, /Word \(docx\)/);
 });
 
 /* ---------------- تأیید مدیر و نمایش در آزمون ---------------- */

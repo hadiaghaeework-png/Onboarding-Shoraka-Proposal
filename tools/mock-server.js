@@ -39,11 +39,11 @@ function q(text, options, answer, source) { return { q: text, options: options, 
 
 var ITEMS = [
 { id: 'f-acc-guide', parentId: 't-account', teamKey: 'account', name: 'راهنمای شروع کار', kind: 'folder', mime: 'application/vnd.google-apps.folder' },
-{ id: 'i-acc-welcome', parentId: 'f-acc-guide', teamKey: 'account', name: 'خوش‌آمدگویی و آشنایی با بیمه‌بازار.pdf', kind: 'file', mime: 'application/pdf', size: 1843200, modified: '2026-12-18T09:00:00Z' },
+{ id: 'i-acc-welcome', parentId: 'f-acc-guide', teamKey: 'account', name: 'خوش‌آمدگویی و آشنایی با شرکای بیمه بازار.pdf', kind: 'file', mime: 'application/pdf', size: 1843200, modified: '2026-12-18T09:00:00Z' },
 { id: 'i-acc-video', parentId: 'f-acc-guide', teamKey: 'account', name: 'ویدیو معرفی سامانه.mp4', kind: 'file', mime: 'video/mp4', size: 25165824, modified: '2026-12-17T12:00:00Z' },
 { id: 'i-acc-doc', parentId: 'f-acc-guide', teamKey: 'account', name: 'راهنمای ورود به حساب کاربری.docx', kind: 'file', mime: 'application/vnd.openxmlformats-officedocument.wordprocessingml.document', size: 245760, modified: '2026-12-16T08:30:00Z' },
 { id: 'f-acc-products', parentId: 't-account', teamKey: 'account', name: 'محصولات و خدمات', kind: 'folder', mime: 'application/vnd.google-apps.folder' },
-{ id: 'i-acc-product', parentId: 'f-acc-products', teamKey: 'account', name: 'معرفی محصولات بیمه‌بازار.pdf', kind: 'file', mime: 'application/pdf', size: 3145728, modified: '2026-12-15T10:00:00Z' },
+{ id: 'i-acc-product', parentId: 'f-acc-products', teamKey: 'account', name: 'معرفی محصولات شرکای بیمه بازار.pdf', kind: 'file', mime: 'application/pdf', size: 3145728, modified: '2026-12-15T10:00:00Z' },
 { id: 'i-acc-calc', parentId: 'f-acc-products', teamKey: 'account', name: 'آموزش محاسبه خسارت.mp4', kind: 'file', mime: 'video/mp4', size: 15728640, modified: '2026-12-14T11:00:00Z' },
 { id: 'i-acc-policy', parentId: 't-account', teamKey: 'account', name: 'شیوه‌نامه پاسخگویی به مشتری.pdf', kind: 'file', mime: 'application/pdf', size: 921600, modified: '2026-12-12T14:00:00Z' },
 { id: 'i-acc-tools', parentId: 't-account', teamKey: 'account', name: 'ابزارهای روزانه کارشناس.xlsx', kind: 'file', mime: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet', size: 512000, modified: '2026-12-11T09:00:00Z' },
@@ -70,19 +70,19 @@ var QUIZZES = {};
 function addQuiz(itemId, name, passScore, questions) {
 QUIZZES[itemId] = { itemId: itemId, itemName: name, passScore: passScore, active: true, questions: questions };
 }
-addQuiz('i-acc-welcome', 'آزمون آشنایی با بیمه‌بازار', 70, [
-q('هدف اصلی آکادمی یادگیری چیست؟', ['ثبت و پیگیری مسیر یادگیری', 'حذف آموزش‌های سازمانی', 'جایگزینی جلسات کاری'], 0, 'خوش‌آمدگویی و آشنایی با بیمه‌بازار.pdf — بخش ۱'),
+addQuiz('i-acc-welcome', 'آزمون آشنایی با شرکای بیمه بازار', 70, [
+q('هدف اصلی آکادمی یادگیری چیست؟', ['ثبت و پیگیری مسیر یادگیری', 'حذف آموزش‌های سازمانی', 'جایگزینی جلسات کاری'], 0, 'خوش‌آمدگویی و آشنایی با شرکای بیمه بازار.pdf — بخش ۱'),
 q('برای ثبت نتیجه آزمون چه چیزی لازم است؟', ['ارسال پاسخ‌ها', 'تغییر نام پوشه', 'دانلود فایل'], 0),
 q('اگر در آزمون قبول نشوید چه می‌توانید بکنید؟', ['هیچ کاری نمی‌توانید بکنید', 'دوباره تلاش کنید', 'پوشه را حذف کنید'], 1),
 q('پیشرفت شما در بخش «پیشرفت من» بر اساس چه چیزی است؟', ['تعداد فایل‌ها', 'تلاش‌های ثبت‌شده آزمون', 'زمان ورود'], 1)
 ]);
 addQuiz('i-acc-product', 'آزمون معرفی محصولات', 70, [
 q('برای معرفی درست محصول، اول باید چه چیزی را بدانید؟', ['شرایط و پوشش هر محصول', 'رنگ صفحه', 'نام همکار'], 0),
-q('مناسب‌ترین زمان معرفی بیمه تکمیلی به مشتری تازه چیست؟', ['پس از شناخت نیاز او', 'قبل از سلام و احوال‌پرسی', 'هرگز'], 0, 'معرفی محصولات بیمه‌بازار.pdf — بخش ۲'),
+q('مناسب‌ترین زمان معرفی بیمه تکمیلی به مشتری تازه چیست؟', ['پس از شناخت نیاز او', 'قبل از سلام و احوال‌پرسی', 'هرگز'], 0, 'معرفی محصولات شرکای بیمه بازار.pdf — بخش ۲'),
 q('کدام مورد از ارکان یک معرفی خوب است؟', ['استفاده از زبان ساده و مثال', 'صحبت با اصطلاحات پیچیده', 'عجله در بستن قرارداد'], 0)
 ]);
 addQuiz('i-mlm-intro', 'آزمون مدل شبکه بازاریابی', 60, [
-q('هدف اصلی شبکه بازاریابی بیمه‌بازار چیست؟', ['توسعه فروش با معرفی افراد', 'کاهش نیروی فروش', 'حذف محصولات'], 0),
+q('هدف اصلی شبکه بازاریابی شرکای بیمه بازار چیست؟', ['توسعه فروش با معرفی افراد', 'کاهش نیروی فروش', 'حذف محصولات'], 0),
 q('اولین قدم در جذب همکار جدید چیست؟', ['بیان شفاف مزایا و شرایط', 'وعده درآمد قطعی', 'امضای قرارداد فوری'], 0, 'آشنایی با مدل شبکه بازاریابی.pdf — بخش ۳'),
 q('گزارش هفتگی چه کمکی می‌کند؟', ['پیدا کردن نقطه‌های ضعف و پیشرفت', 'هیچ کمکی نمی‌کند', 'فقط برای مدیر است'], 0)
 ]);
@@ -371,12 +371,12 @@ GAPS.push({
   resolvedBy: viewed ? (actor || (u ? u.username : '')) : '', resolvedByName: viewed ? (actor === 'hadi' ? 'هادی آقایی' : (u ? (u.fullName || u.name || '') : '')) : '', resolvedAt: viewed
 });
 }
-seedGap('gap-sara-0001', 'sara@bimebazar.com', 'i-acc-product', 1, 'مناسب‌ترین زمان معرفی بیمه تکمیلی به مشتری تازه چیست؟', 'معرفی محصولات بیمه‌بازار.pdf — بخش ۲', 'pending', 1, '');
-seedGap('gap-sara-0002', 'sara@bimebazar.com', 'i-acc-welcome', 0, 'هدف اصلی آکادمی یادگیری چیست؟', 'خوش‌آمدگویی و آشنایی با بیمه‌بازار.pdf — بخش ۱', 'viewed', 3, '');
+seedGap('gap-sara-0001', 'sara@bimebazar.com', 'i-acc-product', 1, 'مناسب‌ترین زمان معرفی بیمه تکمیلی به مشتری تازه چیست؟', 'معرفی محصولات شرکای بیمه بازار.pdf — بخش ۲', 'pending', 1, '');
+seedGap('gap-sara-0002', 'sara@bimebazar.com', 'i-acc-welcome', 0, 'هدف اصلی آکادمی یادگیری چیست؟', 'خوش‌آمدگویی و آشنایی با شرکای بیمه بازار.pdf — بخش ۱', 'viewed', 3, '');
 seedGap('gap-ali-0001', 'ali@bimebazar.com', 'i-acc-product', 2, 'کدام مورد از ارکان یک معرفی خوب است؟', '', 'pending', 2, '');
-seedGap('gap-zahra-0001', 'zahra@bimebazar.com', 'i-mlm-intro', 0, 'هدف اصلی شبکه بازاریابی بیمه‌بازار چیست؟', 'آشنایی با مدل شبکه بازاریابی.pdf — صفحه ۲', 'pending', 1, '');
+seedGap('gap-zahra-0001', 'zahra@bimebazar.com', 'i-mlm-intro', 0, 'هدف اصلی شبکه بازاریابی شرکای بیمه بازار چیست؟', 'آشنایی با مدل شبکه بازاریابی.pdf — صفحه ۲', 'pending', 1, '');
 seedGap('gap-reza-0001', 'reza@bimebazar.com', 'i-mlm-intro', 1, 'اولین قدم در جذب همکار جدید چیست؟', 'آشنایی با مدل شبکه بازاریابی.pdf — بخش ۳', 'pending', 0.5, '');
-seedGap('gap-nima-0001', 'nima@bimebazar.com', 'i-acc-product', 0, 'برای معرفی درست محصول، اول باید چه چیزی را بدانید؟', 'معرفی محصولات بیمه‌بازار.pdf — بخش ۱', 'viewed', 2, 'hadi');
+seedGap('gap-nima-0001', 'nima@bimebazar.com', 'i-acc-product', 0, 'برای معرفی درست محصول، اول باید چه چیزی را بدانید؟', 'معرفی محصولات شرکای بیمه بازار.pdf — بخش ۱', 'viewed', 2, 'hadi');
 seedGap('gap-fatemeh-0001', 'fatemeh@bimebazar.com', 'i-bnpl-product', 1, 'پیش از ثبت درخواست خرید اقساطی چه چیزی باید بررسی شود؟', 'راهنمای خرید اقساطی.pdf — بخش ۲', 'pending', 0.3, '');
 seedGap('gap-mahdi-0001', 'mahdi@bimebazar.com', 'i-tel-script', 0, 'در شروع تماس فروش بهتر است چه بگویید؟', 'اسکریپت تماس فروش.pdf — صفحه ۳', 'pending', 1.5, '');
 seedGap('gap-hossein-0001', 'hossein@bimebazar.com', 'i-mlm-intro', 2, 'گزارش هفتگی چه کمکی می‌کند؟', 'آشنایی با مدل شبکه بازاریابی.pdf — بخش ۱', 'viewed', 4, '');
@@ -697,7 +697,7 @@ function adminChunkHtml() {
 }
 function buildBootPayload() {
 var boot = {
-user: pubUser(), rootName: 'آکادمی یادگیری', teams: myTeams().map(pubTeam), pageSize: PAGE,
+user: pubUser(), rootName: 'آکادمی یادگیری شرکا', teams: myTeams().map(pubTeam), pageSize: PAGE,
 isAdmin: ME.role === 'admin', canReport: ME.role === 'admin' || ME.role === 'team_manager', demo: false,
 mustChangePassword: !!ME.mustChangePassword, home: buildHomePayload()
 };
@@ -1271,8 +1271,11 @@ var name = job.itemName || (item && item.name) || 'درس';
 if (/\.mp4$/i.test(name)) {
 throw new Error('برای این ویدیو زیرنویس پیدا نشد. یک فایل .vtt یا .srt با نام هم‌سان کنار ویدیو بگذارید (مثلاً «' + name.replace(/\.mp4$/i, '') + '.vtt»).');
 }
-if (/\.(xlsx|docx|pptx|png|jpe?g)$/i.test(name)) {
-throw new Error('این نوع فایل برای ساخت سوال پشتیبانی نمی‌شود. فایل PDF، Google Doc، متن (txt یا md) یا ویدیو با زیرنویس انتخاب کنید.');
+if (/\.doc$/i.test(name)) {
+throw new Error('فایل Word قدیمی («' + name + '» با پسوند .doc) پشتیبانی نمی‌شود. فایل را در Word با پسوند .docx ذخیره کنید یا آن را به Google Doc تبدیل کنید.');
+}
+if (/\.(xlsx|pptx|png|jpe?g)$/i.test(name)) {
+throw new Error('این نوع فایل برای ساخت سوال پشتیبانی نمی‌شود. فایل PDF، Google Doc، Word (docx)، متن (txt یا md) یا ویدیو با زیرنویس انتخاب کنید.');
 }
 var topic = name.replace(/\.[A-Za-z0-9]+$/, '');
 var count = Math.max(1, Math.min(10, Number(job.questionCount) || 5));
@@ -1799,7 +1802,7 @@ var dateLabel = mockJalaliLabel();
 if (opts.userId) {
 var profile = expertProfileFor(opts.userId); var s = profile.summary;
 var base = ('گزارش کارشناس ' + s.username).replace(/[\\/:*?"<>|]/g, '-').slice(0, 180);
-var summaryRows = [['گزارش کارشناس آکادمی بیمه‌بازار'], ['نام', s.fullName], ['یوزرنیم', s.username], ['تیم‌ها', s.teams.map(function (t) { return t.name; }).join('، ')], ['وضعیت حساب', s.active ? 'فعال' : 'غیرفعال'], ['آنلاین', s.online ? 'آنلاین' : 'آفلاین'], ['آخرین حضور', mockDateText(s.lastSeenAt)], ['پیشرفت', s.progress + '٪'], ['درس‌های پاس‌شده', s.passedLessons], ['درس‌های انجام‌شده', s.doneLessons + ' از ' + s.totalLessons], ['تعداد تلاش‌ها', s.attempts]];
+var summaryRows = [['گزارش کارشناس آکادمی یادگیری شرکا'], ['نام', s.fullName], ['یوزرنیم', s.username], ['تیم‌ها', s.teams.map(function (t) { return t.name; }).join('، ')], ['وضعیت حساب', s.active ? 'فعال' : 'غیرفعال'], ['آنلاین', s.online ? 'آنلاین' : 'آفلاین'], ['آخرین حضور', mockDateText(s.lastSeenAt)], ['پیشرفت', s.progress + '٪'], ['درس‌های پاس‌شده', s.passedLessons], ['درس‌های انجام‌شده', s.doneLessons + ' از ' + s.totalLessons], ['تعداد تلاش‌ها', s.attempts]];
 var lessonRows = [['تیم', 'درس', 'وضعیت', 'آخرین مشاهده', 'بهترین نمره', 'تعداد تلاش', 'آخرین تلاش']];
 var attemptRows = [['تیم', 'درس', 'زمان', 'نمره', 'نتیجه']];
 profile.lessons.forEach(function (l) {
@@ -1812,7 +1815,7 @@ wb.scope = 'expert'; wb.userId = s.userId; return wb;
 var data = buildMockReport(opts.teamKey || 'all', opts.range);
 var o = data.overview;
 var fileName = 'گزارش آکادمی';
-var summaryRows = [['گزارش آکادمی یادگیری بیمه‌بازار'], ['نام گزارش', fileName], ['تاریخ گزارش', dateLabel], ['بازه زمانی', data.rangeLabel], ['تیم', data.selectedTeamName], [], ['شاخص', 'مقدار'], ['تعداد تیم‌ها', o.teams], ['تعداد کارشناسان', o.experts], ['کارشناسان فعال', o.active], ['درصد کارشناسان فعال', o.activePercent + '٪'], ['کارشناسان آنلاین', o.online], ['میانگین پیشرفت', o.progress + '٪'], ['کل تلاش‌ها', o.attempts], ['آزمون‌های پاس‌شده', o.passedQuizzes], ['نرخ قبولی', o.passRate + '٪'], ['ضعیف‌ترین تیم‌ها', data.weakestTeams.map(function (t) { return t.name + ' (' + t.progress + '٪)'; }).join('، ')], ['ضعیف‌ترین درس‌ها', data.weakestLessons.map(function (l) { return l.title + ' (' + l.failed + ' رد)'; }).join('، ')]];
+var summaryRows = [['گزارش آکادمی یادگیری شرکا'], ['نام گزارش', fileName], ['تاریخ گزارش', dateLabel], ['بازه زمانی', data.rangeLabel], ['تیم', data.selectedTeamName], [], ['شاخص', 'مقدار'], ['تعداد تیم‌ها', o.teams], ['تعداد کارشناسان', o.experts], ['کارشناسان فعال', o.active], ['درصد کارشناسان فعال', o.activePercent + '٪'], ['کارشناسان آنلاین', o.online], ['میانگین پیشرفت', o.progress + '٪'], ['کل تلاش‌ها', o.attempts], ['آزمون‌های پاس‌شده', o.passedQuizzes], ['نرخ قبولی', o.passRate + '٪'], ['ضعیف‌ترین تیم‌ها', data.weakestTeams.map(function (t) { return t.name + ' (' + t.progress + '٪)'; }).join('، ')], ['ضعیف‌ترین درس‌ها', data.weakestLessons.map(function (l) { return l.title + ' (' + l.failed + ' رد)'; }).join('، ')]];
 var teamRows = [['تیم', 'اعضا', 'کارشناسان', 'فعال', 'درصد فعال', 'آنلاین', 'پیشرفت', 'آزمون‌های پاس‌شده', 'تلاش‌ها', 'رد شدن', 'نرخ قبولی']];
 data.teams.forEach(function (t) { teamRows.push([t.name, t.members, t.expertsCount, t.active, t.activePercent + '٪', t.online, t.progress + '٪', t.passedQuizzes, t.attempts, t.failedAttempts, t.passRate + '٪']); });
 var expertRows = [['نام', 'یوزرنیم', 'تیم‌ها', 'وضعیت حساب', 'آنلاین', 'آخرین حضور', 'پیشرفت', 'درس‌های پاس‌شده', 'تلاش‌ها', 'آخرین فعالیت']];
@@ -1834,7 +1837,7 @@ var qs = aq.slice(0, Math.min(10, aq.length)).map(function (q) { return { q: q.q
 GLOBAL_EXAMS.push({ examId: 'ge-mlm-001', title: 'آزمون کلی ماهانه تیم MLM', questions: qs, passScore: 70, startAt: new Date(now - 86400000).toISOString(), endAt: new Date(now + 7 * 86400000).toISOString(), teamKeys: ['mlm', 'account'], active: true, createdBy: 'hadi', createdAt: new Date(now - 86400000).toISOString(), updatedAt: new Date(now - 86400000).toISOString() });
 }
 if (!NOTIFICATIONS.length) {
-NOTIFICATIONS.push({ id: 'ntf-seed-1', userId: 'u-sara', email: 'sara@bimebazar.com', fullName: 'سارا محمدی', title: 'به آکادمی شوراکا خوش آمدید', body: 'پیام‌ها و اطلاع‌رسانی آزمون‌های کلی در این بخش نمایش داده می‌شوند.', type: 'message', refId: '', createdBy: 'hadi', createdAt: new Date(Date.now() - 3600000).toISOString(), readAt: '' });
+NOTIFICATIONS.push({ id: 'ntf-seed-1', userId: 'u-sara', email: 'sara@bimebazar.com', fullName: 'سارا محمدی', title: 'به آکادمی یادگیری شرکا خوش آمدید', body: 'پیام‌ها و اطلاع‌رسانی آزمون‌های کلی در این بخش نمایش داده می‌شوند.', type: 'message', refId: '', createdBy: 'hadi', createdAt: new Date(Date.now() - 3600000).toISOString(), readAt: '' });
 }
 })();
 function mockPubTeamReview(r) {
@@ -1991,7 +1994,7 @@ API.exportExamHistory = function (filters) {
 canReport();
 var rows = mockFilterHistory(mockHistoryRows(), filters);
 var s = mockSummarizeHistory(rows);
-var sumRows = [['تاریخچه آزمون‌های آکادمی شوراکا'], ['تاریخ گزارش', mockJalaliLabel()], ['تعداد نتایج', s.summary.count], ['میانگین', s.summary.avg + '٪'], ['بهترین', s.summary.best + '٪'], ['آخرین', s.summary.last + '٪'], ['نرخ قبولی', s.summary.passRate + '٪'], [], ['دوره', 'تعداد', 'میانگین', 'بهترین', 'آخرین', 'نرخ قبولی']];
+var sumRows = [['تاریخچه آزمون‌های آکادمی یادگیری شرکا'], ['تاریخ گزارش', mockJalaliLabel()], ['تعداد نتایج', s.summary.count], ['میانگین', s.summary.avg + '٪'], ['بهترین', s.summary.best + '٪'], ['آخرین', s.summary.last + '٪'], ['نرخ قبولی', s.summary.passRate + '٪'], [], ['دوره', 'تعداد', 'میانگین', 'بهترین', 'آخرین', 'نرخ قبولی']];
 s.periods.forEach(function (p) { sumRows.push([p.period, p.count, p.avg + '٪', p.best + '٪', p.last + '٪', p.passRate + '٪']); });
 var expRows = [['نام', 'ایمیل', 'تیم‌ها', 'تعداد', 'میانگین', 'بهترین', 'آخرین', 'نرخ قبولی', 'روند']];
 s.experts.forEach(function (e) { expRows.push([e.name, e.email, e.teamKeys.join('، '), e.count, e.avg + '٪', e.best + '٪', e.last + '٪', e.passRate + '٪', e.trend === 'up' ? 'صعودی' : (e.trend === 'down' ? 'نزولی' : 'ثابت')]); });

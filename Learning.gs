@@ -1,5 +1,5 @@
 /*******************************************************
- * آکادمی یادگیری بیمه‌بازار | منطق یادگیری
+ * آکادمی یادگیری شرکا | منطق یادگیری
  * آزمون‌ها، کتابخانه، پیشرفت، مسیر یادگیری و ثبت بازدید
  *******************************************************/
 
@@ -1294,7 +1294,7 @@ function exportExamHistory(token, filters) {
   const f = filters && typeof filters === 'object' ? filters : {};
   const rows = filterHistoryRows_(loadAllExamHistoryRows_(), user, f);
   const s = summarizeHistory_(rows);
-  const sumRows = [['تاریخچه آزمون‌های آکادمی شوراکا'], ['تاریخ گزارش', jalaliDateLabel_(new Date())], ['تعداد نتایج', s.summary.count], ['میانگین', s.summary.avg + '٪'], ['بهترین', s.summary.best + '٪'], ['آخرین', s.summary.last + '٪'], ['نرخ قبولی', s.summary.passRate + '٪'], [], ['دوره', 'تعداد', 'میانگین', 'بهترین', 'آخرین', 'نرخ قبولی']];
+  const sumRows = [['تاریخچه آزمون‌های آکادمی یادگیری شرکا'], ['تاریخ گزارش', jalaliDateLabel_(new Date())], ['تعداد نتایج', s.summary.count], ['میانگین', s.summary.avg + '٪'], ['بهترین', s.summary.best + '٪'], ['آخرین', s.summary.last + '٪'], ['نرخ قبولی', s.summary.passRate + '٪'], [], ['دوره', 'تعداد', 'میانگین', 'بهترین', 'آخرین', 'نرخ قبولی']];
   s.periods.forEach(function (p) { sumRows.push([p.period, p.count, p.avg + '٪', p.best + '٪', p.last + '٪', p.passRate + '٪']); });
   const expRows = [['نام', 'ایمیل', 'تیم‌ها', 'تعداد', 'میانگین', 'بهترین', 'آخرین', 'نرخ قبولی', 'روند']];
   s.experts.forEach(function (e) { expRows.push([e.name, e.email, e.teamKeys.join('، '), e.count, e.avg + '٪', e.best + '٪', e.last + '٪', e.passRate + '٪', e.trend === 'up' ? 'صعودی' : (e.trend === 'down' ? 'نزولی' : 'ثابت')]); });

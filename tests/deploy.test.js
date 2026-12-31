@@ -24,7 +24,7 @@ test('deploy: ساخت دستورهای push و deploy برای استقرار �
 
   const fresh = mod.buildDeployPlan({ pushOnly: false, description: '' }, '', '2026-01-01 10:00');
   assert.deepEqual(Array.from(fresh.pushArgs), ['push', '--force']);
-  assert.deepEqual(Array.from(fresh.deployArgs), ['deploy', '--description', 'به‌روزرسانی آکادمی شوراکا — 2026-01-01 10:00', '--json']);
+  assert.deepEqual(Array.from(fresh.deployArgs), ['deploy', '--description', 'به‌روزرسانی آکادمی یادگیری شرکا — 2026-01-01 10:00', '--json']);
   assert.equal(fresh.newDeployment, true);
 
   const update = mod.buildDeployPlan({ pushOnly: false, description: 'رفع خطای ورود' }, 'AKfycbOLD', '');
@@ -74,7 +74,7 @@ test('deploy: اجرای کامل، ذخیره شناسه استقرار و به
   assert.deepEqual(calls[1], ['push', '--force']);
   assert.equal(calls[2][0], 'deploy');
   assert.equal(calls[2][1], '--description');
-  assert.ok(calls[2][2].startsWith('به‌روزرسانی آکادمی شوراکا'));
+  assert.ok(calls[2][2].startsWith('به‌روزرسانی آکادمی یادگیری شرکا'));
   assert.deepEqual(calls[2].slice(3), ['--json', '--deploymentId', 'AKfycbTEST']);
   assert.ok(out.some((l) => l.includes('همان نشانی وب‌اپ قبلی')));
 

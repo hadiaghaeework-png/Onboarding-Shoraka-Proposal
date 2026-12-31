@@ -1,5 +1,5 @@
 /*******************************************************
- * آکادمی یادگیری بیمه‌بازار | مدیریت، مسیرها، محتوا و گزارش
+ * آکادمی یادگیری شرکا | مدیریت، مسیرها، محتوا و گزارش
  *******************************************************/
 
 /* ---------------- داده‌های پنل مدیریت ---------------- */
@@ -1249,7 +1249,7 @@ function writeWorkbook_(name, sheets, options) {
 function reportWorkbookSheets_(data, name) {
   const o = data.overview;
   const summaryRows = [
-    ['گزارش آکادمی یادگیری بیمه‌بازار'],
+    ['گزارش آکادمی یادگیری شرکا'],
     ['نام گزارش', name],
     ['تاریخ گزارش', jalaliDateLabel_(new Date())],
     ['بازه زمانی', data.rangeLabel],
@@ -1302,7 +1302,7 @@ function exportReports(token, options) {
     const s = profile.summary;
     const cleanBase = ('گزارش کارشناس ' + s.username).replace(/[\\/:*?"<>|]/g, '-').slice(0, 180);
     const summaryRows = [
-      ['گزارش کارشناس آکادمی بیمه‌بازار'],
+      ['گزارش کارشناس آکادمی یادگیری شرکا'],
       ['نام', s.fullName], ['یوزرنیم', s.username], ['تیم‌ها', s.teams.map(function (t) { return t.name; }).join('، ')],
       ['وضعیت حساب', s.active ? 'فعال' : 'غیرفعال'], ['آنلاین', s.online ? 'آنلاین' : 'آفلاین'],
       ['آخرین حضور', exportDateText_(s.lastSeenAt)], ['پیشرفت', s.progress + '٪'],

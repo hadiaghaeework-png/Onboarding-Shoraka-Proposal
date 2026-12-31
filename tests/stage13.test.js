@@ -68,7 +68,7 @@ test('مرحله ۱۳: توکن‌های رنگ، فاصله، شعاع، سای
     assert.ok(dark[k], `توکن ${k} در حالت تاریک تعریف نشده است`);
   }
   assert.equal(light['--font'].includes('Vazirmatn'), true, 'فونت فارسی Vazirmatn حفظ نشده است');
-  assert.match(light['--grad-brand'], /#ffc700/i, 'گرادیان برند باید زرد بیمه‌بازار داشته باشد');
+  assert.match(light['--grad-brand'], /#ffc700/i, 'گرادیان برند باید زرد شرکای بیمه بازار داشته باشد');
   assert.match(light['--grad-hero'], /#101828/i, 'گرادیان هیرو باید سرمه‌ای تیره داشته باشد');
 });
 
@@ -115,7 +115,7 @@ test('مرحله ۱۳: چیدمان اصلی روی شبکه دوازده ستو
   assert.equal(/auto-fit/.test(design), false, 'گرید auto-fit در طراحی جدید نباید باشد');
 });
 
-test('مرحله ۱۳: هویت زرد بیمه‌بازار و کنتراست بالا در حالت روشن و تاریک حفظ شده است', () => {
+test('مرحله ۱۳: هویت زرد شرکای بیمه بازار و کنتراست بالا در حالت روشن و تاریک حفظ شده است', () => {
   const light = tokenBlock('light');
   const dark = tokenBlock('dark');
   assert.equal(light['--c-brand'].toLowerCase(), '#ffc700');

@@ -716,7 +716,7 @@ test('پیش‌نمایش مرحله ۱۱: نام واقعی درس‌ها، و�
   assert.ok(prog.path.every((p) => p.title && p.title !== 'محتوای آموزشی'));
   assert.ok(prog.lessons.every((l) => l.title && l.title !== 'محتوای آموزشی'));
   const welcome = prog.lessons.find((l) => l.itemId === 'i-acc-welcome');
-  assert.equal(welcome.title, 'خوش‌آمدگویی و آشنایی با بیمه‌بازار.pdf');
+  assert.equal(welcome.title, 'خوش‌آمدگویی و آشنایی با شرکای بیمه بازار.pdf');
   assert.equal(welcome.attemptsCount, 3);
   assert.equal(welcome.bestScore, 100);
   assert.equal(welcome.lastScore, 100);
@@ -724,7 +724,7 @@ test('پیش‌نمایش مرحله ۱۱: نام واقعی درس‌ها، و�
   assert.equal(welcome.lastStatus, 'passed');
   assert.ok(welcome.lastAttemptAt);
   const product = prog.lessons.find((l) => l.itemId === 'i-acc-product');
-  assert.equal(product.title, 'معرفی محصولات بیمه‌بازار.pdf');
+  assert.equal(product.title, 'معرفی محصولات شرکای بیمه بازار.pdf');
   assert.equal(product.attemptsCount, 1);
   assert.equal(product.lastPassed, false);
   assert.equal(product.lastStatus, 'failed');
@@ -734,7 +734,7 @@ test('پیش‌نمایش مرحله ۱۱: نام واقعی درس‌ها، و�
 
   const admin = loadMock('admin');
   const adminPath = admin.api.getTeamPath('account');
-  assert.equal(adminPath.items[0].itemName, 'خوش‌آمدگویی و آشنایی با بیمه‌بازار.pdf');
+  assert.equal(adminPath.items[0].itemName, 'خوش‌آمدگویی و آشنایی با شرکای بیمه بازار.pdf');
   assert.ok(adminPath.items.every((x) => x.itemName !== 'محتوای آموزشی'));
 
   const wb1 = admin.api.exportReports({ teamKey: 'all', range: 'all' });

@@ -7,6 +7,7 @@ const fs = require('fs');
 const path = require('path');
 const vm = require('vm');
 const crypto = require('crypto');
+const zlib = require('zlib');
 
 const ROOT = path.join(__dirname, '..');
 
@@ -118,10 +119,11 @@ function makeDriveItem(drive, opts) {
     getSize: function () { return this.size; },
     getBlob: function () {
       if (item.readError) throw new Error(item.readError);
-      const content = String(item.content || '');
+      const buf = Buffer.isBuffer(item.content) ? item.content : Buffer.from(String(item.content || ''), 'utf8');
       return {
-        name: item.name, mimeType: item.mimeType, bytes: Array.from(Buffer.from(content, 'utf8')),
-        getDataAsString: function () { return content; }
+        name: item.name, mimeType: item.mimeType, bytes: Array.from(buf),
+        getDataAsString: function () { return buf.toString('utf8'); },
+        getBytes: function () { return Array.from(buf); }
       };
     },
     setTrashed: function (v) { this.trashed = !!v; return this; },
@@ -198,6 +200,13 @@ class FakeDrive {
     this.items.set(id, item);
     return item;
   }
+  addBinaryFile(name, buffer, mimeType, parentId, forcedId) {
+    const id = forcedId || this.nextId('file');
+    const buf = Buffer.from(buffer);
+    const item = makeDriveItem(this, { id: id, name: name, mimeType: mimeType || 'application/octet-stream', parents: parentId ? [parentId] : [], size: buf.length, content: buf });
+    this.items.set(id, item);
+    return item;
+  }
   list() {
     if (this._state && this._state.metrics) this._state.metrics.driveList++;
     return Array.from(this.items.values());
@@ -212,6 +221,45 @@ class FakeDrive {
     if (!item || item.mimeType !== 'application/vnd.google-apps.folder') throw new Error('Folder not found: ' + id);
     return item;
   }
+}
+
+/* خواندن ZIP واقعی (برای شبیه‌سازی Utilities.unzip روی docx واقعی) با zlib داخلی Node. */
+function unzipBuffer(buf) {
+  if (!Buffer.isBuffer(buf) || buf.length < 22) throw new Error('Invalid argument: not a zip file');
+  let eocd = -1;
+  for (let i = buf.length - 22; i >= Math.max(0, buf.length - 65557); i--) {
+    if (buf.readUInt32LE(i) === 0x06054b50) { eocd = i; break; }
+  }
+  if (eocd === -1) throw new Error('Invalid argument: not a zip file');
+  const count = buf.readUInt16LE(eocd + 10);
+  const cdOffset = buf.readUInt32LE(eocd + 16);
+  if (cdOffset >= buf.length) throw new Error('Invalid argument: zip central directory out of range');
+  const out = [];
+  let p = cdOffset;
+  for (let n = 0; n < count; n++) {
+    if (p + 46 > buf.length || buf.readUInt32LE(p) !== 0x02014b50) throw new Error('Invalid argument: bad zip central directory');
+    const flags = buf.readUInt16LE(p + 8);
+    const method = buf.readUInt16LE(p + 10);
+    const compSize = buf.readUInt32LE(p + 20);
+    const nameLen = buf.readUInt16LE(p + 28);
+    const extraLen = buf.readUInt16LE(p + 30);
+    const commentLen = buf.readUInt16LE(p + 32);
+    const localOffset = buf.readUInt32LE(p + 42);
+    const name = buf.slice(p + 46, p + 46 + nameLen).toString('utf8');
+    p += 46 + nameLen + extraLen + commentLen;
+    if (flags & 1) throw new Error('encrypted zip is not supported');
+    if (localOffset + 30 > buf.length || buf.readUInt32LE(localOffset) !== 0x04034b50) throw new Error('Invalid argument: bad zip local header');
+    const lNameLen = buf.readUInt16LE(localOffset + 26);
+    const lExtraLen = buf.readUInt16LE(localOffset + 28);
+    const dataStart = localOffset + 30 + lNameLen + lExtraLen;
+    const compressed = buf.slice(dataStart, dataStart + compSize);
+    let data;
+    if (method === 0) data = Buffer.from(compressed);
+    else if (method === 8) data = zlib.inflateRawSync(compressed);
+    else throw new Error('unsupported zip compression method ' + method);
+    out.push({ name: name, data: data });
+  }
+  return out;
 }
 
 function createEnv(options) {
@@ -308,6 +356,20 @@ function createEnv(options) {
     },
     base64Decode: function (s) { return Array.from(Buffer.from(String(s || ''), 'base64')); },
     newBlob: function (bytes, mime, name) { return { bytes: bytes, mimeType: mime, name: name }; },
+    unzip: function (blob) {
+      const bytes = blob && blob.bytes ? blob.bytes : (blob && typeof blob.getBytes === 'function' ? blob.getBytes() : null);
+      if (!bytes) throw new Error('Invalid argument: blob is required');
+      const entries = unzipBuffer(Buffer.from(Array.from(bytes, function (b) { return Number(b) & 0xff; })));
+      return entries.map(function (e) {
+        return {
+          name: e.name, mimeType: '', bytes: Array.from(e.data),
+          getName: function () { return e.name; },
+          getContentType: function () { return ''; },
+          getDataAsString: function () { return e.data.toString('utf8'); },
+          getBytes: function () { return Array.from(e.data); }
+        };
+      });
+    },
     formatDate: function (date) { return date.toISOString().slice(0, 10); },
     parseCsv: function (text, delimiter) {
       const sep = delimiter || ',';

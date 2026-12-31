@@ -61,10 +61,11 @@ test('مرحله ۴: متاهای iOS/اندروید، آیکون‌های لم�
   assert.equal(meta('apple-mobile-web-app-capable'), 'yes');
   assert.equal(meta('mobile-web-app-capable'), 'yes');
   assert.ok(meta('apple-mobile-web-app-status-bar-style'), 'apple-mobile-web-app-status-bar-style تنظیم نشده است');
-  assert.equal(meta('apple-mobile-web-app-title'), 'آکادمی شوراکا');
-  assert.equal(meta('application-name'), 'آکادمی شوراکا');
+  assert.equal(meta('apple-mobile-web-app-title'), 'آکادمی یادگیری شرکا');
+  assert.equal(meta('application-name'), 'آکادمی یادگیری شرکا');
   assert.equal(meta('theme-color'), '#ffc700');
-  assert.match(html, /<title>[^<]*آکادمی شوراکا[^<]*<\/title>/);
+  assert.equal(meta('application-name'), 'آکادمی یادگیری شرکا');
+  assert.match(html, /<title>[^<]*آکادمی یادگیری شرکا[^<]*شرکای بیمه بازار[^<]*<\/title>/);
 
   const pngSize = (b64) => {
     const buf = Buffer.from(b64, 'base64');
@@ -83,8 +84,9 @@ test('مرحله ۴: متاهای iOS/اندروید، آیکون‌های لم�
   const mm = /<link rel="manifest" href="data:application\/manifest\+json;base64,([^"]+)"/.exec(html);
   assert.ok(mm, 'لینک manifest داده‌ای وجود ندارد');
   const manifest = JSON.parse(Buffer.from(mm[1], 'base64').toString('utf8'));
-  assert.equal(manifest.name, 'آکادمی شوراکا');
-  assert.equal(manifest.short_name, 'آکادمی شوراکا');
+  assert.equal(manifest.name, 'آکادمی یادگیری شرکا');
+  assert.equal(manifest.short_name, 'آکادمی یادگیری شرکا');
+  assert.match(manifest.description, /آکادمی یادگیری شرکا.*شرکای بیمه بازار/);
   assert.equal(manifest.display, 'standalone');
   assert.equal(manifest.theme_color, '#ffc700');
   assert.equal(manifest.lang, 'fa');

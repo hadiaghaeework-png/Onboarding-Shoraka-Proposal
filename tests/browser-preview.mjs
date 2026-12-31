@@ -1409,10 +1409,11 @@ async function runPwaCheck(browser) {
     if (data.metas['apple-mobile-web-app-capable'] !== 'yes') issues.push('متای apple-mobile-web-app-capable روی yes نیست');
     if (data.metas['mobile-web-app-capable'] !== 'yes') issues.push('متای mobile-web-app-capable روی yes نیست');
     if (!data.metas['apple-mobile-web-app-status-bar-style']) issues.push('متای apple-mobile-web-app-status-bar-style خالی است');
-    if (data.metas['apple-mobile-web-app-title'] !== 'آکادمی شوراکا') issues.push('عنوان کوتاه iOS درست نیست: ' + data.metas['apple-mobile-web-app-title']);
-    if (data.metas['application-name'] !== 'آکادمی شوراکا') issues.push('application-name درست نیست');
+    if (data.metas['apple-mobile-web-app-title'] !== 'آکادمی یادگیری شرکا') issues.push('عنوان کوتاه iOS درست نیست: ' + data.metas['apple-mobile-web-app-title']);
+    if (data.metas['application-name'] !== 'آکادمی یادگیری شرکا') issues.push('application-name درست نیست');
     if (data.metas['theme-color'] !== '#ffc700') issues.push('theme-color با رنگ تم اصلی یکی نیست: ' + data.metas['theme-color']);
-    if (!/آکادمی شوراکا/.test(data.title)) issues.push('عنوان صفحه نام کوتاه «آکادمی شوراکا» را ندارد: ' + data.title);
+    if (!/آکادمی یادگیری شرکا/.test(data.title) || !/شرکای بیمه بازار/.test(data.title)) issues.push('عنوان صفحه نام «آکادمی یادگیری شرکا | شرکای بیمه بازار» را ندارد: ' + data.title);
+    if ((data.metas['apple-mobile-web-app-title'] || '').indexOf('آکادمی یادگیری شرکا') === -1) issues.push('عنوان کوتاه iOS با نام جدید یکسان نیست');
     if (data.lang !== 'fa' || data.dir !== 'rtl') issues.push('زبان/جهت صفحه فارسی راست‌به‌چپ نیست');
 
     const fav = data.icons.find((i) => i.rel === 'icon');
@@ -1444,7 +1445,8 @@ async function runPwaCheck(browser) {
       let m = null;
       try { m = JSON.parse(parsed.data || '{}'); } catch (e) { parseIssues.push('JSON مانیفست قابل خواندن نیست'); }
       if (m) {
-        if (m.name !== 'آکادمی شوراکا' || m.short_name !== 'آکادمی شوراکا') parseIssues.push('نام/نام کوتاه manifest درست نیست');
+        if (m.name !== 'آکادمی یادگیری شرکا' || m.short_name !== 'آکادمی یادگیری شرکا') parseIssues.push('نام/نام کوتاه manifest درست نیست');
+        if (!/آکادمی یادگیری شرکا/.test(m.description || '') || !/شرکای بیمه بازار/.test(m.description || '')) parseIssues.push('توضیح manifest نام جدید را ندارد');
         if (m.display !== 'standalone') parseIssues.push('display در manifest برابر standalone نیست: ' + m.display);
         if (m.theme_color !== '#ffc700') parseIssues.push('theme_color در manifest درست نیست: ' + m.theme_color);
         if (m.dir !== 'rtl' || m.lang !== 'fa') parseIssues.push('زبان/جهت manifest درست نیست');
@@ -1499,7 +1501,7 @@ async function runGapLearnerFlow(browser) {
       const c = document.querySelector('#homeGaps .gap-card');
       return { text: c.textContent || '', btn: (c.querySelector('[data-action="gap-open"]') || {}).textContent || '' };
     });
-    if (!/معرفی محصولات بیمه‌بازار\.pdf/.test(homeGap.text) || !/بخش/.test(homeGap.text)) lockIssues.push('نام فایل و بخش در کارت خانه نیست');
+    if (!/معرفی محصولات شرکای بیمه بازار\.pdf/.test(homeGap.text) || !/بخش/.test(homeGap.text)) lockIssues.push('نام فایل و بخش در کارت خانه نیست');
     if (!/این بخش را ببین|رفتن به بخش/.test(homeGap.btn)) lockIssues.push('دکمه رفتن به بخش در کارت خانه نیست');
     await snap(page, 'learner', vp, 'gaps-home');
 
@@ -1529,7 +1531,7 @@ async function runGapLearnerFlow(browser) {
     await page.locator('#progressGaps [data-action="gap-open"]').first().click();
     await page.waitForFunction(() => document.querySelector('#gapModal').classList.contains('open'));
     const modalSeedText = await page.locator('#gapModalBody').innerText();
-    if (/معرفی محصولات بیمه‌بازار\.pdf/.test(modalSeedText) === false || /بخش/.test(modalSeedText) === false) openIssues.push('راهنمای بخش نام فایل/بخش را نشان نمی‌دهد');
+    if (/معرفی محصولات شرکای بیمه بازار\.pdf/.test(modalSeedText) === false || /بخش/.test(modalSeedText) === false) openIssues.push('راهنمای بخش نام فایل/بخش را نشان نمی‌دهد');
     if (!/دیده شد/.test(modalSeedText)) openIssues.push('بعد از باز کردن بخش، وضعیت دیده‌شده در راهنما نیست');
     await snap(page, 'learner', vp, 'gaps-open-modal');
     await page.locator('#gapModalCloseBtn').click();
@@ -1576,18 +1578,18 @@ async function runGapLearnerFlow(browser) {
     if (review.gaps !== 3 || review.pending !== 3) reviewIssues.push('برای هر پاسخ غلط کارت «این بخش را ببین» ساخته نشد: ' + review.gaps);
     if (review.sourceCards < 1) reviewIssues.push('کارت سوال دارای منبع با دکمه «این بخش را ببین» نیست');
     if (review.noSourceCards !== 2) reviewIssues.push('پیام روشن «راهنمای بخش موجود نیست» برای سوال بدون منبع کامل نیست: ' + review.noSourceCards);
-    if (!/معرفی محصولات بیمه‌بازار\.pdf/.test(review.body) || !/بخش/.test(review.body)) reviewIssues.push('نام فایل و بخش روی کارت مرور پاسخ نیست');
+    if (!/معرفی محصولات شرکای بیمه بازار\.pdf/.test(review.body) || !/بخش/.test(review.body)) reviewIssues.push('نام فایل و بخش روی کارت مرور پاسخ نیست');
     if (review.retry !== 0) reviewIssues.push('دکمه تلاش دوباره با وجود بخش دیده‌نشده فعال است');
     if (!/برای تلاش دوباره در این درس/.test(review.body)) reviewIssues.push('پیام بسته بودن تلاش دوباره دیده نشد');
     await snap(page, 'learner', vp, 'gaps-quiz-review');
     record('learner', vp, 'gaps-quiz-wrong-answer', reviewIssues);
 
     // باز کردن کارت دارای منبع: وضعیت همان کارت «دیده شد» می‌شود و بخش نمایش داده می‌شود
-    const sourceCard = page.locator('#quizBody .gap-card').filter({ hasText: 'معرفی محصولات بیمه‌بازار.pdf' }).first();
+    const sourceCard = page.locator('#quizBody .gap-card').filter({ hasText: 'معرفی محصولات شرکای بیمه بازار.pdf' }).first();
     await sourceCard.locator('[data-action="gap-open"]').click();
     await page.waitForFunction(() => document.querySelector('#gapModal').classList.contains('open'));
     const sourceModalText = await page.locator('#gapModalBody').innerText();
-    if (!/معرفی محصولات بیمه‌بازار\.pdf/.test(sourceModalText) || !/بخش/.test(sourceModalText)) openIssues.push('راهنمای بخش دارای منبع نام فایل/بخش را نشان نمی‌دهد');
+    if (!/معرفی محصولات شرکای بیمه بازار\.pdf/.test(sourceModalText) || !/بخش/.test(sourceModalText)) openIssues.push('راهنمای بخش دارای منبع نام فایل/بخش را نشان نمی‌دهد');
     if (!/دیده شد/.test(sourceModalText)) openIssues.push('باز کردن بخش دارای منبع وضعیت را دیده‌شده نکرد');
     await snap(page, 'learner', vp, 'gaps-quiz-open-source');
     await page.locator('#gapModalCloseBtn').click();
@@ -2102,7 +2104,7 @@ async function runStage11Checks(browser) {
     });
     const profileIssues = [];
     if (profileInfo.count < 2) profileIssues.push('فهرست درس‌های کارشناس کامل نیست: ' + profileInfo.count);
-    if (!/خوش‌آمدگویی و آشنایی با بیمه‌بازار\.pdf/.test(profileInfo.welcomeText)) profileIssues.push('نام واقعی درس در پیشرفت من نیست');
+    if (!/خوش‌آمدگویی و آشنایی با شرکای بیمه بازار\.pdf/.test(profileInfo.welcomeText)) profileIssues.push('نام واقعی درس در پیشرفت من نیست');
     if (!/تعداد تلاش: ۳/.test(profileInfo.welcomeText)) profileIssues.push('تعداد تلاش درس در پیشرفت من نیست');
     if (!/آخرین وضعیت: قبول/.test(profileInfo.welcomeText)) profileIssues.push('آخرین وضعیت درس در پیشرفت من نیست');
     if (!/بهترین نمره: ۱۰۰٪/.test(profileInfo.welcomeText)) profileIssues.push('بهترین نمره درس در پیشرفت من نیست');
@@ -2604,7 +2606,7 @@ async function runStage13Checks(browser) {
           overflow: document.documentElement.scrollWidth > document.documentElement.clientWidth + 1
         };
       });
-      if (light['--c-brand'].toLowerCase() !== '#ffc700') tokenIssues.push('توکن رنگ برند روشن زرد بیمه‌بازار نیست: ' + light['--c-brand']);
+      if (light['--c-brand'].toLowerCase() !== '#ffc700') tokenIssues.push('توکن رنگ برند روشن زرد شرکای بیمه بازار نیست: ' + light['--c-brand']);
       if (light['--space-2'] !== '16px' || light['--space-3'] !== '24px' || light['--space-1'] !== '8px') tokenIssues.push('مقیاس فاصله‌ها هشتایی نیست: ' + [light['--space-1'], light['--space-2'], light['--space-3']].join(','));
       if (!light['--shadow-sm'] || !light['--shadow-md'] || !light['--r-lg']) tokenIssues.push('توکن سایه یا شعاع تعریف نشده است');
       if (show.shellTracks !== 12) tokenIssues.push('قاب ورود شبکه دوازده‌ستونه نیست: ' + show.shellTracks);
@@ -2792,6 +2794,110 @@ async function runStage13Checks(browser) {
   }
 }
 
+async function runStage14Checks(browser) {
+  const designs = [
+    { name: '360', width: 360, height: 740 },
+    { name: '768', width: 768, height: 1024 },
+    { name: '1280', width: 1280, height: 900 }
+  ];
+  const newAcademy = 'آکادمی یادگیری شرکا';
+  const newOrg = 'شرکای بیمه بازار';
+  const internalSheet = 'داده‌های آکادمی شوراکا';
+  const hasOldOrg = (s) => /بیمه‌بازار/.test(String(s || '').split(newOrg).join('')) || /بیمه بازار/.test(String(s || '').split(newOrg).join(''));
+  for (const vp of designs) {
+    const context = await browser.newContext({
+      viewport: { width: vp.width, height: vp.height },
+      deviceScaleFactor: 1,
+      reducedMotion: 'no-preference',
+      locale: 'fa-IR'
+    });
+    await context.addInitScript(() => {
+      try { localStorage.setItem('academy-theme', 'light'); localStorage.removeItem('academy-sidebar'); } catch (e) { /* بی‌اهمیت */ }
+    });
+    await context.route('https://fonts.googleapis.com/**', (route) =>
+      route.fulfill({ status: 200, contentType: 'text/css', body: '' }));
+    await context.route('https://fonts.gstatic.com/**', (route) => route.abort());
+    const page = await context.newPage();
+    page.setDefaultTimeout(30000);
+    const errors = [];
+    page.on('console', (m) => { if (m.type() === 'error') errors.push('خطای کنسول: ' + m.text()); });
+    page.on('pageerror', (e) => errors.push('خطای اسکریپت: ' + e.message));
+    const brandIssues = [];
+    const docxIssues = [];
+    try {
+      await page.goto(PREVIEW_URL, { waitUntil: 'load' });
+      await page.waitForSelector('#loginForm', { state: 'visible', timeout: 20000 });
+      await page.waitForTimeout(150);
+      await snap(page, 'stage14', vp, 'login');
+      const login = await page.evaluate(() => {
+        const txt = (sel) => { const el = document.querySelector(sel); return el ? String(el.textContent || '') : ''; };
+        return {
+          title: document.title,
+          showcase: txt('.login-showcase'),
+          brand: txt('.login-brand'),
+          foot: txt('.ls-foot'),
+          screen: txt('#loginScreen')
+        };
+      });
+      if (login.title !== newAcademy + ' | ' + newOrg) brandIssues.push('عنوان صفحه ورود جدید نیست: ' + login.title);
+      if (login.showcase.indexOf(newAcademy) === -1 || login.showcase.indexOf(newOrg) === -1) brandIssues.push('پنل برند صفحه ورود نام‌های جدید را ندارد');
+      if (login.foot.trim() !== newAcademy + ' · ' + newOrg) brandIssues.push('فوتر صفحه ورود یکدست نیست: ' + login.foot.trim());
+      if (login.brand.indexOf(newAcademy) === -1 || login.brand.indexOf(newOrg) === -1) brandIssues.push('برند کارت ورود نام‌های جدید را ندارد');
+      if (hasOldOrg(login.screen)) brandIssues.push('نام قدیمی بیمه‌بازار در صفحه ورود دیده می‌شود');
+      if (login.screen.indexOf('آکادمی شوراکا') !== -1) brandIssues.push('نام قدیمی آکادمی شوراکا در صفحه ورود دیده می‌شود');
+
+      await loginAs(page, 'hadi', 'Admin@123');
+      const home = await page.evaluate((sheetName) => {
+        const txt = (sel) => { const el = document.querySelector(sel); return el ? String(el.textContent || '') : ''; };
+        const body = String(document.body.innerText || '').split(sheetName).join('');
+        const side = txt('#appSidebar .brand');
+        const sub = txt('#pageSub');
+        const foot = txt('.ls-foot');
+        return { title: document.title, side, sub, foot, body };
+      }, internalSheet);
+      if (home.title !== newAcademy + ' | ' + newOrg) brandIssues.push('عنوان صفحه بعد از ورود جدید نیست: ' + home.title);
+      if (home.side.indexOf(newAcademy) === -1 || home.side.indexOf(newOrg) === -1) brandIssues.push('برند سایدبار نام‌های جدید را ندارد: ' + home.side.replace(/\s+/g, ' ').trim());
+      if (home.sub.indexOf(newAcademy) === -1) brandIssues.push('زیرعنوان خانه نام جدید را ندارد: ' + home.sub);
+      if (home.foot.trim() !== newAcademy + ' · ' + newOrg) brandIssues.push('فوتر برند صفحه با صفحه ورود یکدست نیست');
+      if (hasOldOrg(home.body)) brandIssues.push('نام قدیمی بیمه‌بازار در صفحه خانه دیده می‌شود');
+      if (home.body.indexOf('آکادمی شوراکا') !== -1) brandIssues.push('نام قدیمی آکادمی شوراکا در صفحه خانه دیده می‌شود');
+      await snap(page, 'stage14', vp, 'home');
+
+      if (vp.width === 1280) {
+        // docx در شبیه‌ساز پیش‌نمایش (فایل نمونه راهنمای ورود به حساب کاربری.docx در داده نمونه هست)
+        const docx = await page.evaluate(async () => {
+          const enq = await callServer('enqueueQuestionJob', { itemId: 'i-acc-doc', count: 1 });
+          const jobId = enq && enq.job ? enq.job.jobId : '';
+          let last = null;
+          for (let i = 0; i < 20; i++) {
+            last = await callServer('runAiQueueNow');
+            if (last && (last.jobId === jobId || last.processed === false)) break;
+          }
+          const data = await callServer('getAiData');
+          const list = data && data.queue && data.queue.items ? data.queue.items : [];
+          const job = list.find((x) => x.jobId === jobId) || null;
+          return { jobId, enq: enq && enq.ok !== false, last, job };
+        });
+        if (!docx.jobId) docxIssues.push('ساخت کار docx در شبیه‌ساز ممکن نشد');
+        else if (!docx.job) docxIssues.push('کار docx در صف پیدا نشد');
+        else {
+          if (docx.job.itemName !== 'راهنمای ورود به حساب کاربری.docx') docxIssues.push('نام فایل docx در کار درست نیست: ' + docx.job.itemName);
+          if (docx.job.status !== 'ready') docxIssues.push('کار docx آماده نشد؛ وضعیت: ' + docx.job.status + ' — ' + (docx.job.error || ''));
+          if (docx.job.error) docxIssues.push('خطای کار docx: ' + docx.job.error);
+          if (!(Number(docx.job.resultCount) >= 1)) docxIssues.push('برای docx سوالی ساخته نشد: ' + docx.job.resultCount);
+        }
+        await snap(page, 'stage14', vp, 'docx-job');
+      }
+    } catch (e) {
+      brandIssues.push('سناریوی مرحله ۱۴ کامل نشد: ' + String(e && e.message || e).split('\n')[0]);
+    }
+    brandIssues.push(...errors);
+    record('stage14', vp, 'brand-names-login-sidebar-footer', brandIssues);
+    if (vp.width === 1280) record('stage14', vp, 'docx-mock-generate', docxIssues);
+    await context.close();
+  }
+}
+
 const browser = await chromium.launch();
 try {
   for (const vp of VIEWPORTS) {
@@ -2814,6 +2920,7 @@ try {
   await runStage11Checks(browser);
   await runStage12Checks(browser);
   await runStage13Checks(browser);
+  await runStage14Checks(browser);
   await runPerfBudget(browser);
 } finally {
   await browser.close();

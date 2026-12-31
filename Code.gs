@@ -1,5 +1,5 @@
 /*******************************************************
- * آکادمی یادگیری بیمه‌بازار | هسته سرور
+ * آکادمی یادگیری شرکا | هسته سرور
  *
  * فایل‌های سرور: Code.gs (هسته و راه‌اندازی) ، Auth.gs (احراز هویت) ، Learning.gs (آزمون، مسیر، پیشرفت) ،
  * AdminServer.gs (مدیریت و گزارش) ، Users.gs (پنل کاربران) ، Ai.gs (Gemini) ، Questions.gs (صف و تأیید سوال‌ها)
@@ -365,7 +365,7 @@ function withLock_(fn) {
 /* ---------------- نقطه ورود ---------------- */
 
 function doGet() {
-  const title = 'آکادمی یادگیری | بیمه‌بازار';
+  const title = 'آکادمی یادگیری شرکا | شرکای بیمه بازار';
   let state = null;
   try {
     state = diagnoseSetup_();
@@ -448,7 +448,7 @@ function academyPageShell_(title, bodyHtml) {
     'details{margin-top:14px;font-size:12px;color:#6b7590}summary{cursor:pointer}' +
     'pre{white-space:pre-wrap;word-break:break-word;background:#f7f8fd;border:1px solid #e2e7f2;border-radius:10px;padding:10px;direction:ltr;text-align:left;font-size:12px}' +
     '</style></head><body><div class="wrap"><div class="card">' +
-    '<div class="brand"><span class="mark">✦</span><div><strong>آکادمی شوراکا</strong><small>بیمه‌بازار</small></div></div>' +
+    '<div class="brand"><span class="mark">✦</span><div><strong>آکادمی یادگیری شرکا</strong><small>شرکای بیمه بازار</small></div></div>' +
     bodyHtml + '<noscript><p class="note">برای تلاش دوباره، صفحه را در مرورگر خود باز کنید.</p></noscript>' +
     '</div></div><script>(function(){var b=document.getElementById("retryBtn");if(b)b.addEventListener("click",function(){location.reload();});})();</script></body></html>';
 }
@@ -470,7 +470,7 @@ function renderSetupPage_(state) {
     '<div class="actions"><button type="button" class="primary" id="retryBtn">تلاش دوباره</button>' +
     (state.spreadsheetUrl ? '<a class="btn soft" href="' + escapeHtml_(state.spreadsheetUrl) + '" target="_blank" rel="noopener">باز کردن شیت داده‌ها</a>' : '') + '</div>' +
     '<p class="note">پس از راه‌اندازی، ورود با مقدار ADMIN_USERNAME و ADMIN_PASSWORD انجام می‌شود. اگر این دو مقدار در Script Properties نبوده باشند، setupAcademy کاربر <code>admin</code> و یک پسورد موقت می‌سازد و در خروجی اجرا نشان می‌دهد.</p>';
-  return academyPageShell_('راه‌اندازی آکادمی شوراکا', body);
+  return academyPageShell_('راه‌اندازی آکادمی یادگیری شرکا', body);
 }
 
 function renderErrorPage_(error) {
@@ -485,7 +485,7 @@ function renderErrorPage_(error) {
     '</ol>' +
     '<div class="actions"><button type="button" class="primary" id="retryBtn">تلاش دوباره</button></div>' +
     (detail ? '<details><summary>جزئیات فنی خطا</summary><pre>' + escapeHtml_(detail) + '</pre></details>' : '');
-  return academyPageShell_('خطا در باز کردن آکادمی شوراکا', body);
+  return academyPageShell_('خطا در باز کردن آکادمی یادگیری شرکا', body);
 }
 
 function diagnoseSetup_() {
