@@ -1,5 +1,5 @@
 /*******************************************************
- * آکادمی یادگیری بیمه‌بازار | هوش مصنوعی (Gemini)
+ * آکادمی یادگیری شرکا | هوش مصنوعی (Gemini)
  *
  * کلید Gemini فقط در Script Properties با نام GEMINI_API_KEY نگه داشته می‌شود.
  * کلید هیچ‌وقت در کد، شیت، خروجی توابع یا پیام خطا نوشته نمی‌شود.
@@ -23,6 +23,7 @@ const AI_SUBTITLE_EXTS = ['vtt', 'srt', 'txt', 'md'];
 const AI_TEXT_MIMES = ['text/plain', 'text/markdown', 'text/x-markdown', 'text/vtt', 'application/x-subrip'];
 const AI_GOOGLE_DOC_MIME = 'application/vnd.google-apps.document';
 const AI_GOOGLE_SHORTCUT_MIME = 'application/vnd.google-apps.shortcut';
+const AI_DOCX_MIME = 'application/vnd.openxmlformats-officedocument.wordprocessingml.document';
 
 function aiError_(message, kind) {
   const err = new Error(message);
@@ -570,6 +571,103 @@ function readPdfText_(file, name) {
   }
 }
 
+/* ---------------- خواندن فایل Word (docx) ---------------- */
+
+/* رمزگشایی موجودیت‌های XML در متن docx (مثل &amp; و &lt; و ارجاع‌های عددی). */
+function decodeXmlEntities_(text) {
+  return String(text === null || text === undefined ? '' : text)
+    .replace(/&#x([0-9a-fA-F]+);/g, function (_, h) { try { return String.fromCodePoint(parseInt(h, 16)); } catch (e) { return ''; } })
+    .replace(/&#(\d+);/g, function (_, d) { try { return String.fromCodePoint(parseInt(d, 10)); } catch (e) { return ''; } })
+    .replace(/&lt;/g, '<').replace(/&gt;/g, '>')
+    .replace(/&quot;/g, '"').replace(/&apos;/g, "'")
+    .replace(/&amp;/g, '&');
+}
+
+/*
+ * متن اصلی word/document.xml را به متن ساده تبدیل می‌کند.
+ * پاراگراف‌ها، سلول‌های جدول، تب و شکست خط حفظ می‌شوند؛ متن جایگزین (mc:Fallback)،
+ * متن حذف‌شده (w:delText) و کدهای میدانی (w:instrText) نادیده گرفته می‌شوند.
+ */
+function docxXmlToPlainText_(xml) {
+  let s = String(xml === null || xml === undefined ? '' : xml);
+  s = s.replace(/<!--[\s\S]*?-->/g, ' ');
+  s = s.replace(/<mc:Fallback\b[^>]*>[\s\S]*?<\/mc:Fallback>/gi, ' ');
+  s = s.replace(/<w:delText\b[^>]*>[\s\S]*?<\/w:delText>/gi, '');
+  s = s.replace(/<w:instrText\b[^>]*>[\s\S]*?<\/w:instrText>/gi, '');
+  s = s.replace(/<w:tab\b[^>]*\/>/gi, '\u0001');
+  s = s.replace(/<w:(?:br|cr)\b[^>]*\/>/gi, '\u0002');
+  s = s.replace(/<w:noBreakHyphen\b[^>]*\/>/gi, '-');
+  s = s.replace(/<\/w:tc>/gi, '\u0001');
+  s = s.replace(/<\/w:(?:tr|p)>/gi, '\u0002');
+  s = s.replace(/<w:t(?:\s[^>]*)?>([\s\S]*?)<\/w:t>/gi, '$1');
+  s = s.replace(/<[^>]+>/g, '');
+  s = s.replace(/\u0001/g, '\t').replace(/\u0002/g, '\n');
+  return decodeXmlEntities_(s);
+}
+
+/* خواندن مستقیم docx با باز کردن بسته ZIP و استخراج متن؛ به Drive API نیاز ندارد. */
+function readDocxDirect_(file) {
+  if (typeof Utilities === 'undefined' || !Utilities || typeof Utilities.unzip !== 'function') {
+    throw new Error('Utilities.unzip در این محیط در دسترس نیست');
+  }
+  const entries = Utilities.unzip(file.getBlob()) || [];
+  let docEntry = null;
+  for (let i = 0; i < entries.length; i++) {
+    const e = entries[i];
+    let entryName = '';
+    try { entryName = typeof e.getName === 'function' ? String(e.getName() || '') : String(e.name || ''); } catch (err) { entryName = ''; }
+    if (entryName.replace(/^\/+/, '').toLowerCase() === 'word/document.xml') { docEntry = e; break; }
+  }
+  if (!docEntry) throw new Error('word/document.xml در بسته docx پیدا نشد');
+  const xml = typeof docEntry.getDataAsString === 'function' ? String(docEntry.getDataAsString() || '') : '';
+  if (!xml) throw new Error('محتوای word/document.xml خالی است');
+  return docxXmlToPlainText_(xml);
+}
+
+/*
+ * خواندن متن docx: اول استخراج مستقیم از ZIP (بدون نیاز به سرویس پیشرفته).
+ * اگر استخراج مستقیم ناموفق بود و Drive API فعال باشد، فایل موقتاً به Google Doc تبدیل
+ * و متن آن خوانده می‌شود؛ سند موقت همیشه در finally حذف می‌شود.
+ * اگر Drive API فعال نباشد، پیام روشن درباره docx سالم یا تبدیل دستی به Google Doc داده می‌شود.
+ */
+function readDocxText_(file, name) {
+  let directRead = false;
+  let directText = '';
+  try {
+    directText = readDocxDirect_(file);
+    directRead = true;
+  } catch (e) {
+    logServerError_('readDocxText_ direct', e);
+  }
+  if (directRead) return directText;
+
+  const canCopy = typeof Drive !== 'undefined' && Drive && Drive.Files && typeof Drive.Files.copy === 'function';
+  if (canCopy) {
+    let tempId = '';
+    try {
+      const copy = Drive.Files.copy(
+        { title: 'ai-temp-' + file.getId() + '-' + Date.now(), mimeType: AI_GOOGLE_DOC_MIME },
+        file.getId(),
+        { convert: true, fields: 'id' }
+      );
+      tempId = copy && copy.id ? String(copy.id) : '';
+      if (!tempId) throw new Error('temporary document was not created');
+      const doc = DocumentApp.openById(tempId);
+      const body = doc.getBody();
+      return body ? body.getText() : '';
+    } catch (e) {
+      logServerError_('readDocxText_', e);
+      throw aiError_('فایل Word «' + name + '» خوانده نشد یا دسترسی به آن وجود ندارد. مطمئن شوید فایل یک docx سالم است و حساب اجرای برنامه به آن دسترسی دارد؛ یا فایل را در Google Docs باز کنید و به‌صورت Google Doc ذخیره کنید.', 'content');
+    } finally {
+      if (tempId) {
+        try { DriveApp.getFileById(tempId).setTrashed(true); } catch (e2) { /* پاک‌سازی سند موقت نباید کار را خراب کند */ }
+      }
+    }
+  }
+
+  throw aiError_('خواندن فایل Word «' + name + '» ممکن نشد. مطمئن شوید فایل یک docx سالم است و با Microsoft Word یا Google Docs باز می‌شود. اگر باز هم خوانده نشد، در Apps Script سرویس پیشرفته Drive API را فعال کنید تا تبدیل موقت به Google Doc انجام شود، یا فایل را به Google Doc تبدیل کنید.', 'content');
+}
+
 function findVideoSubtitle_(file, name) {
   const base = lessonBaseName_(name).toLowerCase();
   if (!base) return null;
@@ -630,6 +728,11 @@ function extractLessonContent_(itemId) {
   if (mime === AI_GOOGLE_DOC_MIME) {
     rawText = readGoogleDocText_(id, name);
     kind = 'doc';
+  } else if (mime === AI_DOCX_MIME || ext === 'docx') {
+    rawText = readDocxText_(file, name);
+    kind = 'docx';
+  } else if (mime === 'application/msword' || ext === 'doc') {
+    throw aiError_('فایل Word قدیمی («' + name + '» با پسوند .doc) پشتیبانی نمی‌شود. فایل را در Word با پسوند .docx ذخیره کنید یا آن را به Google Doc تبدیل کنید.', 'content');
   } else if (mime === 'application/pdf' || ext === 'pdf') {
     rawText = readPdfText_(file, name);
     kind = 'pdf';
@@ -648,13 +751,16 @@ function extractLessonContent_(itemId) {
   } else if (mime === AI_GOOGLE_SHORTCUT_MIME) {
     throw aiError_('این مورد یک لینک میانبر است و محتوایش خوانده نشد. فایل اصلی را در پوشه تیم بگذارید یا دسترسی حساب اجرای برنامه به فایل مقصد را بررسی کنید.', 'content');
   } else {
-    throw aiError_('این نوع فایل برای ساخت سوال پشتیبانی نمی‌شود. فایل PDF، Google Doc، متن (txt یا md) یا ویدیو با زیرنویس انتخاب کنید.', 'content');
+    throw aiError_('این نوع فایل برای ساخت سوال پشتیبانی نمی‌شود. فایل PDF، Google Doc، Word (docx)، متن (txt یا md) یا ویدیو با زیرنویس انتخاب کنید.', 'content');
   }
 
   let text = cleanLessonText_(rawText);
   if (!text || text.length < 20) {
     if (kind === 'pdf') {
       throw aiError_('متن قابل خواندن در PDF «' + name + '» پیدا نشد. احتمالاً PDF اسکن‌شده یا تصویری است. آن را به Google Doc تبدیل کنید یا متن درس را به‌صورت فایل متنی بگذارید.', 'content');
+    }
+    if (kind === 'docx') {
+      throw aiError_('متن قابل خواندن در فایل Word «' + name + '» پیدا نشد. مطمئن شوید فایل docx متن آموزشی دارد یا آن را به Google Doc تبدیل کنید.', 'content');
     }
     if (kind === 'subtitle') {
       throw aiError_('متن زیرنویس ویدیو «' + name + '» خالی یا خیلی کوتاه است. زیرنویس «' + subtitleName + '» را بررسی کنید.', 'content');
