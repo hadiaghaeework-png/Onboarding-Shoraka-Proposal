@@ -667,6 +667,42 @@ function learnerStatusPill(l) {
   return '<span class="pill ' + cls + '">' + label + '</span>';
 }
 
+/* دکمه‌های جدا «شروع/مرور درس» و «آزمون» برای هر درس در مسیر یادگیری و پروفایل. */
+function lessonActionsHtml(itemId, title, hasQuiz, done, quiz) {
+  var safeTitle = title || 'درس';
+  var lessonLabel = done ? 'مرور درس' : 'شروع درس';
+  var lessonBtn = '<button type="button" class="btn btn-soft btn-sm" data-action="open-item" data-id="' + esc(itemId) + '" aria-label="' + esc(lessonLabel + ' ' + safeTitle) + '">' + ico('play', 'ico-sm') + esc(lessonLabel) + '</button>';
+  var quizBtn = '';
+  var quizStatus = '';
+  if (hasQuiz) {
+    var q = quiz || {};
+    var attempts = Number(q.attempts) || 0;
+    var passed = !!q.passed;
+    var score = Number(q.bestScore) || 0;
+    var maxAttempts = Number(q.maxAttempts) || 0;
+    var quizLabel = (attempts || passed) ? 'آزمون دوباره' : 'شروع آزمون';
+    var stateLabel = passed ? 'قبول' : (attempts ? 'در انتظار قبولی' : 'شروع‌نشده');
+    var pillCls = passed ? 'ok' : (attempts ? 'warn' : '');
+    var remaining = maxAttempts > 0 ? faNum(Math.max(0, maxAttempts - attempts)) : 'نامحدود';
+    quizBtn = '<button type="button" class="btn btn-primary btn-sm" data-action="start-quiz" data-id="' + esc(itemId) + '" aria-label="' + esc(quizLabel + ' ' + safeTitle) + '">' + ico('quiz', 'ico-sm') + esc(quizLabel) + '</button>';
+    quizStatus = '<span class="path-quiz-status"><span class="pill ' + pillCls + '">' + stateLabel + '</span>' +
+      '<small>نمره: ' + (attempts ? faPct(score) : '—') + '</small>' +
+      '<small>تلاش‌های باقی‌مانده: ' + remaining + '</small></span>';
+  }
+  return '<div class="path-actions" role="group" aria-label="' + esc('اقدام‌های درس ' + safeTitle) + '">' + lessonBtn + quizBtn + quizStatus + '</div>';
+}
+
+function pathStepHtml(p, quiz, index) {
+  var done = p.status === 'done';
+  var cls = done ? ' done' : (p.status === 'progress' ? ' progress' : '');
+  var badge = done ? '<span class="pill ok">انجام‌شده</span>'
+    : (p.status === 'progress' ? '<span class="pill warn">در حال یادگیری</span>' : (p.required ? '<span class="pill brand">اجباری</span>' : '<span class="pill">اختیاری</span>'));
+  var q = p.hasQuiz ? (quiz || { attempts: 0, bestScore: 0, passed: !!p.passed, maxAttempts: 0 }) : null;
+  return '<div class="path-step' + cls + '"><span class="num">' + (done ? ico('check', 'ico-sm') : faNum(index + 1)) + '</span>' +
+    '<div class="p-info"><strong>' + esc(p.title) + '</strong><small>' + esc(p.teamName) + ' • ' + badge + '</small></div>' +
+    lessonActionsHtml(p.itemId, p.title, p.hasQuiz, done, q) + '</div>';
+}
+
 /* وضعیت درس‌ها و تلاش‌های خود کارشناس؛ مستقل از بسته تنبل مدیریت رندر می‌شود. */
 function renderLearnerProfile(data) {
   var el = $('myProfileBody');
@@ -683,9 +719,8 @@ function renderLearnerProfile(data) {
     var lastTxt = l.attemptsCount
       ? ('آخرین تلاش: ' + faPct(l.lastScore) + ' • ' + (l.lastPassed ? 'قبول' : 'رد') + (l.lastAttemptAt ? ' • ' + faDateTime(l.lastAttemptAt) : ''))
       : 'هنوز تلاشی ثبت نشده است';
-    var btn = l.hasQuiz
-      ? '<button type="button" class="btn btn-primary btn-sm" data-action="start-quiz" data-id="' + esc(l.itemId) + '">' + (l.attemptsCount ? 'تلاش دوباره' : 'شروع آزمون') + '</button>'
-      : '<button type="button" class="btn btn-soft btn-sm" data-action="open-item" data-id="' + esc(l.itemId) + '">مشاهده درس</button>';
+    var done = l.status === 'passed' || l.status === 'viewed' || (l.hasQuiz && l.passed) || (!l.hasQuiz && l.viewed);
+    var btn = lessonActionsHtml(l.itemId, l.title, l.hasQuiz, done, { attempts: l.attemptsCount || 0, bestScore: l.bestScore || 0, passed: !!l.passed, maxAttempts: l.maxAttempts || 0 });
     return '<div class="learner-lesson" data-lesson-id="' + esc(l.itemId) + '">' +
       '<div class="profile-lesson-top"><strong>' + esc(l.title) + '</strong>' + learnerStatusPill(l) + '</div>' +
       '<div class="user-meta"><span>تیم ' + esc(l.teamName) + '</span><span>تعداد تلاش: ' + faNum(l.attemptsCount || 0) + '</span>' +
@@ -709,14 +744,12 @@ function renderProgress(data) {
 
   $('pathList').innerHTML = data.path.length
     ? data.path.map(function (p, i) {
-        var cls = p.status === 'done' ? ' done' : (p.status === 'progress' ? ' progress' : '');
-        var badge = p.status === 'done' ? '<span class="pill ok">انجام‌شده</span>'
-          : (p.status === 'progress' ? '<span class="pill warn">در حال یادگیری</span>' : (p.required ? '<span class="pill brand">اجباری</span>' : '<span class="pill">اختیاری</span>'));
-        var btn = p.status === 'done' ? '' : (p.hasQuiz
-          ? '<button type="button" class="btn btn-primary btn-sm" data-action="start-quiz" data-id="' + esc(p.itemId) + '">شروع آزمون</button>'
-          : '<button type="button" class="btn btn-soft btn-sm" data-action="open-item" data-id="' + esc(p.itemId) + '">مشاهده ' + ico('play', 'ico-sm') + '</button>');
-        return '<div class="path-step' + cls + '"><span class="num">' + (p.status === 'done' ? ico('check', 'ico-sm') : faNum(i + 1)) + '</span>' +
-          '<div class="p-info"><strong>' + esc(p.title) + '</strong><small>' + esc(p.teamName) + ' • ' + badge + '</small></div>' + btn + '</div>';
+        var quiz = null;
+        if (p.hasQuiz) {
+          var qs = data.quizzes || [];
+          for (var qi = 0; qi < qs.length; qi++) if (qs[qi].itemId === p.itemId) { quiz = qs[qi]; break; }
+        }
+        return pathStepHtml(p, quiz, i);
       }).join('')
     : emptyState('spark', 'هنوز مسیری ندارید', 'مدیر تیم می‌تواند برای شما مسیر یادگیری تعریف کند.');
 
