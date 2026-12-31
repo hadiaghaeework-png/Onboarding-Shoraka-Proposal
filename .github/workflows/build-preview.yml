@@ -3,6 +3,7 @@
 # 500-user performance check timeout raised for CI stability.
 # Stage 13: design tokens, 12-column grid, contrast, responsive layout.
 # Stage 13 layout fix verification rerun.
+# Stage 13 final yellow brand logo verification.
 name: Build preview
 
 on:
