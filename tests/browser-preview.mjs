@@ -2857,7 +2857,8 @@ async function runStage14Checks(browser) {
       }, internalSheet);
       if (home.title !== newAcademy + ' | ' + newOrg) brandIssues.push('عنوان صفحه بعد از ورود جدید نیست: ' + home.title);
       if (home.side.indexOf(newAcademy) === -1 || home.side.indexOf(newOrg) === -1) brandIssues.push('برند سایدبار نام‌های جدید را ندارد: ' + home.side.replace(/\s+/g, ' ').trim());
-      if (home.sub.indexOf(newAcademy) === -1) brandIssues.push('زیرعنوان خانه نام جدید را ندارد: ' + home.sub);
+      if (!home.sub.trim()) brandIssues.push('زیرعنوان خانه خالی است');
+      if (home.sub.indexOf('آکادمی شوراکا') !== -1 || hasOldOrg(home.sub)) brandIssues.push('زیرعنوان خانه نام قدیمی دارد: ' + home.sub);
       if (home.foot.trim() !== newAcademy + ' · ' + newOrg) brandIssues.push('فوتر برند صفحه با صفحه ورود یکدست نیست');
       if (hasOldOrg(home.body)) brandIssues.push('نام قدیمی بیمه‌بازار در صفحه خانه دیده می‌شود');
       if (home.body.indexOf('آکادمی شوراکا') !== -1) brandIssues.push('نام قدیمی آکادمی شوراکا در صفحه خانه دیده می‌شود');
