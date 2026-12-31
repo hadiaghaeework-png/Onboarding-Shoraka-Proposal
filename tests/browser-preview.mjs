@@ -199,7 +199,7 @@ function auditPage() {
 
   // یکدستی پالت هدر و کارت بالای صفحه با رنگ اصلی تم (بدون فیروزه‌ای/سبزآبی قبلی)
   const oldPaletteRe = /rgb\((?:20,\s*184,\s*212|15,\s*169,\s*201|11,\s*111,\s*140|15,\s*181,\s*166)\)/;
-  const brandPrimary = 'rgb(91, 75, 255)';
+  const brandPrimary = 'rgb(255, 199, 0)';
   document.querySelectorAll('.hero-card, .brand-mark, .me-card .avatar, .tu-avatar').forEach((el) => {
     if (!visible(el)) return;
     const bg = getComputedStyle(el).backgroundImage;
@@ -212,7 +212,7 @@ function auditPage() {
   });
   if (statIconColors.size > 1) issues.push('آیکون کارت‌های آماری رنگ‌های ناهمگون دارند: ' + Array.from(statIconColors).join(' | '));
 
-  // چیدمان: عرض محدود و وسط‌چین، هم‌ترازی هدر با محتوا و ستون‌بندی پنل‌ها
+  // چیدمان: عرض محدود و وسط‌چین، هم‌ترازی هدر با محتوا و ستون‌بندی پنل‌ها روی شبکه ۱۲ ستونه
   const gridCols = (sel) => {
     const el = document.querySelector(sel);
     if (!el || !visible(el)) return 0;
@@ -225,20 +225,39 @@ function auditPage() {
     if (!gt || gt === 'none') return 0;
     return gt.trim().split(/\s+/).length;
   };
+  const firstRowCount = (sel) => {
+    const el = document.querySelector(sel);
+    if (!el || !visible(el)) return 0;
+    const kids = Array.from(el.children).filter(visible);
+    if (!kids.length) return 0;
+    const top = Math.round(kids[0].getBoundingClientRect().top);
+    return kids.filter((k) => Math.abs(k.getBoundingClientRect().top - top) < 2).length;
+  };
   if (vw >= 960) {
     document.querySelectorAll('.two-col, .admin-layout').forEach((el) => {
       if (!visible(el)) return;
       const n = visibleCols(el);
-      if (n !== 2) issues.push(`چیدمان ${describe(el)} در دسکتاپ دوستونه نیست (${n} ستون)`);
+      if (n !== 12) issues.push(`چیدمان ${describe(el)} در دسکتاپ دوازده‌ستونه نیست (${n} ستون)`);
+      const kids = Array.from(el.children).filter(visible);
+      if (kids.length === 2) {
+        const w1 = kids[0].getBoundingClientRect().width;
+        const w2 = kids[1].getBoundingClientRect().width;
+        if (el.classList.contains('two-col') && !(w1 > w2 + 20)) issues.push(`دو ستون ${describe(el)} نسبت ۷ به ۵ ندارد (${Math.round(w1)} / ${Math.round(w2)})`);
+        if (el.classList.contains('admin-layout') && Math.abs(w1 - w2) > 3) issues.push(`دو ستون ${describe(el)} هم‌عرض نیستند (${Math.round(w1)} / ${Math.round(w2)})`);
+      }
     });
     const itemN = gridCols('#items');
-    if (itemN && itemN !== 3) issues.push(`شبکه محتوا در دسکتاپ سه‌ستونه نیست (${itemN} ستون)`);
+    if (itemN && itemN !== 12) issues.push(`شبکه محتوا در دسکتاپ دوازده‌ستونه نیست (${itemN} ستون)`);
+    if (itemN && firstRowCount('#items') !== 3) issues.push(`شبکه محتوا در دسکتاپ سه کارت در ردیف اول ندارد (${firstRowCount('#items')})`);
     const teamN = gridCols('#homeTeams') || gridCols('#libraryTeams');
-    if (teamN && teamN !== 3) issues.push(`شبکه تیم‌ها در دسکتاپ سه‌ستونه نیست (${teamN} ستون)`);
+    if (teamN && teamN !== 12) issues.push(`شبکه تیم‌ها در دسکتاپ دوازده‌ستونه نیست (${teamN} ستون)`);
+    const teamSel = (() => { const el = document.querySelector('#homeTeams'); return el && visible(el) && el.children.length ? '#homeTeams' : '#libraryTeams'; })();
+    if (firstRowCount(teamSel) && firstRowCount(teamSel) !== 3) issues.push(`شبکه تیم‌ها در دسکتاپ سه کارت در ردیف اول ندارد (${firstRowCount(teamSel)})`);
     const statN = gridCols('#homeStats') || gridCols('#progressSummary') || gridCols('.report-stats');
-    if (statN && statN < 4) issues.push(`کارت‌های آماری در دسکتاپ چهارستونه نیستند (${statN} ستون)`);
+    if (statN && statN !== 12) issues.push(`کارت‌های آماری در دسکتاپ دوازده‌ستونه نیستند (${statN} ستون)`);
     const expN = gridCols('.report-team-card .expert-list');
-    if (expN && expN !== 2) issues.push(`فهرست کارشناسان گزارش در دسکتاپ دوستونه نیست (${expN} ستون)`);
+    if (expN && expN !== 12) issues.push(`فهرست کارشناسان گزارش در دسکتاپ دوازده‌ستونه نیست (${expN} ستون)`);
+    if (expN && firstRowCount('.report-team-card .expert-list') !== 2) issues.push(`فهرست کارشناسان گزارش در دسکتاپ دو کارت در ردیف اول ندارد (${firstRowCount('.report-team-card .expert-list')})`);
     const main = document.querySelector('main');
     if (main && visible(main)) {
       const mr = main.getBoundingClientRect();
@@ -261,11 +280,21 @@ function auditPage() {
     }
   } else if (vw >= 640) {
     const itemN = gridCols('#items');
-    if (itemN && itemN !== 2) issues.push(`شبکه محتوا در تبلت دوستونه نیست (${itemN} ستون)`);
+    if (itemN && itemN !== 12) issues.push(`شبکه محتوا در تبلت دوازده‌ستونه نیست (${itemN} ستون)`);
+    if (itemN && firstRowCount('#items') !== 2) issues.push(`شبکه محتوا در تبلت دو کارت در ردیف اول ندارد (${firstRowCount('#items')})`);
     const teamN = gridCols('#homeTeams') || gridCols('#libraryTeams');
-    if (teamN && teamN !== 3) issues.push(`شبکه تیم‌ها در تبلت سه‌ستونه نیست (${teamN} ستون)`);
+    if (teamN && teamN !== 12) issues.push(`شبکه تیم‌ها در تبلت دوازده‌ستونه نیست (${teamN} ستون)`);
+    const teamSelT = (() => { const el = document.querySelector('#homeTeams'); return el && visible(el) && el.children.length ? '#homeTeams' : '#libraryTeams'; })();
+    if (firstRowCount(teamSelT) && firstRowCount(teamSelT) !== 3) issues.push(`شبکه تیم‌ها در تبلت سه کارت در ردیف اول ندارد (${firstRowCount(teamSelT)})`);
     const statN = gridCols('#homeStats') || gridCols('#progressSummary') || gridCols('.report-stats');
-    if (statN && statN !== 4) issues.push(`کارت‌های آماری در تبلت چهارستونه نیستند (${statN} ستون)`);
+    if (statN && statN !== 12) issues.push(`کارت‌های آماری در تبلت دوازده‌ستونه نیستند (${statN} ستون)`);
+    const statSelT = (() => { const el = document.querySelector('#homeStats'); return el && visible(el) && el.children.length ? '#homeStats' : (visible(document.querySelector('#progressSummary')) ? '#progressSummary' : '.report-stats'); })();
+    if (firstRowCount(statSelT) && firstRowCount(statSelT) !== 4) issues.push(`کارت‌های آماری در تبلت چهار کارت در ردیف اول ندارند (${firstRowCount(statSelT)})`);
+  } else {
+    const viewEl = Array.from(document.querySelectorAll('.view')).find(visible);
+    if (viewEl && visibleCols(viewEl) !== 12) issues.push(`نمای اصلی در موبایل دوازده‌ستونه نیست (${visibleCols(viewEl)} ستون)`);
+    const statGrid = document.querySelector('.stat-grid');
+    if (statGrid && visible(statGrid) && visibleCols(statGrid) !== 12) issues.push(`کارت‌های آماری در موبایل دوازده‌ستونه نیستند (${visibleCols(statGrid)} ستون)`);
   }
 
   return issues;
@@ -1380,7 +1409,7 @@ async function runPwaCheck(browser) {
     if (!data.metas['apple-mobile-web-app-status-bar-style']) issues.push('متای apple-mobile-web-app-status-bar-style خالی است');
     if (data.metas['apple-mobile-web-app-title'] !== 'آکادمی شوراکا') issues.push('عنوان کوتاه iOS درست نیست: ' + data.metas['apple-mobile-web-app-title']);
     if (data.metas['application-name'] !== 'آکادمی شوراکا') issues.push('application-name درست نیست');
-    if (data.metas['theme-color'] !== '#5b4bff') issues.push('theme-color با رنگ تم اصلی یکی نیست: ' + data.metas['theme-color']);
+    if (data.metas['theme-color'] !== '#ffc700') issues.push('theme-color با رنگ تم اصلی یکی نیست: ' + data.metas['theme-color']);
     if (!/آکادمی شوراکا/.test(data.title)) issues.push('عنوان صفحه نام کوتاه «آکادمی شوراکا» را ندارد: ' + data.title);
     if (data.lang !== 'fa' || data.dir !== 'rtl') issues.push('زبان/جهت صفحه فارسی راست‌به‌چپ نیست');
 
@@ -1415,7 +1444,7 @@ async function runPwaCheck(browser) {
       if (m) {
         if (m.name !== 'آکادمی شوراکا' || m.short_name !== 'آکادمی شوراکا') parseIssues.push('نام/نام کوتاه manifest درست نیست');
         if (m.display !== 'standalone') parseIssues.push('display در manifest برابر standalone نیست: ' + m.display);
-        if (m.theme_color !== '#5b4bff') parseIssues.push('theme_color در manifest درست نیست: ' + m.theme_color);
+        if (m.theme_color !== '#ffc700') parseIssues.push('theme_color در manifest درست نیست: ' + m.theme_color);
         if (m.dir !== 'rtl' || m.lang !== 'fa') parseIssues.push('زبان/جهت manifest درست نیست');
         if (!/^http:\/\/127\.0\.0\.1:\d+\/ui-preview\.html$/.test(m.start_url || '')) parseIssues.push('start_url مطلق/هم‌مبدأ نیست: ' + m.start_url);
         if (!/^http:\/\/127\.0\.0\.1:\d+\/$/.test(m.scope || '')) parseIssues.push('scope هم‌مبدأ نیست: ' + m.scope);
@@ -2485,6 +2514,276 @@ async function runStage12Checks(browser) {
   await ctxM.close();
 }
 
+/* مرحله ۱۳: بررسی زبان طراحی — توکن‌ها، شبکه ۱۲ ستونه، مقیاس ۸تایی، کنتراست روشن/تاریک، فوکوس و hover */
+function hexToRgb(hex) {
+  const m = /^#?([0-9a-f]{6})$/i.exec(String(hex || '').trim());
+  if (!m) return null;
+  const n = parseInt(m[1], 16);
+  return [(n >> 16) & 255, (n >> 8) & 255, n & 255];
+}
+function luminance(hex) {
+  const rgb = hexToRgb(hex);
+  if (!rgb) return NaN;
+  const c = rgb.map((v) => {
+    const s = v / 255;
+    return s <= 0.03928 ? s / 12.92 : Math.pow((s + 0.055) / 1.055, 2.4);
+  });
+  return 0.2126 * c[0] + 0.7152 * c[1] + 0.0722 * c[2];
+}
+function contrastRatio(a, b) {
+  const la = luminance(a);
+  const lb = luminance(b);
+  if (Number.isNaN(la) || Number.isNaN(lb)) return 0;
+  const hi = Math.max(la, lb);
+  const lo = Math.min(la, lb);
+  return (hi + 0.05) / (lo + 0.05);
+}
+async function runStage13Checks(browser) {
+  const designs = [
+    { name: '360', width: 360, height: 740 },
+    { name: '768', width: 768, height: 1024 },
+    { name: '1280', width: 1280, height: 900 }
+  ];
+  for (const vp of designs) {
+    const context = await browser.newContext({
+      viewport: { width: vp.width, height: vp.height },
+      deviceScaleFactor: 1,
+      reducedMotion: 'no-preference',
+      locale: 'fa-IR'
+    });
+    await context.addInitScript(() => {
+      try { localStorage.setItem('academy-theme', 'light'); localStorage.removeItem('academy-sidebar'); } catch (e) { /* بی‌اهمیت */ }
+    });
+    await context.route('https://fonts.googleapis.com/**', (route) =>
+      route.fulfill({ status: 200, contentType: 'text/css', body: '' }));
+    await context.route('https://fonts.gstatic.com/**', (route) => route.abort());
+    const page = await context.newPage();
+    page.setDefaultTimeout(30000);
+    const errors = [];
+    page.on('console', (m) => { if (m.type() === 'error') errors.push('خطای کنسول: ' + m.text()); });
+    page.on('pageerror', (e) => errors.push('خطای اسکریپت: ' + e.message));
+    const tokenIssues = [];
+    const layoutIssues = [];
+    const contrastIssues = [];
+    const interactionIssues = [];
+    try {
+      await page.goto(PREVIEW_URL, { waitUntil: 'load' });
+      await page.waitForSelector('#loginForm', { state: 'visible', timeout: 20000 });
+      await page.waitForTimeout(150);
+      await snap(page, 'stage13', vp, 'login');
+
+      const readTokens = () => page.evaluate(() => {
+        const cs = getComputedStyle(document.documentElement);
+        const names = ['--c-brand', '--c-surface', '--c-text', '--c-muted', '--c-brand-strong', '--c-brand-soft', '--c-primary-ink', '--c-on-brand', '--c-border', '--space-1', '--space-2', '--space-3', '--r-sm', '--r-md', '--r-lg', '--shadow-sm', '--shadow-md'];
+        const out = {};
+        names.forEach((n) => { out[n] = cs.getPropertyValue(n).trim(); });
+        return out;
+      });
+      const light = await readTokens();
+      const show = await page.evaluate(() => {
+        const shell = document.querySelector('.login-shell');
+        const card = document.querySelector('.login-card');
+        const btn = document.querySelector('#loginBtn');
+        const showcase = document.querySelector('.login-showcase');
+        const scs = getComputedStyle(shell);
+        const ccs = getComputedStyle(card);
+        const bcs = getComputedStyle(btn);
+        const tracks = (scs.gridTemplateColumns || '').trim().split(/\s+/).filter(Boolean).length;
+        return {
+          shellTracks: tracks,
+          showcaseDisplay: showcase ? getComputedStyle(showcase).display : 'none',
+          cardPadTop: parseFloat(ccs.paddingTop),
+          cardPadRight: parseFloat(ccs.paddingRight),
+          btnBg: bcs.backgroundImage,
+          btnColor: bcs.color,
+          btnOutline: bcs.outlineStyle + ' ' + parseFloat(bcs.outlineWidth || '0'),
+          shellShadow: scs.boxShadow,
+          shellRadius: parseFloat(scs.borderTopLeftRadius),
+          overflow: document.documentElement.scrollWidth > document.documentElement.clientWidth + 1
+        };
+      });
+      if (light['--c-brand'].toLowerCase() !== '#ffc700') tokenIssues.push('توکن رنگ برند روشن زرد بیمه‌بازار نیست: ' + light['--c-brand']);
+      if (light['--space-2'] !== '16px' || light['--space-3'] !== '24px' || light['--space-1'] !== '8px') tokenIssues.push('مقیاس فاصله‌ها هشتایی نیست: ' + [light['--space-1'], light['--space-2'], light['--space-3']].join(','));
+      if (!light['--shadow-sm'] || !light['--shadow-md'] || !light['--r-lg']) tokenIssues.push('توکن سایه یا شعاع تعریف نشده است');
+      if (show.shellTracks !== 12) tokenIssues.push('قاب ورود شبکه دوازده‌ستونه نیست: ' + show.shellTracks);
+      if (!show.shellShadow || show.shellShadow === 'none') tokenIssues.push('قاب ورود سایه لایه‌ای ندارد');
+      if (show.overflow) layoutIssues.push('صفحه ورود اسکرول افقی دارد');
+      if (vp.width >= 960 && show.showcaseDisplay === 'none') layoutIssues.push('پنل برند در دسکتاپ دیده نمی‌شود');
+      if (vp.width < 960 && show.showcaseDisplay !== 'none') layoutIssues.push('پنل برند در موبایل/تبلت باید پنهان باشد');
+      if (show.cardPadTop % 8 !== 0 || show.cardPadRight % 8 !== 0) layoutIssues.push('فاصله داخلی کارت ورود مضرب ۸ نیست: ' + show.cardPadTop + '/' + show.cardPadRight);
+      if (!/rgb\(255, 199, 0\)/.test(show.btnBg)) tokenIssues.push('دکمه اصلی از گرادیان زرد برند استفاده نمی‌کند: ' + show.btnBg);
+      if (show.btnColor !== 'rgb(16, 24, 40)') tokenIssues.push('متن دکمه اصلی روی زرد تیره و خوانا نیست: ' + show.btnColor);
+
+      // فوکوس واضح با کیبورد روی دکمه ورود
+      for (let i = 0; i < 10; i++) {
+        await page.keyboard.press('Tab');
+        const id = await page.evaluate(() => document.activeElement && document.activeElement.id);
+        if (id === 'loginBtn') break;
+      }
+      const focus = await page.evaluate(() => {
+        const el = document.activeElement;
+        const cs = el ? getComputedStyle(el) : null;
+        return {
+          id: el ? el.id : '',
+          visible: el ? el.matches(':focus-visible') : false,
+          style: cs ? cs.outlineStyle : '',
+          width: cs ? parseFloat(cs.outlineWidth || '0') : 0,
+          color: cs ? cs.outlineColor : ''
+        };
+      });
+      if (focus.id !== 'loginBtn' || !focus.visible || focus.style === 'none' || focus.width < 2) {
+        interactionIssues.push('حلقه فوکوس کیبورد روی دکمه ورود واضح نیست: ' + JSON.stringify(focus));
+      }
+
+      await loginAs(page, 'hadi', 'Admin@123');
+      await snap(page, 'stage13', vp, 'home');
+      const grid = await page.evaluate(() => {
+        const count = (el) => {
+          if (!el) return 0;
+          const cs = getComputedStyle(el);
+          if (cs.display === 'none' || cs.visibility === 'hidden') return 0;
+          const gt = (cs.gridTemplateColumns || '').trim();
+          return gt && gt !== 'none' ? gt.split(/\s+/).filter(Boolean).length : 0;
+        };
+        const firstRow = (sel) => {
+          const el = document.querySelector(sel);
+          if (!el || getComputedStyle(el).display === 'none') return 0;
+          const kids = Array.from(el.children).filter((k) => {
+            const r = k.getBoundingClientRect();
+            return r.width > 0 && r.height > 0;
+          });
+          if (!kids.length) return 0;
+          const top = Math.round(kids[0].getBoundingClientRect().top);
+          return kids.filter((k) => Math.abs(k.getBoundingClientRect().top - top) < 2).length;
+        };
+        const view = document.querySelector('#view-home');
+        const card = document.querySelector('#view-home .card');
+        const stat = document.querySelector('#homeStats .stat');
+        const topbar = document.querySelector('#topbar');
+        const sidebar = document.querySelector('#appSidebar');
+        const bottomNav = document.querySelector('#bottomNav');
+        const vcs = getComputedStyle(view);
+        const ccs = card ? getComputedStyle(card) : null;
+        const scs = stat ? getComputedStyle(stat) : null;
+        const sbcs = sidebar ? getComputedStyle(sidebar) : null;
+        const bncs = bottomNav ? getComputedStyle(bottomNav) : null;
+        return {
+          viewTracks: count(view),
+          statTracks: count(document.querySelector('#homeStats')),
+          teamTracks: count(document.querySelector('#homeTeams')),
+          statRow: firstRow('#homeStats'),
+          teamRow: firstRow('#homeTeams'),
+          gap: parseFloat(vcs.gap || vcs.rowGap || '0'),
+          cardPad: ccs ? parseFloat(ccs.paddingTop) : 0,
+          cardShadow: ccs ? ccs.boxShadow : '',
+          cardRadius: ccs ? parseFloat(ccs.borderTopLeftRadius) : 0,
+          statPad: scs ? parseFloat(scs.paddingTop) : 0,
+          topbarPad: parseFloat(getComputedStyle(topbar).paddingRight),
+          viewWidth: Math.round(view.getBoundingClientRect().width),
+          overflow: document.documentElement.scrollWidth > document.documentElement.clientWidth + 1,
+          sidebarVisible: !!(sbcs && sbcs.display !== 'none' && sidebar.getBoundingClientRect().width > 0),
+          bottomNavVisible: !!(bncs && bncs.display !== 'none' && bottomNav.getBoundingClientRect().height > 0),
+          toggleVisible: !!document.querySelector('#sideToggleBtn') && document.querySelector('#sideToggleBtn').getBoundingClientRect().width > 0
+        };
+      });
+      if (grid.viewTracks !== 12) layoutIssues.push('نمای خانه شبکه دوازده‌ستونه نیست: ' + grid.viewTracks);
+      if (grid.statTracks !== 12) layoutIssues.push('شبکه کارت‌های آماری دوازده‌ستونه نیست: ' + grid.statTracks);
+      if (grid.teamTracks !== 12) layoutIssues.push('شبکه تیم‌ها دوازده‌ستونه نیست: ' + grid.teamTracks);
+      if (grid.gap % 8 !== 0) layoutIssues.push('فاصله شبکه نمای خانه مضرب ۸ نیست: ' + grid.gap);
+      if (grid.cardPad % 8 !== 0 || grid.statPad % 8 !== 0) layoutIssues.push('فاصله داخلی کارت‌ها مضرب ۸ نیست: ' + grid.cardPad + '/' + grid.statPad);
+      if (grid.topbarPad % 8 !== 0) layoutIssues.push('فاصله افقی نوار بالا مضرب ۸ نیست: ' + grid.topbarPad);
+      if (!grid.cardShadow || grid.cardShadow === 'none') layoutIssues.push('کارت‌ها سایه نرم ندارند');
+      if (grid.overflow) layoutIssues.push('خانه اسکرول افقی دارد');
+      if (vp.width >= 960) {
+        if (!grid.sidebarVisible || !grid.toggleVisible) layoutIssues.push('سایدبار جمع‌شو در دسکتاپ دیده نمی‌شود');
+        if (grid.bottomNavVisible) layoutIssues.push('ناوبری پایین در دسکتاپ نباید دیده شود');
+      } else {
+        if (grid.sidebarVisible) layoutIssues.push('سایدبار در موبایل/تبلت نباید دیده شود');
+        if (!grid.bottomNavVisible) layoutIssues.push('ناوبری پایین در موبایل/تبلت دیده نمی‌شود');
+      }
+      if (vp.width >= 960) {
+        if (grid.statRow !== 4) layoutIssues.push('کارت‌های آماری در دسکتاپ چهارتایی نیستند: ' + grid.statRow);
+        if (grid.teamRow !== 3) layoutIssues.push('تیم‌ها در دسکتاپ سه‌تایی نیستند: ' + grid.teamRow);
+      } else if (vp.width >= 640) {
+        if (grid.statRow !== 4) layoutIssues.push('کارت‌های آماری در تبلت چهارتایی نیستند: ' + grid.statRow);
+        if (grid.teamRow !== 3) layoutIssues.push('تیم‌ها در تبلت سه‌تایی نیستند: ' + grid.teamRow);
+      } else if (grid.statRow > 2) {
+        layoutIssues.push('کارت‌های آماری در موبایل حداکثر دوتایی نیستند: ' + grid.statRow);
+      }
+
+      // کنتراست حالت روشن
+      const lightPairs = [
+        ['متن اصلی روی سطح', light['--c-text'], light['--c-surface'], 7],
+        ['متن فرعی روی سطح', light['--c-muted'], light['--c-surface'], 4.5],
+        ['نوشته روی برند', light['--c-primary-ink'], light['--c-brand-soft'], 4.5],
+        ['متن دکمه روی زرد', light['--c-on-brand'], light['--c-brand'], 4.5]
+      ];
+      for (const [label, fg, bg, min] of lightPairs) {
+        const r = contrastRatio(fg, bg);
+        if (r < min) contrastIssues.push(`کنتراست روشن — ${label}: ${r.toFixed(2)} کمتر از ${min}`);
+      }
+
+      // حالت تاریک: توکن‌ها عوض می‌شوند و کنتراست حفظ می‌شود
+      await page.evaluate(() => document.documentElement.setAttribute('data-theme', 'dark'));
+      await page.waitForTimeout(120);
+      const dark = await readTokens();
+      const darkCheck = await page.evaluate(() => {
+        const b = document.querySelector('#view-home .btn-primary') || document.querySelector('#homeHero .btn');
+        const cs = b ? getComputedStyle(b) : null;
+        const body = getComputedStyle(document.body);
+        return {
+          bodyBg: body.backgroundColor,
+          bodyColor: body.color,
+          btnBg: cs ? cs.backgroundImage : '',
+          btnColor: cs ? cs.color : '',
+          showcaseBg: getComputedStyle(document.querySelector('.login-showcase')).backgroundImage
+        };
+      });
+      if (dark['--c-brand'].toLowerCase() === light['--c-brand'].toLowerCase()) contrastIssues.push('حالت تاریک رنگ برند را عوض نمی‌کند');
+      if (darkCheck.bodyBg === 'rgb(244, 246, 249)') contrastIssues.push('پس‌زمینه حالت تاریک عوض نشد');
+      const darkPairs = [
+        ['متن اصلی روی سطح', dark['--c-text'], dark['--c-surface'], 7],
+        ['متن فرعی روی سطح', dark['--c-muted'], dark['--c-surface'], 4.5],
+        ['نوشته روی برند', dark['--c-primary-ink'], dark['--c-brand-soft'], 4.5],
+        ['متن دکمه روی زرد', dark['--c-on-brand'], dark['--c-brand'], 4.5]
+      ];
+      for (const [label, fg, bg, min] of darkPairs) {
+        const r = contrastRatio(fg, bg);
+        if (r < min) contrastIssues.push(`کنتراست تاریک — ${label}: ${r.toFixed(2)} کمتر از ${min}`);
+      }
+      await page.evaluate(() => document.documentElement.setAttribute('data-theme', 'light'));
+      await page.waitForTimeout(100);
+
+      // hover واضح روی کارت تیم
+      const card = page.locator('#homeTeams .team-card').first();
+      if (await card.count()) {
+        const before = await card.evaluate((el) => {
+          const cs = getComputedStyle(el);
+          return { border: cs.borderTopColor, shadow: cs.boxShadow, transform: cs.transform };
+        });
+        await card.hover();
+        await page.waitForTimeout(320);
+        const after = await card.evaluate((el) => {
+          const cs = getComputedStyle(el);
+          return { border: cs.borderTopColor, shadow: cs.boxShadow, transform: cs.transform };
+        });
+        if (before.border === after.border && before.shadow === after.shadow && before.transform === after.transform) {
+          interactionIssues.push('hover روی کارت تیم هیچ تغییر واضحی ندارد');
+        }
+        await page.mouse.move(2, 2);
+      }
+    } catch (e) {
+      layoutIssues.push('سناریوی طراحی مرحله ۱۳ کامل نشد: ' + String(e && e.message || e).split('\n')[0]);
+    }
+    tokenIssues.push(...errors);
+    record('stage13', vp, 'design-tokens-brand', tokenIssues);
+    record('stage13', vp, 'responsive-grid-spacing', layoutIssues);
+    record('stage13', vp, 'contrast-light-dark', contrastIssues);
+    record('stage13', vp, 'focus-hover', interactionIssues);
+    await context.close();
+  }
+}
+
 const browser = await chromium.launch();
 try {
   for (const vp of VIEWPORTS) {
@@ -2506,6 +2805,7 @@ try {
   await runStage9Checks(browser);
   await runStage11Checks(browser);
   await runStage12Checks(browser);
+  await runStage13Checks(browser);
   await runPerfBudget(browser);
 } finally {
   await browser.close();

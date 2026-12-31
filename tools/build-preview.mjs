@@ -56,7 +56,7 @@ const pvCss = `
       .pv-panel[hidden]{display:none}
       .pv-panel b{font-size:11px;color:var(--c-text);font-weight:700}
       .pv-panel button{font-family:inherit;font-size:11px;font-weight:600;border:1px solid var(--c-border);background:var(--c-surface-2);color:var(--c-text-2);border-radius:9px;min-height:36px;padding:0 10px;cursor:pointer}
-      .pv-panel button.on{background:var(--c-primary);border-color:var(--c-primary);color:#fff}
+      .pv-panel button.on{background:var(--c-primary);border-color:var(--c-primary-ink);color:var(--c-on-brand,#101828)}
       .pv-note{display:none;font-size:11px;color:var(--c-warn)}
       .pv-note.show{display:inline}
       @media (max-width:959px){main{padding-bottom:calc(var(--nav-h) + 84px + env(safe-area-inset-bottom))}}
@@ -124,8 +124,8 @@ const loader = `<!DOCTYPE html>
   <title>پیش‌نمایش آکادمی یادگیری بیمه‌بازار</title>
   ${favLinks}
   <style>
-    html,body{margin:0;min-height:100%;font-family:Vazirmatn,Tahoma,"Segoe UI",sans-serif;background:#f4f6fb;color:#16233b}
-    @media (prefers-color-scheme:dark){html,body{background:#0c1322;color:#e8eefb}}
+    html,body{margin:0;min-height:100%;font-family:Vazirmatn,Tahoma,"Segoe UI",sans-serif;background:#f4f6f9;color:#101828}
+    @media (prefers-color-scheme:dark){html,body{background:#080d17;color:#f5f7fc}}
     .pv-load{display:grid;place-items:center;min-height:100vh;gap:10px;text-align:center;font-size:14px;padding:24px}
     .pv-load span{font-size:12px;opacity:.7}
   </style>

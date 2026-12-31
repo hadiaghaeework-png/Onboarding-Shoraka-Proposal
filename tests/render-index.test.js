@@ -63,7 +63,7 @@ test('مرحله ۴: متاهای iOS/اندروید، آیکون‌های لم�
   assert.ok(meta('apple-mobile-web-app-status-bar-style'), 'apple-mobile-web-app-status-bar-style تنظیم نشده است');
   assert.equal(meta('apple-mobile-web-app-title'), 'آکادمی شوراکا');
   assert.equal(meta('application-name'), 'آکادمی شوراکا');
-  assert.equal(meta('theme-color'), '#5b4bff');
+  assert.equal(meta('theme-color'), '#ffc700');
   assert.match(html, /<title>[^<]*آکادمی شوراکا[^<]*<\/title>/);
 
   const pngSize = (b64) => {
@@ -86,7 +86,7 @@ test('مرحله ۴: متاهای iOS/اندروید، آیکون‌های لم�
   assert.equal(manifest.name, 'آکادمی شوراکا');
   assert.equal(manifest.short_name, 'آکادمی شوراکا');
   assert.equal(manifest.display, 'standalone');
-  assert.equal(manifest.theme_color, '#5b4bff');
+  assert.equal(manifest.theme_color, '#ffc700');
   assert.equal(manifest.lang, 'fa');
   assert.equal(manifest.dir, 'rtl');
   assert.ok(manifest.start_url && manifest.scope, 'start_url/scope در manifest نیست');
