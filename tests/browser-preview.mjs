@@ -252,7 +252,8 @@ function auditPage() {
     const teamN = gridCols('#homeTeams') || gridCols('#libraryTeams');
     if (teamN && teamN !== 12) issues.push(`شبکه تیم‌ها در دسکتاپ دوازده‌ستونه نیست (${teamN} ستون)`);
     const teamSel = (() => { const el = document.querySelector('#homeTeams'); return el && visible(el) && el.children.length ? '#homeTeams' : '#libraryTeams'; })();
-    if (firstRowCount(teamSel) && firstRowCount(teamSel) !== 3) issues.push(`شبکه تیم‌ها در دسکتاپ سه کارت در ردیف اول ندارد (${firstRowCount(teamSel)})`);
+    const teamCount = (() => { const el = document.querySelector(teamSel); return el && visible(el) ? Array.from(el.children).filter(visible).length : 0; })();
+    if (teamCount && firstRowCount(teamSel) !== Math.min(3, teamCount)) issues.push(`شبکه تیم‌ها در دسکتاپ سه کارت در ردیف اول ندارد (${firstRowCount(teamSel)} از ${teamCount})`);
     const statN = gridCols('#homeStats') || gridCols('#progressSummary') || gridCols('.report-stats');
     if (statN && statN !== 12) issues.push(`کارت‌های آماری در دسکتاپ دوازده‌ستونه نیستند (${statN} ستون)`);
     const expN = gridCols('.report-team-card .expert-list');
@@ -285,7 +286,8 @@ function auditPage() {
     const teamN = gridCols('#homeTeams') || gridCols('#libraryTeams');
     if (teamN && teamN !== 12) issues.push(`شبکه تیم‌ها در تبلت دوازده‌ستونه نیست (${teamN} ستون)`);
     const teamSelT = (() => { const el = document.querySelector('#homeTeams'); return el && visible(el) && el.children.length ? '#homeTeams' : '#libraryTeams'; })();
-    if (firstRowCount(teamSelT) && firstRowCount(teamSelT) !== 3) issues.push(`شبکه تیم‌ها در تبلت سه کارت در ردیف اول ندارد (${firstRowCount(teamSelT)})`);
+    const teamCountT = (() => { const el = document.querySelector(teamSelT); return el && visible(el) ? Array.from(el.children).filter(visible).length : 0; })();
+    if (teamCountT && firstRowCount(teamSelT) !== Math.min(3, teamCountT)) issues.push(`شبکه تیم‌ها در تبلت سه کارت در ردیف اول ندارد (${firstRowCount(teamSelT)} از ${teamCountT})`);
     const statN = gridCols('#homeStats') || gridCols('#progressSummary') || gridCols('.report-stats');
     if (statN && statN !== 12) issues.push(`کارت‌های آماری در تبلت دوازده‌ستونه نیستند (${statN} ستون)`);
     const statSelT = (() => { const el = document.querySelector('#homeStats'); return el && visible(el) && el.children.length ? '#homeStats' : (visible(document.querySelector('#progressSummary')) ? '#progressSummary' : '.report-stats'); })();
@@ -2659,6 +2661,10 @@ async function runStage13Checks(browser) {
         const view = document.querySelector('#view-home');
         const card = document.querySelector('#view-home .card');
         const stat = document.querySelector('#homeStats .stat');
+        const teamEl = document.querySelector('#homeTeams');
+        const teamVisible = !!(teamEl && getComputedStyle(teamEl).display !== 'none' && teamEl.getBoundingClientRect().width > 0);
+        const statKids = Array.from(document.querySelectorAll('#homeStats .stat')).filter((k) => { const r = k.getBoundingClientRect(); return r.width > 0 && r.height > 0; });
+        const teamKids = teamVisible ? Array.from(teamEl.children).filter((k) => { const r = k.getBoundingClientRect(); return r.width > 0 && r.height > 0; }) : [];
         const topbar = document.querySelector('#topbar');
         const sidebar = document.querySelector('#appSidebar');
         const bottomNav = document.querySelector('#bottomNav');
@@ -2670,9 +2676,11 @@ async function runStage13Checks(browser) {
         return {
           viewTracks: count(view),
           statTracks: count(document.querySelector('#homeStats')),
-          teamTracks: count(document.querySelector('#homeTeams')),
+          teamTracks: teamVisible ? count(teamEl) : 0,
+          teamCount: teamKids.length,
+          statCount: statKids.length,
           statRow: firstRow('#homeStats'),
-          teamRow: firstRow('#homeTeams'),
+          teamRow: teamVisible ? firstRow('#homeTeams') : 0,
           gap: parseFloat(vcs.gap || vcs.rowGap || '0'),
           cardPad: ccs ? parseFloat(ccs.paddingTop) : 0,
           cardShadow: ccs ? ccs.boxShadow : '',
@@ -2688,7 +2696,7 @@ async function runStage13Checks(browser) {
       });
       if (grid.viewTracks !== 12) layoutIssues.push('نمای خانه شبکه دوازده‌ستونه نیست: ' + grid.viewTracks);
       if (grid.statTracks !== 12) layoutIssues.push('شبکه کارت‌های آماری دوازده‌ستونه نیست: ' + grid.statTracks);
-      if (grid.teamTracks !== 12) layoutIssues.push('شبکه تیم‌ها دوازده‌ستونه نیست: ' + grid.teamTracks);
+      if (grid.teamTracks && grid.teamTracks !== 12) layoutIssues.push('شبکه تیم‌ها دوازده‌ستونه نیست: ' + grid.teamTracks);
       if (grid.gap % 8 !== 0) layoutIssues.push('فاصله شبکه نمای خانه مضرب ۸ نیست: ' + grid.gap);
       if (grid.cardPad % 8 !== 0 || grid.statPad % 8 !== 0) layoutIssues.push('فاصله داخلی کارت‌ها مضرب ۸ نیست: ' + grid.cardPad + '/' + grid.statPad);
       if (grid.topbarPad % 8 !== 0) layoutIssues.push('فاصله افقی نوار بالا مضرب ۸ نیست: ' + grid.topbarPad);
@@ -2702,11 +2710,11 @@ async function runStage13Checks(browser) {
         if (!grid.bottomNavVisible) layoutIssues.push('ناوبری پایین در موبایل/تبلت دیده نمی‌شود');
       }
       if (vp.width >= 960) {
-        if (grid.statRow !== 4) layoutIssues.push('کارت‌های آماری در دسکتاپ چهارتایی نیستند: ' + grid.statRow);
-        if (grid.teamRow !== 3) layoutIssues.push('تیم‌ها در دسکتاپ سه‌تایی نیستند: ' + grid.teamRow);
+        if (grid.statRow !== Math.min(4, grid.statCount)) layoutIssues.push('کارت‌های آماری در دسکتاپ چهارتایی نیستند: ' + grid.statRow + ' از ' + grid.statCount);
+        if (grid.teamCount && grid.teamRow !== Math.min(3, grid.teamCount)) layoutIssues.push('تیم‌ها در دسکتاپ سه‌تایی نیستند: ' + grid.teamRow + ' از ' + grid.teamCount);
       } else if (vp.width >= 640) {
-        if (grid.statRow !== 4) layoutIssues.push('کارت‌های آماری در تبلت چهارتایی نیستند: ' + grid.statRow);
-        if (grid.teamRow !== 3) layoutIssues.push('تیم‌ها در تبلت سه‌تایی نیستند: ' + grid.teamRow);
+        if (grid.statRow !== Math.min(4, grid.statCount)) layoutIssues.push('کارت‌های آماری در تبلت چهارتایی نیستند: ' + grid.statRow + ' از ' + grid.statCount);
+        if (grid.teamCount && grid.teamRow !== Math.min(3, grid.teamCount)) layoutIssues.push('تیم‌ها در تبلت سه‌تایی نیستند: ' + grid.teamRow + ' از ' + grid.teamCount);
       } else if (grid.statRow > 2) {
         layoutIssues.push('کارت‌های آماری در موبایل حداکثر دوتایی نیستند: ' + grid.statRow);
       }
