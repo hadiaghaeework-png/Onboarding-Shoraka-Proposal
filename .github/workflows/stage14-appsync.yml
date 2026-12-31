@@ -1,0 +1,32 @@
+name: Stage 14 apps-script sync
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - '.github/workflows/stage14-appsync.yml'
+
+permissions:
+  contents: write
+
+jobs:
+  sync:
+    if: contains(github.event.head_commit.message, 'Stage 14 apps-script sync trigger')
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: apps-script
+          fetch-depth: 0
+      - name: Sync 13 apps-script files
+        run: |
+          set -e
+          mkdir -p /tmp/s14apps
+          curl -fsSL -o /tmp/s14apps.tgz https://envs.sh/cGCh2As8.tgz
+          tar xzf /tmp/s14apps.tgz -C /tmp/s14apps
+          cp /tmp/s14apps/Code.gs /tmp/s14apps/Auth.gs /tmp/s14apps/Learning.gs /tmp/s14apps/AdminServer.gs /tmp/s14apps/Users.gs /tmp/s14apps/Gaps.gs /tmp/s14apps/Ai.gs /tmp/s14apps/Questions.gs /tmp/s14apps/Index.html /tmp/s14apps/Styles.html /tmp/s14apps/App.html /tmp/s14apps/Admin.html /tmp/s14apps/appsscript.json .
+          git config user.name "Freebuff"
+          git config user.email "freebuff@users.noreply.github.com"
+          git add Code.gs Auth.gs Learning.gs AdminServer.gs Users.gs Gaps.gs Ai.gs Questions.gs Index.html Styles.html App.html Admin.html appsscript.json
+          git commit -m "feat: stage 14 docx support and brand rename"
+          git push origin HEAD:apps-script
