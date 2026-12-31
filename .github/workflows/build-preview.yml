@@ -1,6 +1,7 @@
 # Stage 12: browser checks for leaderboard, exams, gaps, reminders.
 # Mobile 360px regression: exam settings badge wraps.
 # 500-user performance check timeout raised for CI stability.
+# Stage 13: design tokens, 12-column grid, contrast, responsive layout.
 name: Build preview
 
 on:
@@ -46,7 +47,7 @@ jobs:
       - name: بررسی ایستا
         run: node tools/static-check.mjs
       - name: تست‌ها
-        run: node --test tests/server.test.js tests/ai.test.js tests/gaps.test.js tests/preview-mock.test.js tests/render-index.test.js tests/deploy.test.js tests/stage9.test.js tests/stage10.test.js tests/stage11.test.js tests/stage12.test.js tests/load.test.js
+        run: node --test tests/server.test.js tests/ai.test.js tests/gaps.test.js tests/preview-mock.test.js tests/render-index.test.js tests/deploy.test.js tests/stage9.test.js tests/stage10.test.js tests/stage11.test.js tests/stage12.test.js tests/stage13.test.js tests/load.test.js
       - name: ثبت تغییرات پیش‌نمایش
         run: |
           git config user.name "github-actions[bot]"
