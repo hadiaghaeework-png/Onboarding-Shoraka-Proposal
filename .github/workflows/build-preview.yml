@@ -5,6 +5,7 @@
 # Stage 13 layout fix verification rerun.
 # Stage 13 final yellow brand logo verification.
 # Stage 14: docx support and brand rename verification.
+# Stage 15: separate lesson and quiz buttons in learning path.
 name: Build preview
 
 on:
@@ -50,7 +51,7 @@ jobs:
       - name: بررسی ایستا
         run: node tools/static-check.mjs
       - name: تست‌ها
-        run: node --test tests/server.test.js tests/ai.test.js tests/gaps.test.js tests/preview-mock.test.js tests/render-index.test.js tests/deploy.test.js tests/stage9.test.js tests/stage10.test.js tests/stage11.test.js tests/stage12.test.js tests/stage13.test.js tests/stage14.test.js tests/load.test.js
+        run: node --test tests/server.test.js tests/ai.test.js tests/gaps.test.js tests/preview-mock.test.js tests/render-index.test.js tests/deploy.test.js tests/stage9.test.js tests/stage10.test.js tests/stage11.test.js tests/stage12.test.js tests/stage13.test.js tests/stage14.test.js tests/stage15.test.js tests/load.test.js
       - name: ثبت تغییرات پیش‌نمایش
         run: |
           git config user.name "github-actions[bot]"
