@@ -1029,4 +1029,16 @@
       .sheet-title{flex-wrap:wrap;gap:4px 8px}
       .sheet-title h3{white-space:normal;overflow:visible;text-overflow:clip;line-height:1.5;font-size:var(--text-sm)}
     }
+
+    /* مرحله ۱۵: دکمه‌های جدا «شروع/مرور درس» و «آزمون» در مسیر یادگیری */
+    .path-step .path-actions{display:flex;align-items:center;justify-content:flex-end;gap:8px;flex-wrap:wrap;max-width:100%;flex:0 1 auto}
+    .path-step .path-quiz-status,.learner-lesson .path-quiz-status{display:inline-flex;align-items:center;gap:4px 8px;flex-wrap:wrap;color:var(--c-muted);font-size:11.5px;line-height:1.8}
+    .path-step .path-quiz-status small,.learner-lesson .path-quiz-status small{font-size:11.5px;color:var(--c-muted)}
+    .path-step .path-actions .btn,.learner-lesson .path-actions .btn{white-space:nowrap;flex:none}
+    .learner-lesson .path-actions{justify-content:flex-start}
+    @media (max-width:560px){
+      .path-step .path-actions,.learner-lesson .path-actions{width:100%;display:grid;grid-template-columns:1fr;gap:8px}
+      .path-step .path-actions .btn,.learner-lesson .path-actions .btn{width:100%;justify-content:center;white-space:normal}
+      .path-step .path-quiz-status,.learner-lesson .path-quiz-status{width:100%;justify-content:flex-start}
+    }
 </style>

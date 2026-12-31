@@ -6,7 +6,7 @@
   "scripts": {
     "preview": "node tools/build-preview.mjs",
     "check": "node tools/static-check.mjs",
-    "test": "node --test tests/server.test.js tests/ai.test.js tests/gaps.test.js tests/preview-mock.test.js tests/render-index.test.js tests/deploy.test.js tests/stage9.test.js tests/stage10.test.js tests/stage11.test.js tests/stage12.test.js tests/stage13.test.js tests/stage14.test.js",
+    "test": "node --test tests/server.test.js tests/ai.test.js tests/gaps.test.js tests/preview-mock.test.js tests/render-index.test.js tests/deploy.test.js tests/stage9.test.js tests/stage10.test.js tests/stage11.test.js tests/stage12.test.js tests/stage13.test.js tests/stage14.test.js tests/stage15.test.js",
     "test:browser": "node tests/browser-preview.mjs",
     "deploy": "node tools/deploy.mjs"
   },

@@ -2899,6 +2899,143 @@ async function runStage14Checks(browser) {
   }
 }
 
+async function runStage15Checks(browser) {
+  const designs = [
+    { name: '360', width: 360, height: 740 },
+    { name: '1280', width: 1280, height: 900 }
+  ];
+  for (const vp of designs) {
+    const context = await browser.newContext({
+      viewport: { width: vp.width, height: vp.height },
+      deviceScaleFactor: 1,
+      reducedMotion: 'no-preference',
+      locale: 'fa-IR'
+    });
+    await context.addInitScript(() => {
+      try { localStorage.setItem('academy-theme', 'light'); localStorage.removeItem('academy-sidebar'); } catch (e) { /* بی‌اهمیت */ }
+    });
+    await context.route('https://fonts.googleapis.com/**', (route) =>
+      route.fulfill({ status: 200, contentType: 'text/css', body: '' }));
+    await context.route('https://fonts.gstatic.com/**', (route) => route.abort());
+    const page = await context.newPage();
+    page.setDefaultTimeout(30000);
+    const errors = [];
+    page.on('console', (m) => { if (m.type() === 'error') errors.push('خطای کنسول: ' + m.text()); });
+    page.on('pageerror', (e) => errors.push('خطای اسکریپت: ' + e.message));
+    const issues = [];
+    const actionIssues = [];
+    try {
+      await page.goto(PREVIEW_URL, { waitUntil: 'load' });
+      await loginAs(page, 'sara', 'Learner@123');
+      await goView(page, 'progress');
+      await page.waitForFunction(() => document.querySelectorAll('#pathList .path-step').length >= 4);
+      const info = await page.evaluate(() => {
+        const detail = (id) => {
+          const btn = document.querySelector('#pathList .path-step [data-id="' + id + '"]');
+          if (!btn) return null;
+          const step = btn.closest('.path-step');
+          const actionWrap = step.querySelector('.path-actions');
+          const status = step.querySelector('.path-quiz-status');
+          const sr = step.getBoundingClientRect();
+          const ar = actionWrap ? actionWrap.getBoundingClientRect() : null;
+          return {
+            buttons: Array.from(step.querySelectorAll('.path-actions button')).map((b) => {
+              const r = b.getBoundingClientRect();
+              return {
+                action: b.dataset.action || '', id: b.dataset.id || '', text: (b.textContent || '').trim(),
+                aria: b.getAttribute('aria-label') || '', top: Math.round(r.top), left: Math.round(r.left),
+                right: Math.round(r.right), width: Math.round(r.width), height: Math.round(r.height)
+              };
+            }),
+            status: status ? (status.textContent || '').replace(/\s+/g, ' ').trim() : '',
+            stepWidth: Math.round(sr.width), stepLeft: Math.round(sr.left), stepRight: Math.round(sr.right),
+            actionWidth: ar ? Math.round(ar.width) : 0
+          };
+        };
+        return {
+          welcome: detail('i-acc-welcome'), mlm: detail('i-mlm-intro'),
+          policy: detail('i-acc-policy'), video: detail('i-acc-video'),
+          viewportWidth: document.documentElement.clientWidth,
+          overflow: document.documentElement.scrollWidth > document.documentElement.clientWidth
+        };
+      });
+      const hasBtn = (row, action) => !!(row && row.buttons.some((b) => b.action === action));
+      const btnText = (row, action) => {
+        const b = row && row.buttons.find((x) => x.action === action);
+        return b ? b.text : '';
+      };
+      if (!info.welcome || !info.mlm || !info.policy || !info.video) issues.push('چهار درس نمونه در مسیر یادگیری پیدا نشد');
+      if (info.welcome) {
+        if (!hasBtn(info.welcome, 'open-item') || btnText(info.welcome, 'open-item') !== 'مرور درس') issues.push('درس تمام‌شده دکمه «مرور درس» ندارد: ' + btnText(info.welcome, 'open-item'));
+        if (!hasBtn(info.welcome, 'start-quiz') || btnText(info.welcome, 'start-quiz') !== 'آزمون دوباره') issues.push('درس تمام‌شده دکمه «آزمون دوباره» ندارد: ' + btnText(info.welcome, 'start-quiz'));
+        if (!/قبول/.test(info.welcome.status) || !/نمره: ۱۰۰٪/.test(info.welcome.status) || !/تلاش‌های باقی‌مانده: نامحدود/.test(info.welcome.status)) issues.push('وضعیت آزمون کنار دکمه آزمون کامل نیست: ' + info.welcome.status);
+      }
+      if (info.mlm) {
+        if (!hasBtn(info.mlm, 'open-item') || btnText(info.mlm, 'open-item') !== 'شروع درس') issues.push('درس دارای آزمون دکمه «شروع درس» ندارد: ' + btnText(info.mlm, 'open-item'));
+        if (!hasBtn(info.mlm, 'start-quiz') || btnText(info.mlm, 'start-quiz') !== 'شروع آزمون') issues.push('درس دارای آزمونِ شروع‌نشده دکمه «شروع آزمون» ندارد: ' + btnText(info.mlm, 'start-quiz'));
+        if (!/شروع‌نشده/.test(info.mlm.status) || !/تلاش‌های باقی‌مانده: نامحدود/.test(info.mlm.status)) issues.push('وضعیت آزمون شروع‌نشده نمایش داده نمی‌شود: ' + info.mlm.status);
+      }
+      if (info.policy) {
+        if (info.policy.buttons.length !== 1 || btnText(info.policy, 'open-item') !== 'شروع درس') issues.push('درس بدون آزمون باید فقط دکمه «شروع درس» داشته باشد');
+        if (hasBtn(info.policy, 'start-quiz') || info.policy.status) issues.push('درس بدون آزمون نباید دکمه یا وضعیت آزمون داشته باشد');
+      }
+      if (info.video) {
+        if (info.video.buttons.length !== 1 || btnText(info.video, 'open-item') !== 'مرور درس') issues.push('درس بدون آزمونِ تمام‌شده باید فقط دکمه «مرور درس» داشته باشد');
+        if (hasBtn(info.video, 'start-quiz') || info.video.status) issues.push('درس بدون آزمونِ تمام‌شده نباید دکمه یا وضعیت آزمون داشته باشد');
+      }
+      for (const [key, row] of [['welcome', info.welcome], ['mlm', info.mlm], ['policy', info.policy], ['video', info.video]]) {
+        if (!row) continue;
+        row.buttons.forEach((b) => {
+          if (!/شروع درس|مرور درس|شروع آزمون|آزمون دوباره/.test(b.aria) || b.aria.indexOf(b.text) === -1) {
+            issues.push('aria دکمه ' + key + '/' + b.action + ' با متن دکمه هم‌خوان نیست: ' + b.aria);
+          }
+          if (b.left < -1 || b.right > info.viewportWidth + 1) issues.push('دکمه ' + key + '/' + b.action + ' از عرض صفحه بیرون زده است');
+        });
+        if (row.stepLeft < -1 || row.stepRight > info.viewportWidth + 1) issues.push('کارت درس ' + key + ' از عرض صفحه بیرون زده است');
+      }
+      if (info.overflow) issues.push('صفحه اسکرول افقی دارد');
+      if (vp.width <= 560) {
+        for (const [key, row] of [['welcome', info.welcome], ['mlm', info.mlm]]) {
+          if (!row || row.buttons.length !== 2) continue;
+          if (row.buttons[0].top === row.buttons[1].top) issues.push('در موبایل دکمه‌های درس ' + key + ' زیر هم نیستند');
+          row.buttons.forEach((b) => {
+            if (b.width < row.actionWidth - 4) issues.push('در موبایل دکمه ' + key + '/' + b.action + ' تمام‌عرض نیست: ' + b.width + '/' + row.actionWidth);
+          });
+        }
+      } else if (info.mlm && info.mlm.buttons.length === 2) {
+        if (Math.abs(info.mlm.buttons[0].top - info.mlm.buttons[1].top) > 4) issues.push('در دسکتاپ دکمه‌های درس دارای آزمون کنار هم نیستند');
+      }
+      await snap(page, 'stage15', vp, 'path-buttons');
+
+      // کلیک دکمه درس لینک درس را باز می‌کند و دکمه آزمون همان جریان آزمون را باز می‌کند
+      await page.evaluate(() => {
+        window.__stage15Opened = [];
+        window.open = function (u) { window.__stage15Opened.push(String(u)); return null; };
+      });
+      await page.locator('#pathList .path-step [data-action="open-item"][data-id="i-mlm-intro"]').click();
+      await page.waitForFunction(() => Array.isArray(window.__stage15Opened) && window.__stage15Opened.length > 0, null, { timeout: 8000 });
+      const opened = await page.evaluate(() => window.__stage15Opened.slice());
+      if (!opened.some((u) => /^https:\/\/drive\.google\.com\/open\?id=i-mlm-intro/.test(u))) {
+        actionIssues.push('دکمه «شروع درس» لینک درایو درس را باز نکرد: ' + opened.join(', '));
+      }
+      await page.locator('#pathList .path-step [data-action="start-quiz"][data-id="i-acc-welcome"]').click();
+      await page.waitForFunction(() => {
+        const o = document.querySelector('#quizOverlay');
+        return o && o.classList.contains('open') && !!document.querySelector('#quizBody .q-card');
+      });
+      await page.screenshot({ path: join(OUT_DIR, `${vp.width}-stage15-quiz-opened.png`), fullPage: false });
+      await page.locator('#quizCloseBtn').click();
+      await page.waitForFunction(() => !document.querySelector('#quizOverlay').classList.contains('open'));
+    } catch (e) {
+      issues.push('سناریوی مرحله ۱۵ کامل نشد: ' + String(e && e.message || e).split('\n')[0]);
+    }
+    issues.push(...errors);
+    record('stage15', vp, 'lesson-quiz-buttons', issues);
+    record('stage15', vp, 'lesson-quiz-actions', actionIssues);
+    await context.close();
+  }
+}
+
 const browser = await chromium.launch();
 try {
   for (const vp of VIEWPORTS) {
@@ -2922,6 +3059,7 @@ try {
   await runStage12Checks(browser);
   await runStage13Checks(browser);
   await runStage14Checks(browser);
+  await runStage15Checks(browser);
   await runPerfBudget(browser);
 } finally {
   await browser.close();
