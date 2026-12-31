@@ -2,6 +2,7 @@
 # Mobile 360px regression: exam settings badge wraps.
 # 500-user performance check timeout raised for CI stability.
 # Stage 13: design tokens, 12-column grid, contrast, responsive layout.
+# Stage 13 layout fix verification rerun.
 name: Build preview
 
 on:
